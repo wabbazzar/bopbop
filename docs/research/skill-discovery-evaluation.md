@@ -54,6 +54,14 @@ No verified movie additions resulted from that attempt. This infrastructure bloc
 must not be counted as a completed end-to-end workflow or confused with the
 fixture's simulated verification messages.
 
+The existing managed terminal was refreshed with chat and shell preserved.
+An unsteered follow-up still repeated its old repository searches; that turn was
+stopped. After explicitly pointing it to `list_skills` and `read_skill`, it found
+the installed user skill and accurately reported its wrapper and working
+directory in two tool calls. This is a steered recovery, not an independent pass.
+Refresh retains old instructions and history; fresh-session evaluation does not
+measure recovery from that accumulated context.
+
 ## A useful optimization loop
 
 [GEPA](https://arxiv.org/abs/2507.19457) uses execution traces and natural-language
