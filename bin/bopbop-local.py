@@ -107,7 +107,8 @@ WORKSPACE_TOOLS = [
          returns="written on success, or ERROR: followed by the failure.",
          examples=[{"arguments": {"path": "<path>", "content": "<content>"}}]),
     tool("run_command", "Run an argv command in the working directory, without a shell. Commands have the current user's permissions.",
-         {"command": {"type": "string"},
+         {"command": {"type": "string", "description": "Complete command line including every argument, with spaces and quoted values, e.g. python3 script.py --name 'Example Name'. Do not send only the executable."},
+          "cwd": {"type": "string", "description": "Optional working directory, absolute or relative to workspace. Use the directory required by the loaded skill; do not use cd or &&."},
           "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 21600,
                               "description": "Default 30. Set explicitly for a long workflow and wait for its result."},
           "max_output_chars": {"type": "integer", "minimum": 256, "maximum": 12000,
@@ -115,6 +116,16 @@ WORKSPACE_TOOLS = [
          documentation="Executes immediately with your permissions. Uses shlex argv splitting without a shell; pipes and shell expansion are not interpreted. Default timeout: 30 seconds; explicit maximum: 6 hours. Cancellation stops the command process group.",
          returns="exit=N followed by the requested output tail, capped at 12,000 characters; ERROR: for dispatch failures.",
          examples=[{"arguments": {"command": "pwd"}}]),
+    tool("list_skills", "Find installed skills by name or description, including user Codex/Claude skills outside this workspace",
+         {"query": {"type": "string"}}, [],
+         documentation="Searches workspace, BopBop context and user skill directories. Discovery reads metadata only, never executes a skill. Use read_skill with a returned id before following a workflow.",
+         returns="JSON with matching skill IDs, descriptions and source paths.",
+         examples=[{"arguments": {"query": "movie"}}]),
+    tool("read_skill", "Load the complete instructions of a discovered skill",
+         {"id": {"type": "string"}}, ["id"],
+         documentation="Use an exact ID from list_skills. A unique skill name also works. This only reads SKILL.md; it does not run scripts or load another harness's tools.",
+         returns="Source path and full skill instructions, or an explicit error.",
+         examples=[{"arguments": {"id": "context:example"}}]),
 ]
 
 
@@ -125,8 +136,65 @@ def confined(workspace: pathlib.Path, rel: str) -> pathlib.Path:
     return path
 
 
-def execute(workspace: pathlib.Path, name: str, args: dict) -> str:
+def skill_catalog(workspace: pathlib.Path, context_dir=None) -> list[dict]:
+    """Discover known skill locations without reading arbitrary trees or running code."""
+    home = pathlib.Path.home()
+    roots = [("workspace", workspace / '.agents/skills'),
+             ("workspace-claude", workspace / '.claude/skills'),
+             ("context", (context_dir or context_directory()) / 'skills'),
+             ("user", home / '.agents/skills'),
+             ("codex", pathlib.Path(os.environ.get('CODEX_HOME', str(home / '.codex'))) / 'skills'),
+             ("claude", home / '.claude/skills')]
+    entries = []
+    for source, root in roots:
+        for path in sorted(root.glob('*/SKILL.md')):
+            try:
+                # Descriptions are optional; support common plain/quoted frontmatter
+                # without a YAML dependency. Full instructions load via read_skill.
+                with path.open(encoding='utf-8') as stream:
+                    header = stream.read(8192)
+                description = ''
+                if header.startswith('---\n'):
+                    for line in header.split('---', 2)[1].splitlines():
+                        if line.startswith('description:'):
+                            description = line.partition(':')[2].strip().strip('\"\'')[:800]
+                entries.append({'id': f'{source}:{path.parent.name}',
+                                'name': path.parent.name, 'description': description,
+                                'path': str(path.absolute())})
+            except (OSError, UnicodeError):
+                continue
+    return entries
+
+
+def execute(workspace: pathlib.Path, name: str, args: dict, context_dir=None) -> str:
     try:
+        if name in ('list_skills', 'read_skill'):
+            entries = skill_catalog(workspace, context_dir)
+            if name == 'list_skills':
+                query = args.get('query', '')
+                if not isinstance(query, str):
+                    return 'ERROR: query must be a string'
+                matches = [e for e in entries if query.casefold() in
+                           (e['name'] + ' ' + e['description']).casefold()]
+                selected, size = [], 0
+                for entry in matches:
+                    size += len(json.dumps(entry))
+                    if size > 14000 or len(selected) >= 80:
+                        break
+                    selected.append(entry)
+                return json.dumps({'skills': selected, 'remaining': len(matches) - len(selected)})
+            identifier = args.get('id')
+            matches = [e for e in entries if e['id'] == identifier]
+            if not matches:
+                matches = [e for e in entries if e['name'] == identifier]
+            if len(matches) != 1:
+                return 'ERROR: skill missing or ambiguous; use list_skills and an exact returned id'
+            path = pathlib.Path(matches[0]['path'])
+            with path.open(encoding='utf-8') as stream:
+                content = stream.read(32001)
+            if len(content) > 32000:
+                return 'ERROR: skill exceeds 32000 characters; inspect its source in bounded sections before executing'
+            return f'Skill: {matches[0]["id"]}\nSource: {path}\n\n{content}'
         if name == "list_files":
             path = confined(workspace, args.get("path") or ".")
             if not path.is_dir():
@@ -165,7 +233,11 @@ def execute(workspace: pathlib.Path, name: str, args: dict) -> str:
             limit = args.get('max_output_chars', 12000)
             if type(limit) is not int or not 256 <= limit <= 12000:
                 return 'ERROR: max_output_chars must be an integer from 256 to 12000'
-            with subprocess.Popen(argv, cwd=workspace, stdout=subprocess.PIPE,
+            cwd = args.get('cwd', str(workspace))
+            if not isinstance(cwd, str) or not cwd:
+                return 'ERROR: cwd must be a nonempty directory path'
+            command_dir = (workspace / pathlib.Path(cwd).expanduser()).resolve()
+            with subprocess.Popen(argv, cwd=command_dir, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True, start_new_session=True) as proc:
                 try:
                     stdout, stderr = proc.communicate(timeout=timeout)
@@ -184,7 +256,7 @@ def execute(workspace: pathlib.Path, name: str, args: dict) -> str:
                 + ", ".join(t["name"] for t in WORKSPACE_TOOLS)
                 + ". To search source, use run_command with command: rg -n PATTERN PATH. "
                   "Do not repeat the unsupported call.")
-    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError, KeyError, UnicodeError, subprocess.TimeoutExpired) as exc:
         return f"ERROR: {exc}"
 
 
@@ -244,7 +316,7 @@ class AgentRuntime:
             return json.dumps(self.registry.call(name, arguments), ensure_ascii=False, separators=(",", ":"))
         if self.profile:
             return 'ERROR: tool is not enabled in this profile'
-        return execute(workspace, name, arguments)
+        return execute(workspace, name, arguments, self.context_dir)
 
 
 @dataclass
@@ -410,8 +482,20 @@ def system_prompt(workspace: pathlib.Path, runtime: AgentRuntime | None = None) 
              "Call only tools present in the supplied tool definitions; never invent a search tool. "
              "Search source using run_command, for example rg -n reset bin, and locate files with rg --files. "
              "run_command executes argv without a shell: do not use pipes or shell operators. "
+             "For a requested skill or capability, call list_skills with a short query first, then "
+             "read_skill using a returned ID. Skills can live outside this repository in user "
+             "Codex/Claude or BopBop context directories. A missing repository search match does not "
+             "mean the skill is unavailable. A skill is instructions, not a new callable tool or "
+             "another agent: read it, then use the tools enabled here. Follow its required wrapper, "
+             "arguments, working directory and completion checks. Use run_command cwd for its "
+             "working directory and an explicit timeout_seconds for long operations. "
              "If rg is unavailable, use grep or Python via run_command. "
              "On a tool error, read the error and correct the tool name, arguments or path before retrying. "
+             "Report the concrete failure stated by the tool: a busy job or service is not a permission "
+             "denial or a missing capability. Do not change a verified path to work around an unrelated "
+             "runtime error. If another job is active, report the task blocked; do not invent stop/cancel "
+             "commands or interrupt that job unless the user explicitly requests it. "
+             "Never claim an action is complete without its required completion evidence. "
              "For repository investigations, read onboarding and its required architecture/ownership references first. "
              "Identify which interface the user means (terminal, browser or server), then trace its input handler "
              "and state updates. Search narrowly and read relevant line ranges using commands rather than "

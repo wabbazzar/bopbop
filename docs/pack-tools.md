@@ -1,5 +1,46 @@
 # Native pack tools (protocol v1)
 
+## Reusing installed skills in native Ollama
+
+Skills are workflow instructions in `SKILL.md`; packs can also declare executable
+tools. Reading a Codex/Claude skill does not import that harness's tools, hooks,
+permissions, plugins, or authentication. Its required programs must be available
+on the host, and BopBop must use its own enabled tools to follow the instructions.
+
+Workspace mode now provides `list_skills` and `read_skill`:
+
+```text
+/call list_skills {"query":"movie"}
+/call read_skill {"id":"context:add-movie"}
+```
+
+Discovery checks direct `<name>/SKILL.md` children of workspace `.agents/skills`
+and `.claude/skills`, the selected context directory's `skills`, and user
+`~/.agents/skills`, `${CODEX_HOME:-~/.codex}/skills`, and `~/.claude/skills`.
+It does not scan plugin caches or recursively search arbitrary directories.
+The catalog returns names, source paths and simple frontmatter descriptions;
+full bodies load only through `read_skill`. Results are bounded; use a narrower
+query when `remaining` is nonzero. Duplicate names require the source-qualified
+ID returned by discovery. Registered skill symlinks are followed; only install
+or link sources you trust. Ordinary `read_file` remains workspace-confined.
+
+To install a private workflow for BopBop, copy its whole skill directory to
+`<context-dir>/skills/<name>/`, retaining any referenced scripts/resources.
+Keep personal paths and credentials in that installed context, not this public
+repository. Discovery runs on each call, so an installed skill is visible without
+rebuilding the system prompt once the running engine has these tools.
+
+`run_command` accepts an optional `cwd` (absolute or workspace-relative). Use it
+when a skill requires another repository. Commands still use argv splitting;
+`cd`, pipes, `&&`, and command substitution are not shell syntax here. Set an
+explicit `timeout_seconds` for long workflows and verify their completion output.
+Profile mode continues to expose only selected pack tools, without skill tools.
+
+Existing terminals need `/refresh` to load new engine code/tools. A new terminal
+session also loads the revised system guidance; refresh retains old instructions.
+
+## Selecting packs
+
 Packs can add real model tool schemas and executable handlers. Installation
 validates the manifest before replacing an existing pack. Selection is explicit:
 

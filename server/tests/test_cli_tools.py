@@ -62,6 +62,42 @@ def runtime_for(local, installed, profile='test'):
     return local.AgentRuntime(Registry(installed.parents[1], ['test']), profile)
 
 
+def test_skill_discovery_loading_and_profile_boundary(local, tmp_path, monkeypatch):
+    home = tmp_path / 'home'
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setenv('CODEX_HOME', str(home / '.codex'))
+    workspace = tmp_path / 'workspace'
+    workspace.mkdir()
+    context = tmp_path / 'context'
+    for root in (home / '.codex/skills', context / 'skills'):
+        skill = root / 'example/SKILL.md'
+        skill.parent.mkdir(parents=True)
+        skill.write_text('---\nname: example\ndescription: Manage a movie library\n---\nUse the protected wrapper.\n')
+    runtime = local.AgentRuntime(context_dir=context)
+    catalog = json.loads(runtime.execute(workspace, 'list_skills', {'query': 'movie'}))
+    assert {entry['id'] for entry in catalog['skills']} == {'codex:example', 'context:example'}
+    assert 'ambiguous' in runtime.execute(workspace, 'read_skill', {'id': 'example'})
+    assert 'protected wrapper' in runtime.execute(workspace, 'read_skill', {'id': 'context:example'})
+    assert 'ERROR' in runtime.execute(workspace, 'read_skill', {'id': '../secret'})
+    assert 'ERROR' in local.execute(workspace, 'read_file', {'path': str(home / '.codex/skills/example/SKILL.md')})
+    assert json.loads(runtime.execute(workspace, 'list_skills', {'query': 'absent'}))['skills'] == []
+    runtime.profile = 'dashboard'
+    assert 'not enabled' in runtime.execute(workspace, 'list_skills', {})
+    assert not runtime.tools
+
+
+def test_command_cwd_is_explicit_and_does_not_change_workspace(local, tmp_path):
+    workspace = tmp_path / 'workspace'
+    workspace.mkdir()
+    other = tmp_path / 'other'
+    other.mkdir()
+    command = shlex.join([sys.executable, '-c', 'import os; print(os.getcwd())'])
+    result = local.execute(workspace, 'run_command', {'command': command, 'cwd': str(other)})
+    assert result == f'exit=0\n{other}\n'
+    assert str(workspace) in local.execute(workspace, 'run_command', {'command': command})
+    assert 'ERROR' in local.execute(workspace, 'run_command', {'command': command, 'cwd': 3})
+
+
 @pytest.mark.parametrize('text', [
     '', 'missing {}', 'read_file {"path":"secret"}',
     'sample_count []', 'sample_count {"window":"30d"}',
@@ -539,7 +575,7 @@ def test_inline_call_counts_toward_profile_budget(local, installed, tmp_path, mo
     assert 'four-tool-call budget' in capsys.readouterr().out
 
 
-def test_tool_browser_and_call_suggestions_in_real_terminal(installed, tmp_path):
+def test_tool_browser_and_call_suggestions_in_real_terminal(local, installed, tmp_path):
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 34, 100, 0, 0))
     original = termios.tcgetattr(slave)
@@ -563,7 +599,7 @@ def test_tool_browser_and_call_suggestions_in_real_terminal(installed, tmp_path)
         wait_for(b'bopbop\x1b[0m>')
         os.write(master, b'/tools\r')
         wait_for(b'TOOLS')
-        os.write(master, b'\x1b[B' * 4)
+        os.write(master, b'\x1b[B' * len(local.WORKSPACE_TOOLS))
         wait_for(b'Pack: sample')
         assert not (installed / 'called').exists()
         os.write(master, b'\x1b[C')
