@@ -1,0 +1,4 @@
+name = "display-settings"
+fragment = "instructions.md"
+tools = "tools.json"
+required_env = "BOPBOP_DISPLAY_ADAPTER"

@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "tools": [
+    {
+      "name": "set_display_timeout",
+      "description": "Set idle display shutoff in minutes while keeping the server running. Reads current state, applies only if needed, and verifies the result. Use only when the user requests a change; not for drafts or hypothetical questions.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "Idle minutes before the screen turns off; does not suspend the server."
+          }
+        },
+        "required": [
+          "minutes"
+        ]
+      },
+      "handler": "scripts/display.py",
+      "timeout_seconds": 20,
+      "max_output_bytes": 8192,
+      "documentation": "Requires an operator-configured BOPBOP_DISPLAY_ADAPTER executable. No OS/backend is guessed. Failure after a write is reported as unverified; no automatic retry or rollback.",
+      "returns": "JSON with ok, state, requested_seconds, before, after, write_attempted, and error when applicable.",
+      "examples": [
+        {
+          "arguments": {
+            "minutes": 90
+          },
+          "summary": "Blank the display after 90 idle minutes and verify that suspension stays disabled."
+        }
+      ]
+    }
+  ]
+}
