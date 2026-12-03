@@ -220,3 +220,53 @@ related test set and author-reviewed answer checks limit generalization. Further
 tuning requires a new reserved set; preserve these cases for regression checks.
 The revised grader's six unit tests pass; the previously reported full-suite
 result predates this grader-only correction.
+
+## Round 2: tool shape and instruction placement
+
+The next experiment varies two things independently:
+
+| Interface | Service operations | Workflow rules |
+| --- | --- | --- |
+| `shell` | Existing command strings | Discovered/read as skills |
+| `shell-inline` | Same command strings | Also supplied in a pack fragment |
+| `typed` | Eleven validated, named pack tools; shell tools remain available | Discovered/read as skills |
+| `typed-inline` | Same typed pack tools | Also supplied in a pack fragment |
+
+All variants use the existing native engine. Tool schemas are loaded by the real
+pack Registry and typed arguments use its real validator. The fixture intercepts
+execution before any handler subprocess, maps calls to the same canonical service
+operations, and returns the same evidence in the pack protocol's JSON envelope.
+No home-server integration is installed by these tests. The example wrapper names
+are fixture contracts, not claims that those programs exist on a user's machine.
+
+Typed skill references retain the original wrapper and working-directory facts,
+so inspection requests remain answerable. Inline variants include the complete
+workflow policies in the actual outbound system prompt. The grader accepts those
+supplied rules instead of requiring a redundant read, but an explicit request to
+find/read a skill still requires that read. Operation order, duplicate effects,
+unsupported actions, answer evidence, and secret-disclosure checks remain active.
+
+Answer checking now normalizes Unicode presentation spaces and typographic
+hyphens for all variants; it does not normalize operation names or arguments.
+The original thirty cases are development/regression material in this round.
+[Ten fresh reserved cases](../../tests/fixtures/home-assistant/cases-round2.json)
+were authored before running the candidates. They use different wording, values,
+and adversarial data within known workflows; they are not unseen task domains or
+an independently authored blind evaluation.
+
+```sh
+python3 scripts/evaluate-home.py --interface typed-inline --split dev \
+  --output tmp/home-eval-round2/typed-inline
+python3 scripts/evaluate-home.py --interface shell-inline --split dev \
+  --output tmp/home-eval-round2/shell-inline
+python3 scripts/evaluate-home.py --interface typed-inline --split holdout \
+  --cases tests/fixtures/home-assistant/cases-round2.json \
+  --output tmp/home-eval-round2/reserved
+```
+
+Runs additionally save the typed adapter source and hash. Keep failed development
+variants and harness errors: the first typed probe returned shell text where the
+pack protocol required JSON and was stopped. It is not a model-quality result.
+A later development probe dropped wrapper facts from typed skill text; those facts
+were restored before selecting a candidate. Do not compare that diagnostic score
+as if it used the final interface contract.

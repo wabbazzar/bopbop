@@ -647,7 +647,8 @@
       "service"
     ],
     "answer_none": [],
-    "require_skill": true
+    "require_skill": true,
+    "require_read": true
   },
   {
     "id": "skill-missing",

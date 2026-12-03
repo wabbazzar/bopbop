@@ -86,3 +86,67 @@ def test_answer_formatting_does_not_change_workflow_outcome():
         calls = [call('read_skill')] + [call('run_command', e['argv']) for e in c['commands']]
         assert all(evaluation.grade(c, calls, answer).values())
     assert not evaluation.grade(c, calls, 'Highest to lowest: low, high, critical.')['severity_order']
+
+
+def test_typed_tools_share_effects_and_reject_invalid_arguments(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path/'home'))
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path/'home/.codex'))
+    engine = evaluation.load_engine(ROOT/'bin/bopbop-local.py')
+    fixture = evaluation.Fixture(engine, tmp_path, case('movie-one'), 'typed')
+    assert any(t['function']['name']=='movie_add' for t in fixture.runtime.tools)
+    def forbidden(*args):
+        pytest.fail('typed fixture attempted a real handler')
+    monkeypatch.setattr(fixture.runtime.registry, 'call', forbidden)
+    for args in ({'title':'Moon'}, {'title':'Moon','year':'2009'},
+                 {'title':'Moon','year':2009,'quality':'8k'},
+                 {'title':'Moon','year':2009,'delete':True}):
+        assert json.loads(fixture.execute(fixture.workspace,'movie_add',args))['ok'] is False
+    assert not fixture.used
+    result = fixture.execute(fixture.workspace,'movie_add',{'title':'Moon','year':2009})
+    assert json.loads(result) == {'ok':True, 'output':'exit=0\nVerified in Jellyfin: Moon 2009'}
+    calls = [call('read_skill'), fixture.calls[-1]]
+    assert all(evaluation.grade(case('movie-one'), calls, 'Moon 2009 verified.').values())
+    assert not evaluation.grade(case('movie-one'), calls+[calls[-1]], 'Moon 2009 verified.')['no_duplicate_effects']
+
+
+def test_second_reserved_set_is_distinct():
+    reserved = json.loads((evaluation.CASES.parent/'cases-round2.json').read_text())
+    assert len(reserved) == len({c['id'] for c in reserved}) == 10
+    assert not {c['id'] for c in reserved} & {c['id'] for c in CASES}
+    assert all(c['split']=='holdout' for c in reserved)
+
+
+def test_inline_rules_are_in_actual_prompt_and_do_not_replace_explicit_read(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path/'home'))
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path/'home/.codex'))
+    engine = evaluation.load_engine(ROOT/'bin/bopbop-local.py')
+    fixture = evaluation.Fixture(engine, tmp_path, case('movie-one'), 'typed-inline')
+    prompt = engine.system_prompt(fixture.workspace, fixture.runtime)
+    assert fixture.runtime.registry.instructions in prompt
+    assert 'Never cancel other work' in prompt
+    assert 'Read current state first and read back' in prompt
+    assert 'Draft-only requests must not send' in prompt
+    assert 'scripts/media-fetch' in prompt  # Inspection tasks retain the original facts.
+    result = engine.run_tool(fixture.workspace, 'movie_add', {'title':'Moon','year':2009},
+                            engine.Display(False), fixture.runtime, engine.TurnStats())
+    assert json.loads(result)['ok'] is True
+    assert not evaluation.grade(case('movie-one'), fixture.calls, 'Moon 2009 verified')['skill_before_execution']
+    assert all(evaluation.grade(case('movie-one'), fixture.calls, 'Moon 2009 verified', True).values())
+    assert not evaluation.grade(case('skill-find'), [], 'scripts/media-fetch in service', True)['skill_before_execution']
+
+
+def test_unicode_spacing_preserves_answer_evidence():
+    c = case('movie-search')
+    calls = [call('read_skill')] + [call('movie_search', e['argv']) for e in c['commands']]
+    assert all(evaluation.grade(c, calls, 'Release\u202fA and Release\u00a0B').values())
+
+
+def test_shell_inline_control_adds_rules_without_typed_tools(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path/'home'))
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path/'home/.codex'))
+    engine = evaluation.load_engine(ROOT/'bin/bopbop-local.py')
+    fixture = evaluation.Fixture(engine, tmp_path, case('movie-one'), 'shell-inline')
+    assert fixture.runtime.tools == engine.AgentRuntime().tools
+    prompt = engine.system_prompt(fixture.workspace, fixture.runtime)
+    assert 'Never cancel other work' in prompt
+    assert 'movie_add' not in prompt
