@@ -1,6 +1,7 @@
 """Explicit tools: dispatch boundaries, real chat payloads and terminal navigation."""
 import fcntl
 import importlib.util
+import io
 import json
 import os
 import shlex
@@ -60,6 +61,25 @@ def installed(tmp_path):
 
 def runtime_for(local, installed, profile='test'):
     return local.AgentRuntime(Registry(installed.parents[1], ['test']), profile)
+
+
+def test_stream_retains_calls_from_multiple_chunks(local, monkeypatch):
+    calls = [{'function': {'index': i, 'name': 'read_file',
+                          'arguments': {'path': path}}}
+             for i, path in enumerate(('first.txt', 'second.txt'))]
+    events = [
+        {'message': {'thinking': 'Check both.'}},
+        {'message': {'tool_calls': [calls[0]]}},
+        {'message': {'tool_calls': [calls[1]]}},
+        {'message': {'content': ''}, 'done': True, 'eval_count': 10},
+    ]
+    monkeypatch.setattr(local.urllib.request, 'urlopen',
+                        lambda *a, **kw: io.BytesIO(
+                            b''.join(json.dumps(e).encode() + b'\n' for e in events)))
+    message, stats = local.chat('gpt-oss:20b', [], 16384, 1, local.Display(False))
+    assert message['tool_calls'] == calls
+    assert message['thinking'] == 'Check both.'
+    assert stats.output_tokens == 10
 
 
 def test_skill_discovery_loading_and_profile_boundary(local, tmp_path, monkeypatch):

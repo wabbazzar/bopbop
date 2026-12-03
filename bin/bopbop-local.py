@@ -410,8 +410,8 @@ def chat(model: str, messages: list[dict], context: int, step: int,
                     thinking.append(piece["thinking"])
                     progress["thinking"] += len(piece["thinking"])
                 if piece.get("tool_calls"):
-                    # Ollama may send a complete call in the final chunk.
-                    calls = piece["tool_calls"]
+                    # Calls can arrive in separate chunks; retain every call.
+                    calls.extend(piece["tool_calls"])
                 progress["chunks"] += 1
                 runtime.publish('stream', delta=piece.get('content', ''),
                                 chunks=progress['chunks'], thinking_chars=progress['thinking'])
