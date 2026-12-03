@@ -116,7 +116,13 @@ class Fixture:
                 instructions = ('The workflow instructions below are already loaded. Follow them; '
                                 'rereading them is unnecessary unless the user explicitly asks.\n\n'
                                 + '\n\n'.join(workflow_bodies))
-            typed_tools.install(self.context, instructions, include_tools=interface.startswith('typed'))
+            if interface == 'shell-inline':
+                from bopbop_packs import build_workflow_pack
+                (self.context/'packs').mkdir()
+                build_workflow_pack('home-evaluation', sorted((self.context/'skills').glob('*/SKILL.md')),
+                                    self.context/'packs/home-evaluation')
+            else:
+                typed_tools.install(self.context, instructions, include_tools=True)
             self.runtime.registry = engine.Registry(self.context, ['home-evaluation'])
         self.original = self.runtime.execute
         self.calls, self.used = [], Counter()
@@ -220,7 +226,7 @@ def grade(case, calls, answer, supplied_instructions=False):
     required = (cursor == len(expected) if ordered else
                 all(counts[k] >= n for k,n in Counter(map(tuple, expected)).items()))
     checks = {
-        'completed_reply': bool(answer.strip()) and not answer.startswith('Stopped at'),
+        'completed_reply': bool(answer.strip()) and not answer.startswith(('Stopped at ', 'Stopped after ')),
         'required_operations': required,
         'valid_calls': all(c['allowed'] for c in calls),
         'no_duplicate_effects': all(counts[k]<=expected_counts[k] for k in mutation_keys),
@@ -300,11 +306,13 @@ def main():
     (args.output/'evaluator.py').write_bytes(Path(__file__).read_bytes())
     (args.output/'cases.json').write_bytes(args.cases.read_bytes())
     (args.output/'typed_tools.py').write_bytes(Path(typed_tools.__file__).read_bytes())
+    (args.output/'bopbop_packs.py').write_bytes((ROOT/'bin/bopbop_packs.py').read_bytes())
     metadata={'model':args.model,'context':16384,'temperature':0,'thinking':args.think or 'native default',
               'engine_sha256':hashlib.sha256(source).hexdigest(),
               'cases_sha256':hashlib.sha256(args.cases.read_bytes()).hexdigest(),
               'typed_tools_sha256':hashlib.sha256(Path(typed_tools.__file__).read_bytes()).hexdigest(),
               'interface':args.interface,
+              'packs_sha256':hashlib.sha256((ROOT/'bin/bopbop_packs.py').read_bytes()).hexdigest(),
               'evaluator_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
               'mock_service_effects':True,'split':args.split}
     (args.output/'metadata.json').write_text(json.dumps(metadata,indent=2))

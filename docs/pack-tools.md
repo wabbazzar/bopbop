@@ -305,3 +305,40 @@ specific to the local Ollama harness.
 
 For base-prompt selection, workspace versus profile behavior, and offline
 inspection commands, see [prompt routing](prompt-routing.md).
+
+## Load selected workflow rules at startup
+
+For a small set of frequently used skills, build an instruction-only pack so the
+model receives their rules before choosing tools:
+
+```bash
+mkdir -p ~/.bopbop/context/packs
+bopbop pack from-skills home-workflows \
+  --skill /path/to/media/SKILL.md \
+  --skill /path/to/backups/SKILL.md \
+  --output ~/.bopbop/context/packs/home-workflows
+bopbop local --packs home-workflows
+```
+
+Use your selected context directory if it differs from `~/.bopbop/context`.
+Combine with existing tools using `--packs ice,home-workflows`. Use `--packs`,
+not `--profile`: this pack adds instructions, not executable tools. The command
+reads only the explicitly selected files, runs nothing from them, and refuses an
+existing output directory. It preserves full rules, source paths, and hashes in
+`sources.json`; the generated directory is private. Keep generated packs in user
+context or ignored scratch space, never in this public source tree.
+
+This is a snapshot. Source edits require building a new snapshot and selecting
+or installing that version, then starting a fresh session. Relative resources
+still resolve from the original skill directory; resources, credentials and
+other harnesses' capabilities are not copied. Total instructions must fit the
+24,000-byte pack limit; oversized selections fail without truncating policies.
+A smaller task-specific selection also leaves more model context for actual work.
+Building directly into the context pack directory, as above, does not modify
+`CLAUDE.md`. The separate legacy `pack install` command also splices a pack's
+fragment into that file; use that path only when you intend that behavior.
+
+Keep essential workflow constraints in the model-visible pack fragment or tool
+schema. Human `documentation`/`examples` fields are reference material, not
+startup model instructions. See the [home assistant comparison](research/home-assistant-evaluation.md)
+for evidence and the remaining limitations of supplying rules upfront.

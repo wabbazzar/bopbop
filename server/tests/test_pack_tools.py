@@ -394,3 +394,53 @@ def test_install_accepts_standard_toml_quoting_comments_and_profile_default(inst
     assert 'Keep # literal' in proc.stdout
     assert 'bopbop local --profile sample' in proc.stdout
     assert Registry(context,['sample']).call('sample_count',{'window':'24h'})['count']==5
+
+
+def test_workflow_pack_snapshots_selected_sources_without_running_them(tmp_path):
+    from bopbop_packs import build_workflow_pack
+    source = tmp_path/'movie/SKILL.md'
+    source.parent.mkdir()
+    source.write_text('Preserve existing files. Use scripts/fetch from this skill directory.\n')
+    target = tmp_path/'workflows'
+    build_workflow_pack('workflows', [source, source], target)
+    pack = Pack(target)
+    assert not pack.definitions
+    assert 'Preserve existing files' in pack.fragment
+    assert str(source.parent) in pack.fragment
+    provenance = json.loads((target/'sources.json').read_text())
+    assert len(provenance) == 1 and provenance[0]['path'] == str(source)
+    assert target.stat().st_mode & 0o777 == 0o700
+    assert (target/'instructions.md').stat().st_mode & 0o777 == 0o600
+    before = pack.fragment
+    source.write_text('Changed rules')
+    assert Pack(target).fragment == before  # Explicit snapshot, not a silent live dependency.
+    with pytest.raises(FileExistsError):
+        build_workflow_pack('workflows', [source], target)
+    assert Pack(target).fragment == before
+
+
+def test_workflow_pack_refuses_incomplete_or_oversized_rules(tmp_path):
+    from bopbop_packs import build_workflow_pack
+    source = tmp_path/'SKILL.md'
+    source.write_text('x' * 24000)
+    target = tmp_path/'output'
+    with pytest.raises(ValueError, match='limit'):
+        build_workflow_pack('workflows', [source], target)
+    assert not target.exists()
+    with pytest.raises(ValueError):
+        build_workflow_pack('../bad', [source], target)
+    with pytest.raises(ValueError):
+        build_workflow_pack('workflows', [], target)
+    assert not target.exists()
+
+
+def test_workflow_pack_cli_builds_without_installing_or_executing(tmp_path):
+    source = tmp_path/'SKILL.md'
+    source.write_text('Run no commands until requested.')
+    target = tmp_path/'output'
+    result = subprocess.run([sys.executable, str(ROOT/'bin/bopbop-pack.py'),
+                             'from-skills','workflows','--skill',str(source),'--output',str(target)],
+                            capture_output=True,text=True)
+    assert result.returncode == 0, result.stderr
+    assert Pack(target).name == 'workflows'
+    assert 'No workflow was executed' in result.stdout

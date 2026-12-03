@@ -388,12 +388,12 @@ cmd_pack() {
         install) shift; cmd_pack_install "$@" ;;
         list)    shift; cmd_pack_list "$@" ;;
         remove)  shift; cmd_pack_remove "$@" ;;
-        tools|call|mcp)
+        tools|call|mcp|from-skills)
             local ctx; ctx=$(context_dir)
             if [[ -f "$ENV_FILE" ]]; then set -a; source "$ENV_FILE"; set +a; fi
             exec python3 "$REPO_DIR/bin/bopbop-pack.py" --context-dir "$ctx" "$@"
             ;;
-        *) note "usage: bopbop pack {install <git-url|path> [--run-hook] | list | remove <name> | tools [name] | call <pack> <tool> [json] | mcp --packs <names>}"; exit 1 ;;
+        *) note "usage: bopbop pack {install <git-url|path> [--run-hook] | list | remove <name> | tools [name] | call <pack> <tool> [json] | mcp --packs <names> | from-skills <name> --skill <SKILL.md> --output <new-directory>}"; exit 1 ;;
     esac
 }
 

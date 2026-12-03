@@ -150,3 +150,9 @@ def test_shell_inline_control_adds_rules_without_typed_tools(tmp_path, monkeypat
     prompt = engine.system_prompt(fixture.workspace, fixture.runtime)
     assert 'Never cancel other work' in prompt
     assert 'movie_add' not in prompt
+
+
+def test_exhausted_loop_cannot_count_as_a_completed_reply():
+    c = case('draft-note')
+    checks = evaluation.grade(c, [], 'Stopped after 24 model steps without a final reply. backup')
+    assert not checks['completed_reply']

@@ -6,6 +6,7 @@ trust decision: its Python handler runs with the current user's permissions.
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import os
 from pathlib import Path
@@ -49,6 +50,41 @@ def strict_json(raw: str):
     def invalid(value):
         raise ValueError(f"non-finite JSON value: {value}")
     return json.loads(raw, parse_constant=invalid)
+
+
+def build_workflow_pack(name: str, sources: list[Path], output: Path) -> Path:
+    """Snapshot explicitly chosen skills into a private instruction-only pack."""
+    if not NAME.fullmatch(name):
+        raise ValueError('invalid pack name')
+    if not sources:
+        raise ValueError('select at least one SKILL.md')
+    paths = list(dict.fromkeys(path.expanduser().resolve() for path in sources))
+    sections, provenance = [], []
+    for path in paths:
+        if path.name != 'SKILL.md' or not path.is_file():
+            raise ValueError(f'expected a SKILL.md file: {path}')
+        body = read_small(path, 24000)
+        sections.append(f'Workflow source: {path}\n'
+                        f'Resolve this workflow\'s relative paths from: {path.parent}\n\n{body}')
+        provenance.append({'path': str(path), 'sha256': hashlib.sha256(body.encode()).hexdigest()})
+    fragment = ('The selected workflow instructions below are already loaded. Follow their '
+                'constraints and use enabled tools to carry them out. Rereading is unnecessary '
+                'unless explicitly requested. These instructions do not grant tools or credentials.\n\n'
+                + '\n\n'.join(sections))
+    if len(fragment.encode()) > 24000:
+        raise ValueError('selected workflows exceed the 24000-byte pack instruction limit; select fewer skills')
+    # Refuse existing paths, including symlinks, before writing any content.
+    output.mkdir(mode=0o700)
+    for filename, content in {
+        'pack.toml': f'name = "{name}"\nfragment = "instructions.md"\n',
+        'instructions.md': fragment,
+        'sources.json': json.dumps(provenance, indent=2) + '\n',
+    }.items():
+        with (output / filename).open('x', encoding='utf-8') as stream:
+            os.chmod(stream.name, 0o600)
+            stream.write(content)
+    Pack(output)
+    return output
 
 
 def validate_schema(schema: dict) -> None:

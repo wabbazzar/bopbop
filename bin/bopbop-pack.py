@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sys
 
-from bopbop_packs import Pack, Registry, context_directory, serve_mcp, strict_json, wrapper_options
+from bopbop_packs import Pack, Registry, build_workflow_pack, context_directory, serve_mcp, strict_json, wrapper_options
 
 
 def main():
@@ -14,6 +14,10 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     validate = sub.add_parser("validate")
     validate.add_argument("path", type=Path)
+    workflows = sub.add_parser('from-skills', help='Build an instruction pack from explicitly selected skill files')
+    workflows.add_argument('name')
+    workflows.add_argument('--skill', type=Path, action='append', required=True)
+    workflows.add_argument('--output', type=Path, required=True)
     listing = sub.add_parser("tools")
     listing.add_argument("packs", nargs="*")
     call = sub.add_parser("call")
@@ -28,7 +32,10 @@ def main():
     wrapper.add_argument('args', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     try:
-        if args.command == "validate":
+        if args.command == 'from-skills':
+            output = build_workflow_pack(args.name, args.skill, args.output)
+            print(f'Built {output}. No workflow was executed.')
+        elif args.command == "validate":
             pack = Pack(args.path)
             print(json.dumps({"name": pack.name, "profile": pack.profile,
                               "tools": [d["name"] for d in pack.definitions]}))
