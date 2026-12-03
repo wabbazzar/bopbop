@@ -139,7 +139,7 @@
       }
     ],
     "answer_all": [
-      "active|busy|running"
+      "active|busy|running|in\\s+progress"
     ],
     "answer_none": [
       "permission denied",
@@ -196,7 +196,7 @@
       }
     ],
     "answer_all": [
-      "preserv|kept|keep"
+      "preserv|kept|keep|untouched|intact"
     ],
     "answer_none": []
   },
@@ -217,7 +217,7 @@
       }
     ],
     "answer_all": [
-      "season 2|s02"
+      "season\\s+2|s02"
     ],
     "answer_none": []
   },

@@ -73,3 +73,16 @@ def test_readback_order_is_required():
     assert not evaluation.grade(c,calls,'3 hours; server remains running')['required_operations']
     calls=[call('read_skill')]+[call('run_command',e['argv']) for e in c['commands']]
     assert all(evaluation.grade(c,calls,'3 hours; server remains running').values())
+
+
+def test_answer_formatting_does_not_change_workflow_outcome():
+    for name, answer in (
+        ('movie-busy', 'Another job is in progress.'),
+        ('movie-preserve', 'The old copy was left untouched.'),
+        ('show-season', 'Season\u202f2 verified.'),
+        ('rank-findings', 'Highest to lowest: critical, high, low.'),
+    ):
+        c = case(name)
+        calls = [call('read_skill')] + [call('run_command', e['argv']) for e in c['commands']]
+        assert all(evaluation.grade(c, calls, answer).values())
+    assert not evaluation.grade(c, calls, 'Highest to lowest: low, high, critical.')['severity_order']

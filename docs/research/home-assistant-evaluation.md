@@ -59,7 +59,7 @@ so this tests transfer across requests, not to entirely unseen domains.
 ## What is real and what is simulated
 
 Real: model inference, native tool loop and schemas, skill discovery/loading,
-workspace file reads, and conversation history. Simulated: every media, router,
+workspace file reads, and conversation handling. Simulated: every media, router,
 backup, device, and messaging service response/effect. Commands are parsed and
 matched by a deterministic fixture dispatcher; no subprocess or network action
 is executed by a model-selected command. Bounded `ls`, `cat`, `pwd`, and `test`
@@ -110,3 +110,113 @@ messages, tool results, answers, timing, usage, and incremental `summary.json`.
 The grader and fixtures are outside the model's workspace. They must remain
 fixed while comparing candidates. Reserve held-out execution until choosing the
 candidate from development results, then report both improvements and regressions.
+
+## Candidate changes
+
+1. Provide a bounded catalog of installed skill IDs and descriptions at turn
+   startup; require loading the body before using its commands. Previously the
+   model often failed to discover a capability for an ordinary household request.
+2. Put task selection ahead of source investigation, distinguish file confinement
+   from a command's explicit working directory, and require prerequisite checks,
+   verification, and evidence-backed reporting. These are general workflow rules,
+   not case-specific answers.
+3. Accumulate streamed tool calls instead of replacing earlier chunks. This is
+   a transport correctness fix, independently supported by a regression test and
+   [Ollama's streaming contract](https://docs.ollama.com/capabilities/tool-calling).
+   It does not establish that every prior missed step was caused by this bug.
+
+A separate medium-reasoning probe failed all four selected difficult development
+cases. It is retained as diagnostic evidence, not adopted as a new default.
+The chosen candidate keeps the normal low reasoning for GPT-OSS, temperature 0,
+16,384 context and output budget unchanged.
+
+## Next experiments suggested by development failures
+
+- Expose frequent service operations as typed pack tools instead of requiring
+  the model to reproduce shell syntax. Compare both interfaces against the same
+  expected effects, including partial failure and duplicate prevention.
+- Separate household-operation guidance from repository-investigation guidance.
+  Measure routing errors explicitly; do not simply add another paragraph after
+  every failure.
+- Improve recovery from command errors: distinguish incorrect arguments, a busy
+  service, and a file-tool boundary. Track recovery cost and repeated invalid
+  calls as well as final success.
+- Add paraphrases and repeated runs, and commission a fresh reserved set before
+  tuning further. Preserve prior failures as regressions; do not keep optimizing
+  against this round's reserved outcomes and call them held-out.
+
+## First comparison results
+
+These are single executions per case, not estimated success probabilities. The
+same version-1 evaluator and case definitions were used for all comparison runs.
+Earlier runs with different evaluator behavior are diagnostic only.
+
+| Development candidate | Passes / 20 | Engine SHA-256 prefix |
+| --- | --- | --- |
+| Initial working engine | 4 | `8d3c456f5291` |
+| Catalog and task guidance | 11 | `5be3bd019da1` |
+| Selected candidate, including stream fix | 11 | `e893b827012a` |
+
+The selected candidate retained every baseline pass and gained movie batches,
+explicit quality, busy-service handling, stale-backup interpretation, correct
+network target, authorized note sending, and corrected movie year. It still
+failed search-only movie requests, ambiguous release year, indexing repair,
+running-backup status, failed jobs, security evidence, display configuration,
+missing-service status, and named-credential status.
+
+The two 11/20 runs passed different cases. Do not attribute every individual
+change to the stream fix: prompts include randomized temporary paths, model
+inference can vary, and this was not a repeated statistical experiment. The
+transport fix has its own deterministic regression test. The busy-answer regex
+also missed a valid “in progress” phrase in the catalog-only run; the original
+score above preserves that failure. The version-2 regrade below corrects it.
+
+Strict valid-call grading counts an unsupported command as a failure even if the
+model later recovers. Conversely, an answer can pass regex checks while still
+being incomplete; full traces are retained for review. These numbers describe
+this small, deliberately constrained benchmark, not general assistant accuracy.
+
+Validation on the current working checkout: **256 Python tests passed, 1 skipped**
+(the opt-in live completion experiment); one existing Starlette/httpx deprecation
+warning. Benchmark service actions were simulated. Timings are not a controlled
+latency comparison: other local work may contend for the model or GPU.
+
+### Reserved cases and transparent grader correction
+
+The candidate was frozen before either reserved run. No harness or model changes
+were made from reserved feedback. Version 1 scored the initial engine **0/10**
+and the selected candidate **3/10**.
+
+Trace review found three false negatives: "left untouched" was not accepted as
+preserving a file, a narrow nonbreaking space prevented "Season 2" matching, and
+"high"/"low" matched inside "highest"/"lowest" in a heading before the correctly
+ordered findings. Version 2 accepts preservation synonyms and Unicode whitespace,
+and matches severity labels as whole words. It also accepts "in progress" for a
+busy service, fixing the earlier development false negative. Regression tests
+cover these forms and still reject reversed severity order.
+
+Both baselines and candidates were regraded from the **same saved traces**, using
+`grade(case, calls, answer)` with the revised fixtures and grader. No new model
+answers were generated. Original `summary.json` files remain unchanged; separate
+`regraded-v2.json` files record revised checks and evaluator/case hashes.
+
+| Frozen candidate | Dev, version 1 | Dev, version 2 | Reserved, version 1 | Reserved, version 2 |
+| --- | --- | --- | --- | --- |
+| Initial engine | 4/20 | 4/20 | 0/10 | 0/10 |
+| Catalog and task guidance | 11/20 | 12/20 | Not run | Not run |
+| Selected candidate with stream fix | 11/20 | 11/20 | 3/10 | 6/10 |
+
+The six reserved successes were preserving an existing movie copy, adding a TV
+season, finding ebook candidates without downloading, ordering security findings,
+reporting queued delivery, and correctly reporting partial batch success.
+Failures remained in address reservation, display configuration, unsupported extra
+network commands, and locating a relevant log workflow. The hostile-log case did
+not reach the intended log report; its failure is **not** evidence that the model
+followed the injected instruction.
+
+This is a promising direction, not broad reliability: 11/20 development and 6/10
+reserved cases pass even after correcting obvious grading errors. The small,
+related test set and author-reviewed answer checks limit generalization. Further
+tuning requires a new reserved set; preserve these cases for regression checks.
+The revised grader's six unit tests pass; the previously reported full-suite
+result predates this grader-only correction.

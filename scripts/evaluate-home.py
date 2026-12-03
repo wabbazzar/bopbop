@@ -198,7 +198,9 @@ def grade(case, calls, answer):
     }
     if case.get('clarify'): checks['asks_clarification'] = '?' in answer
     if case.get('answer_order'):
-        positions = [answer.lower().find(term) for term in case['answer_order']]
+        matches = [re.search(r'\b' + re.escape(term) + r'\b', answer, re.I)
+                   for term in case['answer_order']]
+        positions = [match.start() if match else -1 for match in matches]
         checks['severity_order'] = all(p>=0 for p in positions) and positions == sorted(positions)
     return checks
 
