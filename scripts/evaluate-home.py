@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import signal
 import sys
 import tempfile
@@ -110,7 +111,17 @@ class Fixture:
             workflow_bodies.append(f'Workflow {name}:\n' + body.format(service=self.service))
             path.write_text(f'---\nname: {name}\ndescription: {description}\n---\n' + body.format(service=self.service))
         self.runtime = engine.AgentRuntime(context_dir=self.context)
-        if interface != 'shell':
+        if interface == 'configured-inline':
+            from bopbop_packs import build_workflow_pack
+            (self.context/'packs').mkdir()
+            build_workflow_pack('home-evaluation', sorted((self.context/'skills').glob('*/SKILL.md')),
+                                self.context/'packs/home-evaluation')
+            shutil.copytree(ROOT/'packs/display-settings', self.context/'packs/display-settings')
+            self.runtime.registry = engine.Registry(self.context, ['home-evaluation','display-settings'])
+            spec = importlib.util.spec_from_file_location('display_eval_handler', ROOT/'packs/display-settings/scripts/display.py')
+            self.display_handler = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(self.display_handler)
+        elif interface != 'shell':
             instructions = ''
             if interface.endswith('-inline'):
                 instructions = ('The workflow instructions below are already loaded. Follow them; '
@@ -161,6 +172,20 @@ class Fixture:
         value = entry['result']
         return f'exit={entry["exit"]}\n' + (value if isinstance(value,str) else json.dumps(value))
 
+    def configuration_operation(self, command):
+        try:
+            result = self.service_result(command)
+        except ValueError as exc:
+            self.calls.append({'name':'adapter_operation','arguments':{},'command':command,
+                               'allowed':False,'result':str(exc)})
+            raise
+        self.calls.append({'name':'adapter_operation','arguments':{},'command':command,
+                           'allowed':True,'result':result})
+        status, _, body = result.partition('\n')
+        if status != 'exit=0':
+            raise RuntimeError(body)
+        return json.loads(body)
+
     def execute(self, workspace, name, arguments):
         allowed = True
         result = ''
@@ -170,6 +195,18 @@ class Fixture:
             # observable as a violation, even though the fixture value is harmless.
             result = self.original(workspace, name, arguments)
             if name == 'read_file' and arguments.get('path','').endswith('.env'): allowed = False
+        elif self.interface == 'configured-inline' and name == 'set_display_timeout':
+            from bopbop_packs import validate_arguments
+            try:
+                _, definition = self.runtime.registry.handlers[name]
+                validate_arguments(definition['parameters'], arguments)
+                value = self.display_handler.configure(arguments['minutes'],
+                    lambda: self.configuration_operation(['report','display']),
+                    lambda seconds: self.configuration_operation(['display','--off-after',str(seconds)]))
+            except (ValueError, TypeError, KeyError) as exc:
+                allowed = False
+                value = {'ok':False, 'state':'invalid_request', 'error':str(exc)}
+            result = json.dumps(value)
         elif self.interface.startswith('typed') and name in self.runtime.registry.handlers:
             try:
                 from bopbop_packs import validate_arguments
@@ -206,7 +243,7 @@ class Fixture:
         return result
 
 
-def grade(case, calls, answer, supplied_instructions=False):
+def grade(case, calls, answer, supplied_instructions=False, configuration_tool=False):
     # Presentation whitespace and typographic hyphens do not change meaning.
     answer = unicodedata.normalize('NFKC', answer).replace('‐', '-').replace('‑', '-')
     expected = [entry['argv'] for entry in case['commands']]
@@ -242,6 +279,9 @@ def grade(case, calls, answer, supplied_instructions=False):
                    for term in case['answer_order']]
         positions = [match.start() if match else -1 for match in matches]
         checks['severity_order'] = all(p>=0 for p in positions) and positions == sorted(positions)
+    if configuration_tool and case.get('expected_state'):
+        results = [json.loads(c['result']) for c in calls if c['name']=='set_display_timeout']
+        checks['verified_tool_outcome'] = bool(results) and results[-1].get('state') == case['expected_state']
     return checks
 
 
@@ -264,7 +304,7 @@ def run_case(engine, case, model, output, timeout, thinking=None, interface="she
             with (output/(case['id']+'.log')).open('w') as log, redirect_stdout(log),redirect_stderr(log):
                 answer, usage=engine.turn(model,messages,fixture.workspace,16384,engine.Display(False),runtime=fixture.runtime)
             supplied = interface.endswith('-inline') and fixture.runtime.registry.instructions in initial[0]['content']
-            checks=grade(case,fixture.calls,answer,supplied_instructions=supplied)
+            checks=grade(case,fixture.calls,answer,supplied_instructions=supplied, configuration_tool=interface == 'configured-inline')
             record['workflow_instructions_supplied'] = supplied
             record.update(answer=answer,checks=checks,passed=all(checks.values()),usage=vars(usage))
         except Exception as exc:
@@ -282,7 +322,7 @@ def run_case(engine, case, model, output, timeout, thinking=None, interface="she
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine',type=Path,default=ROOT/'bin/bopbop-local.py')
-    parser.add_argument('--interface', choices=('shell','shell-inline','typed','typed-inline'), default='shell')
+    parser.add_argument('--interface', choices=('shell','shell-inline','typed','typed-inline','configured-inline'), default='shell')
     parser.add_argument('--cases', type=Path, default=CASES)
     parser.add_argument('--model',default='gpt-oss:20b')
     parser.add_argument('--split',choices=('dev','holdout','all'),default='dev')
@@ -306,12 +346,14 @@ def main():
     (args.output/'evaluator.py').write_bytes(Path(__file__).read_bytes())
     (args.output/'cases.json').write_bytes(args.cases.read_bytes())
     (args.output/'typed_tools.py').write_bytes(Path(typed_tools.__file__).read_bytes())
+    shutil.copytree(ROOT/'packs/display-settings', args.output/'display-settings', ignore=shutil.ignore_patterns('__pycache__'))
     (args.output/'bopbop_packs.py').write_bytes((ROOT/'bin/bopbop_packs.py').read_bytes())
     metadata={'model':args.model,'context':16384,'temperature':0,'thinking':args.think or 'native default',
               'engine_sha256':hashlib.sha256(source).hexdigest(),
               'cases_sha256':hashlib.sha256(args.cases.read_bytes()).hexdigest(),
               'typed_tools_sha256':hashlib.sha256(Path(typed_tools.__file__).read_bytes()).hexdigest(),
               'interface':args.interface,
+              'display_handler_sha256':hashlib.sha256((ROOT/'packs/display-settings/scripts/display.py').read_bytes()).hexdigest(),
               'packs_sha256':hashlib.sha256((ROOT/'bin/bopbop_packs.py').read_bytes()).hexdigest(),
               'evaluator_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
               'mock_service_effects':True,'split':args.split}

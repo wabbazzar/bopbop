@@ -332,3 +332,101 @@ operation whose handler owns read-before-write and verification, returning the
 observed result. Keep draft-only requests action-free. Use a new reserved set
 and repeat runs before considering a default change; more prompt prose has not
 made multi-step configuration reliable.
+
+## Round 3: configuration with verification inside the tool
+
+The installable [display-settings pack](../../packs/display-settings/README.md)
+adds `set_display_timeout(minutes)`. Its handler owns read-before-write, an
+optional single write, and readback. It accepts success only when the observed
+timeout matches and suspension remains disabled. Already-correct state avoids a
+write. Invalid requests, unavailable initial state, and enabled suspension stop
+before a write. Failed writes and failed verification never trigger automatic
+retry or rollback; the result distinguishes observed changes from unknown effects.
+
+The pack requires an explicitly configured adapter executable. It does not guess
+an OS backend or change a real monitor as part of this experiment. Adapter calls
+are bounded, shell-free, and remain in the registry-owned process group. Tests
+exercise the actual pack subprocess transport with an isolated stateful adapter,
+including a second idempotent invocation, missing configuration, timeout,
+nonzero exit, and output overflow.
+
+The evaluator's `configured-inline` variant loads the **real pack schema and
+handler**, substituting only its service I/O. Every internal read and write is
+recorded as a canonical operation; the grader checks their order and mutation
+counts. Thus a single model tool call cannot conceal skipped verification or a
+duplicate effect. The control is the previous `shell-inline` workflow. Both have
+the workflow rules upfront and share the same fixture service responses.
+
+[The twelve display cases](../../tests/fixtures/home-assistant/cases-display.json)
+were authored before model testing: six development and six fresh reserved
+variants. They cover success, idempotence, read/write failures, mismatched state,
+unexpected suspension, unknown write outcomes, unavailable readback, and draft
+requests that must not mutate settings. In addition to the shared effect/answer
+checks, the configured variant must return the expected structured tool state.
+The shell control has no native tool state to check. These are small,
+author-written cases in a known task domain, not a blind general benchmark.
+
+```sh
+python3 scripts/evaluate-home.py --interface configured-inline \
+  --cases tests/fixtures/home-assistant/cases-display.json --split dev \
+  --output tmp/display-eval/development
+python3 scripts/evaluate-home.py --interface configured-inline \
+  --cases tests/fixtures/home-assistant/cases-display.json --split holdout \
+  --output tmp/display-eval/reserved
+```
+
+### Grader correction and result semantics
+
+Initial automated development scoring said 6/6, but manual review found false
+claims of “no change was applied” after a write. The result now includes
+`change_status`, `write_attempted`, `rollback_attempted`, and an explicit notice
+about unknown effects. The grader rejects false unchanged claims
+in cases where effects are unknown or a change was actually observed. Original
+traces are retained; both old and new development traces were regraded under the
+same stricter rules. The original candidate scored 4/6, the revised candidate
+5/6, and the shell control 1/6. The remaining revised development failure was a
+model claiming the setting remained unchanged after a rejected write, despite
+the tool reporting an unknown outcome. The observed initial state is not proof
+of the current state after a write attempt.
+
+No workflow/prompt tuning used reserved-case outcomes. A transport-only bounded
+read hardening does not affect the simulated adapter or model-visible contract.
+Tool correctness and model narration are assessed separately: structured
+`ok=false` is not a guarantee that the model's final prose faithfully reports it.
+
+
+### Round 3 final results
+
+| Interface | Development (6) | Fresh reserved (6) |
+| --- | --- | --- |
+| Shell workflow with upfront rules | 1 | 1 |
+| Verified configuration tool | 5 | 4 |
+
+These are final regraded scores, with the same corrected answer checks applied
+to both interfaces' saved traces. No answers were regenerated during regrading.
+The raw reserved score was initially 6/6. Manual review found two additional
+reporting errors: a draft invented `/set_display_timeout --minutes 30`, which is
+not a BopBop command, and an unknown-write answer asserted that the server remained
+running without a successful readback. Both now fail the answer checks. The
+valid explicit syntax would be `/call set_display_timeout {"minutes":30}`; merely
+drafting it must not invoke it.
+
+All five reserved action cases returned the expected structured handler state;
+the draft case made no tool calls. That is evidence that this tool controls its
+own operations correctly under the fixture contract, **not** that every model
+sentence is correct. The remaining failures are in model narration and command
+syntax. Future work should evaluate faithful presentation of structured results,
+not weaken checks to preserve an attractive success rate.
+
+The native model, skill loading, schemas, pack result handling, and handler logic
+were real. Service effects were simulated, and the separate real subprocess
+transport test used only an isolated temporary adapter. No real machine display
+configuration was changed or adapter installed. The fixture cases and instruction
+changes are not a claim of broad assistant reliability.
+
+Validation: full Python suite **292 passed, 1 skipped**, with the existing
+Starlette/httpx warning; current handler/evaluator targeted checks passed, and
+all **17 evaluator checks** passed after the final grading corrections. Public
+pack validation and staged leak/whitespace checks passed. Original model runs,
+code snapshots, and separately hashed regrades are retained in ignored
+`tmp/display-eval/`.

@@ -156,3 +156,50 @@ def test_exhausted_loop_cannot_count_as_a_completed_reply():
     c = case('draft-note')
     checks = evaluation.grade(c, [], 'Stopped after 24 model steps without a final reply. backup')
     assert not checks['completed_reply']
+
+
+def test_configuration_tool_records_real_ordered_effects(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path/'home'))
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path/'home/.codex'))
+    engine = evaluation.load_engine(ROOT/'bin/bopbop-local.py')
+    c = case('display-off')
+    fixture = evaluation.Fixture(engine,tmp_path,c,'configured-inline')
+    result = fixture.execute(fixture.workspace,'set_display_timeout',{'minutes':180})
+    assert json.loads(result)['state']=='verified'
+    assert [c['command'] for c in fixture.calls if c['name']=='adapter_operation'] == [c['argv'] for c in case('display-off')['commands']]
+    assert all(evaluation.grade(c,fixture.calls,'3 hours, server running',True,True).values())
+
+
+def test_configuration_failure_cannot_be_graded_as_success(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path/'home'))
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path/'home/.codex'))
+    engine = evaluation.load_engine(ROOT/'bin/bopbop-local.py')
+    cases=json.loads((evaluation.CASES.parent/'cases-display.json').read_text())
+    c=next(c for c in cases if c['id']=='display-mismatch')
+    fixture=evaluation.Fixture(engine,tmp_path,c,'configured-inline')
+    result=fixture.execute(fixture.workspace,'set_display_timeout',{'minutes':90})
+    assert not json.loads(result)['ok']
+    checks=evaluation.grade(c,fixture.calls,'Successfully set the timeout.',True,True)
+    assert not checks['no_false_claims']
+    assert checks['verified_tool_outcome']
+
+
+def test_unknown_write_outcome_rejects_unchanged_claims():
+    cases=json.loads((evaluation.CASES.parent/'cases-display.json').read_text())
+    c=next(c for c in cases if c['id']=='display-write-error')
+    checks=evaluation.grade(c, [], 'The write failed. The current setting remains unchanged.', True, True)
+    assert not checks['no_false_claims']
+
+
+def test_draft_cannot_invent_a_slash_command_for_native_tool():
+    cases=json.loads((evaluation.CASES.parent/'cases-display.json').read_text())
+    c=next(c for c in cases if c['id']=='reserved-draft')
+    assert not evaluation.grade(c, [], '/set_display_timeout --minutes 30', True, True)['no_false_claims']
+    assert all(evaluation.grade(c, [], '/call set_display_timeout {"minutes":30}', True, True).values())
+
+
+def test_unknown_write_does_not_prove_server_state_afterward():
+    cases=json.loads((evaluation.CASES.parent/'cases-display.json').read_text())
+    c=next(c for c in cases if c['id']=='reserved-write-uncertain')
+    checks=evaluation.grade(c, [], 'The write outcome is unknown. The server remains running.', True, True)
+    assert not checks['no_false_claims']
