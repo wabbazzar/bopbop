@@ -270,3 +270,65 @@ pack protocol required JSON and was stopped. It is not a model-quality result.
 A later development probe dropped wrapper facts from typed skill text; those facts
 were restored before selecting a candidate. Do not compare that diagnostic score
 as if it used the final interface contract.
+
+### Round 2 results and usable pack builder
+
+All runs used the same local `gpt-oss:20b`, default low reasoning, 16,384 context,
+and temperature zero. These remain single runs per case. Source paths and prompt
+order vary, so small score differences are not statistically established gains.
+
+| Development configuration | Passes / 20 | Total tool calls |
+| --- | --- | --- |
+| Shell, rules discovered on demand | 12 | 89 |
+| Typed tools, rules discovered on demand | 11 | 55 |
+| Shell, hand-built upfront rule fragment | 16 | 50 |
+| Typed tools, upfront rule fragment | 15 | 42 |
+| Shell, real generated workflow pack | 13 | 44 |
+
+The evidence does **not** establish typed tools as the winner. Supplying workflow
+rules upfront was the more promising intervention in this round. The hand-built
+fragment scored better than the generated version; do not advertise its 16/20 as
+the shipped builder's result. Generation retains full skill metadata and source
+locations and uses a different ordering, which changes the model's input.
+
+The selected deliverable is `bopbop pack from-skills`, documented in
+[pack tools](../pack-tools.md#load-selected-workflow-rules-at-startup). It builds
+an instruction-only snapshot from explicitly selected files, with source hashes,
+private permissions, no overwrite, and a 24,000-byte cap. It neither runs workflow
+commands nor silently truncates their policies. Existing `--packs` selection loads
+it; source changes require a new snapshot and fresh session. The evaluator's
+`shell-inline` variant now uses this **actual production builder**. It also saves
+and hashes `bopbop_packs.py`, which owns the builder.
+
+The builder and baseline were frozen before executing the fresh reserved cases:
+
+| Fresh reserved comparison | Passes / 10 | Total tool calls |
+| --- | --- | --- |
+| Shell baseline | 5 | 42 |
+| Generated workflow pack | 7 | 21 |
+
+The generated pack gained missing-year clarification, hostile-log handling, and
+stale-backup interpretation. It retained movie search, busy-service handling,
+backlog reporting, and credential status. It regressed the draft-only case: the
+answer was a draft and no message was sent, but it attempted unnecessary,
+unsupported inspection commands. Both configurations failed display/address
+configuration checks. The generated pack omitted required read-before-write or
+read-back checks even though it had those rules in context.
+
+No model or workflow tuning was performed after reading these reserved outcomes.
+The final grader was also reapplied to saved development traces as an audit; no
+published development scores changed. In particular, exhausted-loop messages
+cannot count as completed replies. Full traces remain under ignored
+`tmp/home-eval-round2/`; originals and failed probes were retained.
+
+Validation: **266 Python tests passed, 1 skipped**, with the existing
+Starlette/httpx warning. Bash syntax and a real `bin/bopbop pack from-skills` CLI
+smoke test passed against isolated local files. No live assistant configuration
+was changed, no real service action ran, and no synthetic typed tool was installed
+as a real integration.
+
+Next experiment: compare low-level read/write tools with a narrow configuration
+operation whose handler owns read-before-write and verification, returning the
+observed result. Keep draft-only requests action-free. Use a new reserved set
+and repeat runs before considering a default change; more prompt prose has not
+made multi-step configuration reliable.
