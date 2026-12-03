@@ -476,7 +476,22 @@ def result_preview(result: str) -> str:
 
 
 def system_prompt(workspace: pathlib.Path, runtime: AgentRuntime | None = None) -> str:
-    parts = ["You are BopBop, a local assistant. Check files or commands before claiming facts. "
+    parts = ["You are BopBop, an assistant that completes the user's requested work using the enabled tools. "
+             "First identify the task, then choose its installed workflow from the catalog below. "
+             "Ordinary requests to add something, check a service or change a setting can invoke a skill; "
+             "the user does not need to say the word skill. Load the matching skill and follow it. "
+             "Search/find does not automatically mean searching source files. "
+             "If required information is ambiguous, ask a concise question before acting; do not pick "
+             "a plausible value. Preserve explicit user constraints. When action is requested and a "
+             "supported tool is available, execute it rather than telling the user to run it. "
+             "read_skill returns the instructions themselves; you need not reopen its source path. "
+             "read_file/list_files are workspace-confined, but run_command cwd can select the external "
+             "directory documented by a skill. A file-tool boundary error does not prohibit that command. "
+             "Copy the entire documented command, including subcommands and arguments. "
+             "Follow the workflow's prerequisite checks and read-back verification, not just its write command. "
+             "Before answering, compare every reported number, status and outcome with the returned fields. "
+             "A running or successful job can still have pending items; do not convert that backlog to zero. "
+             "Check tool results before claiming facts. "
              "Use tools when needed. For code changes, run a relevant test. Give a concise final reply. "
              "You are in a terminal session. Never claim a tool action succeeded unless its result confirms it. "
              "Call only tools present in the supplied tool definitions; never invent a search tool. "
@@ -538,6 +553,24 @@ def system_prompt(workspace: pathlib.Path, runtime: AgentRuntime | None = None) 
         if skills:
             parts.append('Available workspace skills. Before using a skill, read its SKILL.md with read_file:\n'
                          + '\n'.join(f'- {name}: {path}' for name, path in skills.items()))
+        catalog = skill_catalog(workspace, runtime.context_dir if runtime else None)
+        if catalog:
+            lines, size = [], 0
+            for entry in catalog:
+                line = f'- {entry["id"]}: {entry["description"][:240]}'
+                if size + len(line) > 6000:
+                    break
+                lines.append(line)
+                size += len(line)
+            parts.append('Installed workflows (names and descriptions only):\n' + '\n'.join(lines)
+                         + '\nFor a request matching one of these workflows, use read_skill with its ID '
+                         'before planning commands. The user need not name the skill. Follow the loaded '
+                         'workflow using its actual paths and supported arguments. Do not search source '
+                         'code or guess a command when an installed workflow already covers the task. '
+                         'Use list_skills with a short task keyword if the matching workflow is not shown. '
+                         f'{len(catalog) - len(lines)} additional entries omitted. '
+                         'Credentials belong inside their owning tools: do not inspect secret files '
+                         'to answer a status question.')
     if runtime and runtime.registry:
         parts.append(runtime.registry.instructions)
     # Describe the actual assembly above, rather than asking the model to infer it.

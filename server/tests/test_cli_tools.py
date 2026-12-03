@@ -98,6 +98,26 @@ def test_command_cwd_is_explicit_and_does_not_change_workspace(local, tmp_path):
     assert 'ERROR' in local.execute(workspace, 'run_command', {'command': command, 'cwd': 3})
 
 
+def test_prompt_includes_bounded_skill_metadata_not_private_bodies(local, tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'home/.codex'))
+    context = tmp_path / 'context'
+    for index in range(40):
+        skill = context / f'skills/task-{index:02d}/SKILL.md'
+        skill.parent.mkdir(parents=True)
+        skill.write_text('---\ndescription: ' + 'Status workflow ' * 30 + '\n---\nPRIVATE_BODY_SENTINEL')
+    runtime = local.AgentRuntime(context_dir=context)
+    prompt = local.system_prompt(tmp_path, runtime)
+    assert 'context:task-00' in prompt
+    assert 'context:task-39' not in prompt
+    assert 'additional entries omitted' in prompt
+    assert 'PRIVATE_BODY_SENTINEL' not in prompt
+    runtime.profile = 'example'
+    prompt = local.system_prompt(tmp_path, runtime)
+    assert 'Installed workflows' not in prompt
+    assert 'context:task-00' not in prompt
+
+
 @pytest.mark.parametrize('text', [
     '', 'missing {}', 'read_file {"path":"secret"}',
     'sample_count []', 'sample_count {"window":"30d"}',
@@ -206,7 +226,7 @@ def test_compact_context_and_skill_discovery_do_not_load_large_wrapper_instructi
         skill.write_text('Skill-owned instructions')
     prompt = local.system_prompt(tmp_path, local.AgentRuntime())
     assert 'Concise local rules' in prompt and 'Large wrapper instructions' not in prompt
-    assert prompt.count('test-skill:') == 1
+    assert prompt.split('Installed workflows', 1)[0].count('test-skill:') == 1
     assert '.agents/skills/test-skill/SKILL.md' in prompt
     assert 'read_file' in prompt
     assert local.execute(tmp_path, 'read_file', {'path': '.agents/skills/test-skill/SKILL.md'}) == 'Skill-owned instructions'
@@ -705,7 +725,7 @@ def test_prompt_provenance_tracks_mode_files_packs_and_tools(local, installed, t
         assert provenance['available_tools'] == [d['name'] for d, _ in runtime.tool_definitions]
         assert provenance['workspace_instruction_files'] == ([] if profile else ['AGENTS.md', 'CLAUDE.md'])
         assert ('WORKSPACE RULES' in prompt) == (not profile)
-        assert ('You are BopBop, a local assistant.' in prompt) == (not profile)
+        assert ('You are BopBop, an assistant that completes' in prompt) == (not profile)
         assert ('You are BopBop, a concise dashboard assistant.' in prompt) == bool(profile)
     (workspace / 'BOPBOP.md').write_text('COMPACT RULES')
     prompt = local.system_prompt(workspace, local.AgentRuntime(registry))

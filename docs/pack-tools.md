@@ -24,6 +24,13 @@ query when `remaining` is nonzero. Duplicate names require the source-qualified
 ID returned by discovery. Registered skill symlinks are followed; only install
 or link sources you trust. Ordinary `read_file` remains workspace-confined.
 
+The native workspace prompt includes a bounded catalog of installed skill IDs
+and descriptions (up to 6,000 characters; descriptions capped at 240 characters).
+This lets ordinary requests select workflows without the user naming a skill.
+It does not load skill bodies or execute their commands. Omitted entries remain
+discoverable through `list_skills`. The prompt catalog is a startup snapshot;
+discovery and reading use current files on each call. Profile mode omits it.
+
 To install a private workflow for BopBop, copy its whole skill directory to
 `<context-dir>/skills/<name>/`, retaining any referenced scripts/resources.
 Keep personal paths and credentials in that installed context, not this public
