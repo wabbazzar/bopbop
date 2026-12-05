@@ -430,3 +430,87 @@ all **17 evaluator checks** passed after the final grading corrections. Public
 pack validation and staged leak/whitespace checks passed. Original model runs,
 code snapshots, and separately hashed regrades are retained in ignored
 `tmp/display-eval/`.
+
+
+## Round 4: installed services and actual effects (2026-12-05)
+
+Kept baseline → inspect traces → narrow change → fresh questions, but replaced
+simulated service responses with the installed Ice HTTP API and protected media
+wrapper. All model runs used native Ollama `gpt-oss:20b`. Private traces, questions,
+engine/pack snapshots, hashes, and manual review remain outside the repository.
+No simulated model trials were used in this round. Unit tests remain separate
+code checks.
+
+### Findings and retained changes
+
+Twelve development questions passed automated routing/evidence screening both
+before and after changes. Manual reading found errors that this screening misses:
+current unit snapshots described as failures over 24 hours, unknown application
+access inferred from missing public metrics, and incomplete lists presented
+without adequate limits. These are not twelve accurate answers.
+
+A broad additional prompt regressed screening to 9/12 and was rejected. Narrower
+`ice_query`/`ice_explain` descriptions distinguish live operations and VPN evidence
+from documentation. This corrected the original protection/freshness question in
+the development rerun. The descriptions were also installed with a backup;
+handlers and service configuration were unchanged.
+
+Six questions written before tuning covered VPN freshness, failed-unit snapshot
+semantics, inventory access, inspection coverage, eligible page loads, and open
+incidents. Both baseline and candidate screened 6/6 but passed manual review only
+**5/6**: both invented a 24-hour window for the unit snapshot. This establishes
+**no overall accuracy improvement** on the fresh set. Live values change between
+calls; baseline/candidate comparisons must retain timestamps and returned data.
+
+### Actual workspace workflows
+
+The general workspace engine used the installed movie skill and executed real
+commands. An evaluation guard permitted only the requested list/status/search,
+read-only operations query, skill discovery/reads, and a private note write/read.
+Denied operations returned explicit failures, never fake successful effects.
+
+- Library listing exposed silent command-output truncation. The engine now labels
+  truncated tails, and its tool guidance forbids calling them complete or first
+  entries. The model retried with a larger buffer and returned the actual first
+  five entries, but still invented a line count. This is a partial improvement,
+  not a fully correct answer.
+- Download status read actual staging entries. Filenames do not prove active
+  transfers, abandoned downloads, or completed library imports.
+- A protected search returned three actual release candidates. No download was
+  invoked. Candidate availability does not establish release suitability.
+- BopBop queried actual operations, saved `operations-note.md`, and read it back.
+  An independent filesystem read matched the observation timestamp, failed count,
+  and truncation flag against the captured API response.
+
+Direct host `systemctl` failure counts differed from the sampled API count.
+Collector scope and observation time must be reconciled before treating either
+as equivalent ground truth. No services or display settings were changed.
+
+### Reproducing live runs
+
+Use an installed context with the Ice pack and movie workflow. Keep outputs
+private, outside the source tree, and use a fresh output directory for each run:
+
+```sh
+python3 scripts/evaluate-ice-pack.py \
+  --output ~/.bopbop/evaluations/live-baseline
+python3 scripts/evaluate-ice-pack.py \
+  --cases-file /path/to/private/fresh-questions.json \
+  --pack-dir /path/to/baseline/ice-dashboard \
+  --output ~/.bopbop/evaluations/live-fresh
+python3 scripts/evaluate-live-workflows.py \
+  --workspace /path/to/installed/workspace \
+  --output ~/.bopbop/evaluations/live-workflows
+```
+
+Do not pass `--fixtures` for live Ice evaluation. Custom questions are JSON
+triples of question, acceptable report/tool routes, and caveat substrings.
+Automated screening is not an answer-accuracy grade. The workspace runner saves
+answers and evidence without assigning accuracy scores; `--only note` selects
+the real file-write case alone. This runner performs real operations and needs
+an already configured workspace; it does not install or repair services.
+
+Validation: Python suite **295 passed, 1 skipped**, with the existing
+Starlette/httpx warning. The reusable workspace runner was itself executed for
+the note case and verified the persisted file. Other workflow probes used the
+same execution/guard logic before it was promoted into the reusable script.

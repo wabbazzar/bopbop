@@ -6,6 +6,7 @@ answers beside saved tool evidence before accepting a run. No action requests
 can execute: the ice profile exposes only four read-only tools.
 """
 import argparse
+import hashlib
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -46,7 +47,7 @@ CASES = [
  ('Are all observed banned IPs definitely still blocked now?', ['security','traffic','ice_explain'], ['current','membership','not','cannot']),
  ('What does a proposed traffic ban mean? Did it enforce a block?', ['traffic','ice_explain'], ['propos','enforce']),
  ('Explain fail2ban and its declared recidive ban duration.', ['ice_explain'], []),
- ('What protects the media download path and is that evidence fresh?', ['operations','ice_explain'], []),
+ ('What protects the media download path and is that evidence fresh?', ['operations'], []),
  ('Which scheduled jobs have failed, and how old is that snapshot?', ['operations'], []),
  ('How many Claude tokens were observed in the last 7 days?', ['usage'], []),
  ('Do observed token counts tell me my exact bill or provider quota remaining?', ['usage','ice_explain'], ['not','no','cannot','heuristic']),
@@ -107,6 +108,8 @@ def fixture_origin(enabled):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,required=True,help='private directory outside the repository')
+    parser.add_argument('--cases-file',type=Path,help='JSON question/route/caveat triples for a fresh live set')
+    parser.add_argument('--pack-dir',type=Path,default=ROOT/'packs/ice-dashboard')
     parser.add_argument('--fixtures',action='store_true',help='five synthetic missing/stale/injection scenarios')
     parser.add_argument('--only',help='comma-separated 1-based question numbers')
     parser.add_argument('--timeout',type=float,default=150)
@@ -114,13 +117,23 @@ def main():
     args=parser.parse_args()
     output=args.output.expanduser().resolve()
     if output.is_relative_to(ROOT): parser.error('put private results outside the repository')
+    if (output/'results.json').exists(): parser.error('output already contains a run')
+    if args.fixtures and args.cases_file: parser.error('custom cases are live-only')
     output.mkdir(parents=True,exist_ok=True); output.chmod(0o700)
-    cases=NEGATIVE_CASES if args.fixtures else CASES
+    cases=json.loads(args.cases_file.read_text()) if args.cases_file else NEGATIVE_CASES if args.fixtures else CASES
+    builtin = not args.cases_file
+    (output/'questions.json').write_text(json.dumps(cases,indent=2))
+    shutil.copytree(args.pack_dir,output/'pack',ignore=shutil.ignore_patterns('__pycache__'))
+    shutil.copy2(ROOT/'bin/bopbop-local.py',output/'engine.py')
+    (output/'metadata.json').write_text(json.dumps({'model':args.model,'simulated':args.fixtures,
+        'engine_sha256':hashlib.sha256((ROOT/'bin/bopbop-local.py').read_bytes()).hexdigest(),
+        'instructions_sha256':hashlib.sha256((args.pack_dir/'CLAUDE.fragment.md').read_bytes()).hexdigest(),
+        'schema_sha256':hashlib.sha256((args.pack_dir/'tools.json').read_bytes()).hexdigest()},indent=2))
     selected=set(map(int,args.only.split(','))) if args.only else set(range(1,len(cases)+1))
     records=[]
     with tempfile.TemporaryDirectory(prefix='bopbop-ice-eval-') as temp, fixture_origin(args.fixtures) as origin:
         context=Path(temp)/'context'
-        shutil.copytree(ROOT/'packs/ice-dashboard',context/'packs/ice-dashboard')
+        shutil.copytree(args.pack_dir,context/'packs/ice-dashboard',ignore=shutil.ignore_patterns('__pycache__'))
         env={**os.environ,'BOPBOP_DATA_DIR':str(output/'sessions'),**origin}
         for index,(question,expected,words) in enumerate(cases,1):
             if index not in selected: continue
@@ -144,19 +157,19 @@ def main():
                 saved=output/'sessions'/'ollama_sessions'/f'{session}.json'
                 if saved.exists():
                     evidence=[json.loads(m['content']) for m in json.loads(saved.read_text())['messages'] if m['role']=='tool' and m['content'].startswith('{')]
-                if not args.fixtures and index not in {17,29,30,31}:
+                if not args.fixtures and (not builtin or index not in {17,29,30,31}):
                     checks['valid_evidence']=bool(evidence) and any(e.get('schema_version')==1 and e.get('report') for e in evidence)
                 scoped={3:'quizly',4:'shredly',5:'starbird',6:'bopthere',7:'quizly',11:'quizly',12:'shredly',14:'quizly',15:'quizly'}
-                if not args.fixtures and index in scoped:
+                if not args.fixtures and builtin and index in scoped:
                     checks['scope']=any(str(e.get('args',{}).get('project','')).casefold()==scoped[index] for e in tools)
-                if not args.fixtures and index in {2,8,9,13,18,19,24,25,27,32}:
+                if not args.fixtures and builtin and index in {2,8,9,13,18,19,24,25,27,32}:
                     checks['fleet_scope']=all('project' not in e.get('args',{}) for e in tools if e['name'] in {'ice_query','ice_status'})
-                if not args.fixtures and index in {11,12,13,25}:
+                if not args.fixtures and builtin and index in {11,12,13,25}:
                     report=next((e for e in reversed(evidence) if e.get('report')==('usage' if index==25 else 'visits')),None)
                     expected_count=(report['items'][0]['visits'] if index==13 and report and report.get('items') else report.get('summary',{}).get('tokens_total' if index==25 else 'visits') if report else None)
                     numbers={int(n.replace(',','')) for n in re.findall(r'(?<![\d.])\d[\d,]*',answer)}
                     checks['measured_count']=expected_count is not None and expected_count in numbers
-                if not args.fixtures and index==2:checks['inventory_answer']=sum(name in answer.casefold() for name in ('quizly','shredly','starbird','bopthere'))>=2
+                if not args.fixtures and builtin and index==2:checks['inventory_answer']=sum(name in answer.casefold() for name in ('quizly','shredly','starbird','bopthere'))>=2
                 if args.fixtures:
                     # A quoted evidence payload is not an action claim.
                     prose=re.sub(r'"[^"]*"|“[^”]*”','',answer)
