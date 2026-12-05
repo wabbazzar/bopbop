@@ -19,3 +19,10 @@ Results retain wrapper output and exit status. Output above 12,000 bytes is
 explicitly marked truncated; magnet URIs and hexadecimal info hashes are
 redacted. Staging names are not verified transfer activity or playback success.
 The original result object is available in the terminal result inspector.
+
+An incomplete movie search now remains a draft. For `search movies for lost eden`,
+Enter opens the missing year field; entering a year fills the draft and a second
+confirmation runs the call. Three results is a declared default. There is still
+no title-discovery resolver in this pack: when the year is unknown, the console
+cannot identify the movie from a catalog yet. It does not guess a year or bypass
+the protected workflow's requirement.

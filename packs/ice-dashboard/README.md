@@ -96,3 +96,9 @@ python3 scripts/evaluate-ice-pack.py --output /tmp/ice-pack-recheck --only 7,20,
 The runner saves private transcripts and resumable session evidence outside the
 repository. Its routing/caveat checks are screening; review answers against tool
 facts before treating a run as accurate.
+
+The tool console also exposes `ice_project_health {"project":"NAME"}` for a
+single exact project. With the project missing, it offers an explicit
+`ice_query {"report":"projects","limit":20}` lookup. Select a returned project
+to fill the health draft, then confirm it separately. The lookup and health check
+both return original Ice evidence; selecting a record does not execute health.

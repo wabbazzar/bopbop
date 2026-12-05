@@ -369,3 +369,51 @@ Optional tool declaration fields:
 Without presentation fields, the console shows the tool name and says effects
 are undeclared. Invalid candidates never become executable suggestions. Partial
 or unmatched inputs may produce no suggestion; F2 provides tool browsing.
+
+## Drafts, defaults, and explicit lookups
+
+The console retains incomplete calls. Enter on a draft that needs input opens
+one field; submit that value to fill the draft, then inspect and confirm the
+completed call. Esc returns to the request. Neither filling a field nor selecting
+a returned record executes the target call. Invalid model output is reported as
+an inference/validation failure; an empty valid suggestion list means no match
+was found, with F2 browsing available.
+
+Scalar parameter `default` values are validated at pack load and identified as
+defaults in the draft. Supplied text, field entries, proposed values, and selected
+result fields have separate provenance. `require_user_fields` accepts an explicit
+field entry or a selected resolver result as well as a literal value in the
+request; it never accepts an unsupported model guess for those parameters.
+
+A tool can declare a resolver for a missing parameter:
+
+```json
+"resolvers": {
+  "project": {
+    "tool": "ice_query",
+    "arguments": {"report": "projects", "limit": 20},
+    "items": "items",
+    "fill": {"project": "project"},
+    "label": ["project"]
+  }
+}
+```
+
+This offers a **separate call** to the enabled resolver. The user confirms the
+lookup, selects an actual returned record, and confirms the resulting target
+call. `items` names a top-level result list; `fill` maps target parameters to
+flat record fields; `label` names up to three fields to show. The result must
+have `ok: true`, match the expected call and arguments, and contain valid values.
+At most twenty records are offered; original coverage/truncation remains visible
+in the tool result. Editing or dismissing the request prevents late lookup
+results from replacing the user's new draft. An unavailable resolver falls back
+to explicit field entry. This protocol does not manufacture lookup capabilities,
+resolve arbitrary prose, or prove that old observations are still current.
+
+For more than twelve tools, discovery first selects up to six names from short
+catalog descriptions, then loads only their detailed schemas to construct drafts.
+The console permits up to 128 selected tools; individual packs and autonomous
+agent selections retain their 24-tool limits. Use console-specific `--packs`
+selections for large catalogs rather than widening a server's selection. The
+100-tool routing contract is unit-tested; large-catalog real-model retrieval
+quality and latency have not yet been established.

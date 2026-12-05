@@ -160,7 +160,8 @@ automatic expansion.
 The user tried `search movies for lost eden` and received no useful action.
 A real-model reproduction returned an empty candidate list. The user requested
 that this failure drive a broader design review, rather than a year-specific
-patch. No corrective runtime change has been made for this feedback yet.
+patch. The initial investigation made no corrective runtime change; the implementation
+update below records the subsequent authorized work.
 
 Current causes:
 
@@ -172,7 +173,7 @@ Current causes:
   There is no declared title-discovery tool to resolve a title into movie records.
   A better prompt alone cannot supply that missing capability.
 
-Proposed next slice, pending discussion:
+Next slice, subsequently authorized by the user:
 
 1. Find a small set of capabilities from a searchable catalog, then inspect their
    detailed schemas. Keep explicit browsing and query refinement available when
@@ -200,3 +201,66 @@ partial requests, ambiguous entities, declared defaults, unavailable tools,
 lookup failures, stale evidence, and ready calls. Report tool retrieval,
 argument correctness, useful recovery, latency, and unintended execution
 separately. Preserve the simple select/execute/direct-result interaction.
+
+## Longer-term goal: contributing capabilities
+
+The user authorized adding a future goal in which BopBop understands its own
+pack/tool contribution process: recognize a missing capability, inspect the
+protocol and examples, propose a small tool with declarations and tests, and
+present reviewable evidence. Feasibility with the current local model is unknown.
+A different quantized model may improve it; evaluate that with the same tasks
+rather than treating model size or a single successful demo as proof.
+
+Progression: diagnose capability gaps → draft a tool proposal → implement in an
+isolated checkout → run contract tests and an authorized live check → human
+review before installation. Contribution proposals must not mutate the live
+registry or grant themselves execution authority. Keep training/development
+examples separate from fresh contribution evaluations. Assess correctness,
+unsupported claims, integration effort, latency, and resource usage. A useful
+improvement cycle would add tested capabilities and reusable evaluations together.
+
+Current authorization is to proceed with the shared draft/resolution foundation;
+self-authored tools and model replacement remain later experiments.
+
+
+## Draft/resolution slice: implementation and test ride
+
+The user authorized this broader slice after the failed movie request. The
+console now retains missing/invalid fields, collects one field at a time, and
+shows value provenance. Ready calls still require explicit confirmation and
+results still bypass model narration. Optional pack-declared resolvers offer
+separate calls; selected observed records fill drafts without executing them.
+The pack contract and controls are in [pack tools](../pack-tools.md).
+
+Try the original `search movies for lost eden`: Enter opens the year field;
+Esc returns to the request. If the year is known, entering it fills the draft;
+inspect the call and confirm separately. There is no installed movie-title
+resolver yet. A missing capability is not repaired by inventing an identifier.
+
+For a real resolver test, type `check a project’s health`. Select the incomplete
+project-health draft, confirm the offered inventory lookup, browse returned
+projects with arrows, and select one to fill the draft. Confirm the health call
+separately. The field records the selected result's source and observation time.
+
+Real native-model and PTY runs reproduced the original failure, retained its
+title with a missing year, completed a Matrix release search after explicit year
+entry, and used actual Ice inventory records to fill and execute a health call.
+No movie download was requested. A returned health report is not a claim that
+the selected project is healthy; the original report supplies that evidence.
+
+The console's catalog limit is now 128, with short-description discovery above
+12 tools and detailed-schema loading for at most six selected names. Existing
+agent and per-pack limits remain 24. A 100-tool unit case verifies the routing
+contract; real-model quality at that scale is still unmeasured. Current live
+checks used the eight actually installed tools, not simulated service success.
+
+Focused tests cover retained partial input/defaults, field validation, every
+lookup/selection/execution boundary, source validation, no replacement after a
+request edit, stale completed-card clearing, and catalog limits/discovery.
+Private captures and test logs are kept outside the repository. Final verification: **313 passed, 1 skipped**, with the existing Starlette/httpx
+warning. The eighteen draft/console checks also passed from an isolated copy of
+the staged files. Repeated live PTY runs verified missing-field entry, protected
+release search, inventory selection, health execution, and clearing completed
+draft cards. Warm suggestions in that ride took about 1.2–1.6 seconds; this is
+not a large-catalog performance claim. The slice is ready for another user test
+ride; self-contribution remains a later experiment.
