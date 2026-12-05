@@ -154,3 +154,49 @@ passed without a refresh-code change. The ten console checks also passed from
 an isolated copy of the staged files. Pack validation, shell syntax, whitespace,
 and staged leak checks passed. The next checkpoint is the user test ride, not
 automatic expansion.
+
+## Test-ride feedback: incomplete intents and a larger catalog
+
+The user tried `search movies for lost eden` and received no useful action.
+A real-model reproduction returned an empty candidate list. The user requested
+that this failure drive a broader design review, rather than a year-specific
+patch. No corrective runtime change has been made for this feedback yet.
+
+Current causes:
+
+- Inference sees every selected tool schema in one request.
+- Suggestions must already pass complete argument validation; partial intent is
+  discarded. The UI collapses missing input and no matching capability into the
+  same “no valid match” state.
+- The installed movie tool searches release candidates and requires a year.
+  There is no declared title-discovery tool to resolve a title into movie records.
+  A better prompt alone cannot supply that missing capability.
+
+Proposed next slice, pending discussion:
+
+1. Find a small set of capabilities from a searchable catalog, then inspect their
+   detailed schemas. Keep explicit browsing and query refinement available when
+   retrieval misses. Measure recall as well as latency as the catalog grows.
+2. Preserve a structured draft: intended tool, supplied arguments, missing fields,
+   and the provenance of each value (user input, selected tool evidence, or an
+   explicit declared default). A complete valid call is one state of this draft.
+3. Distinguish ready, needs input, needs a lookup/choice, unavailable capability,
+   and inference failure. Do not collapse these into an empty suggestion list.
+4. Let packs declare field help, defaults, and supported resolver relationships.
+   A resolver is an actual enabled tool, selected and executed by the user.
+   Its observed results may populate a draft after the user chooses a record.
+   Never manufacture resolver results or silently run prerequisite calls.
+5. Render drafts and results deterministically. Model guesses identify potential
+   capabilities; tool schemas and verified evidence govern execution/readiness.
+
+For the reported example, title discovery would accept the user's words without
+requiring them to know a year. A returned movie record could supply a title/year
+for release search after selection. Until a title resolver exists, show the
+matched release-search capability and the missing year explicitly. This is a
+proposal, not a claim that title discovery is already installed.
+
+Evaluate this across different tool families and larger catalogs: paraphrases,
+partial requests, ambiguous entities, declared defaults, unavailable tools,
+lookup failures, stale evidence, and ready calls. Report tool retrieval,
+argument correctness, useful recovery, latency, and unintended execution
+separately. Preserve the simple select/execute/direct-result interaction.
