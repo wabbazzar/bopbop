@@ -346,3 +346,26 @@ Keep essential workflow constraints in the model-visible pack fragment or tool
 schema. Human `documentation`/`examples` fields are reference material, not
 startup model instructions. See the [home assistant comparison](research/home-assistant-evaluation.md)
 for evidence and the remaining limitations of supplying rules upfront.
+
+
+## Tool console presentation
+
+`bopbop console` suggests calls only from selected native packs. Suggestions do
+not execute tools; a confirmed call uses the shared validated dispatcher once.
+There is no model-generated result summary. F3 retains the returned object even
+when the main reader lays out an `output` string separately from its metadata.
+
+Optional tool declaration fields:
+
+- `display_name` and `effects`: tool-owned strings, at most 160 characters each.
+  Effects describe the real handler, including operational log/cache changes.
+- `display_variants`: maps a declared enum parameter to labels for its values,
+  e.g. `{"report":{"operations":"Scheduled units and media protection"}}`.
+- `require_user_fields`: declared parameter names whose proposed values must
+  occur literally (case-insensitive, at word boundaries) in the user's input.
+  This rejects an invented release year; it is not a general semantic proof of
+  user intent. Explicitly edited direct calls still use normal schema validation.
+
+Without presentation fields, the console shows the tool name and says effects
+are undeclared. Invalid candidates never become executable suggestions. Partial
+or unmatched inputs may produce no suggestion; F2 provides tool browsing.

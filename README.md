@@ -513,8 +513,22 @@ Verification: install Python test dependencies, run
 The current product destination is the [tool console](docs/tickets/007-tool-console.md):
 describe a task or begin typing, choose from one or two proposed tool calls,
 execute explicitly, and see results rendered directly from tool evidence.
-This direction is approved; implementation is pending. It takes priority over
-broader autonomous-assistant experiments and channel expansion.
+The first local slice is ready for a test ride. It takes priority over broader
+autonomous-assistant experiments and channel expansion.
+
+Start it with `bopbop console` (requires terminal UI dependencies and selected
+native packs). Type a request, wait for suggestions, use Up/Down to select,
+Tab to edit the exact `/call TOOL {JSON}`, and Enter to execute once. Esc dismisses;
+Ctrl-C stops execution. F2 browses tools; F3 opens a result; F6 focuses the reader
+for scrolling/copying; F10 opens the ordinary shell. Close and reopen the console
+to load changed code; refresh handover is not part of this first slice.
+
+The console exposes selected pack tools, not arbitrary workspace shell tools.
+For example, with Ice and [media discovery](packs/media-discovery/README.md)
+installed, try `what failed?`, `list my movies`, or
+`find three release choices for The Matrix 1999`. Results are rendered directly,
+without a model summarizing them. Source correctness still depends on the tool.
+Existing `bopbop` chat remains available.
 
 Extracted from a personal setup that's been running for a while; the
 public packaging is young. Linux/systemd only for now. Roadmap: macOS

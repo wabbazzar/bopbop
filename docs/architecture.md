@@ -35,6 +35,14 @@ validated dispatcher. Results are rendered from tool evidence without a model
 rewriting factual fields. This is the target architecture, not a claim that the
 current autonomous interfaces have already changed.
 
+The first local implementation is `bopbop console`. `bin/bopbop_suggestions.py`
+owns candidate-only inference and validation; it has no tool dispatcher.
+`ToolConsoleUI` in `bin/bopbop_tui.py` owns selection and draft revisions.
+`bin/bopbop_worker.py` executes a validated, confirmed call through `run_tool`
+once and renders its evidence without an autonomous turn. Console runtimes
+expose selected native packs only. Pack-owned display labels/effect descriptions
+are validated by `bin/bopbop_packs.py`; they are not generated model prose.
+
 ## Working rules
 
 1. **One declaration per tool.** The tool schema, human documentation,

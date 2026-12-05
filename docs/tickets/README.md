@@ -1,10 +1,11 @@
-# Co-driving BopBop: tickets 1–4
+# BopBop tickets
 
 2026-12-05 product pivot: [7. Tool console](007-tool-console.md) is the next
 active milestone. The approved destination is describe/type → choose a tool
 call → execute → direct result. Earlier ticket statuses remain historical
 implementation/acceptance records; their numeric order does not block ticket 7.
-Complete its first working slice and user test ride before expanding scope.
+The first local slice is implemented; the next checkpoint is the user test ride.
+Incorporate that feedback before expanding scope.
 
 
 Work proceeds in this order. Complete and commit one ticket, provide a short

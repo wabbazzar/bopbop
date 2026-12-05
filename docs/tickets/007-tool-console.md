@@ -1,6 +1,6 @@
 # 007 — Tool console
 
-Status: product direction accepted, 2026-12-05. Implementation not started.
+Status: first local slice implemented, 2026-12-05; user test ride pending.
 This is the next active product milestone. Existing runtime features remain
 available while this direction is built and test-driven.
 
@@ -115,3 +115,42 @@ interface or migrate existing conversations as part of the first slice.
   [development](../development.md): existing ownership and verification rules.
 - [Live evaluation findings](../research/home-assistant-evaluation.md): why
   successful retrieval plus model narration failed the reliability requirement.
+
+
+## First-slice implementation and evidence
+
+Launch `bopbop console`. It uses selected installed native packs, with no
+workspace shell/write tools in its candidate catalog. Existing chat remains
+available. Up/Down chooses, Tab edits `/call TOOL {JSON}`, Enter confirms, and
+Esc dismisses. Direct calls cannot append `::` model questions. F2 browses tools,
+F3 inspects results, F6 focuses a scrollable/copyable reader, and F10 opens the
+normal shell. Reopen the console after code changes; refresh handover is deferred.
+
+Real PTY rides used native `gpt-oss:20b`, the installed Ice API, and the protected
+media wrapper. They selected and executed an operations report, listed the
+actual movie library, and searched real release candidates. No download was
+requested. Warm suggestions took approximately 1–2 seconds on this host; the
+first probe took about 20 seconds. These are observations, not guarantees.
+Private terminal captures and model probes live outside the repository.
+
+An initial scheduled-unit request selected incidents. Clarifying the tool's
+report-parameter documentation corrected the explicit unit request; ambiguous
+“what failed?” now offered incidents and operations for the user to choose.
+A missing movie year was initially invented; `require_user_fields` now rejects
+that candidate independently of the model. Six subsequent live intent probes
+returned appropriate status/VPN/unit tools, no match for weather or yearless
+search, and an unfiltered library call for `movie mat`. That last suggestion is
+valid but weak: the prefix is not a verified title match. No broad accuracy
+claim is made from this small development set.
+
+Result rendering bypasses model narration. Actual terminal checks cover
+selection, Tab editing, double Enter, dismissal, stale responses after edits,
+invalid calls, cancellation, handler failure, partial output, and inert terminal
+control text. Unit tests also cover candidate-only requests, user-supplied values,
+pack-only dispatch, and declaration validation. Final full suite: **305 passed,
+1 skipped**, with the existing Starlette/httpx warning. An earlier run failed the
+Vim refresh save assertion; its isolated recheck and the subsequent full run
+passed without a refresh-code change. The ten console checks also passed from
+an isolated copy of the staged files. Pack validation, shell syntax, whitespace,
+and staged leak checks passed. The next checkpoint is the user test ride, not
+automatic expansion.
