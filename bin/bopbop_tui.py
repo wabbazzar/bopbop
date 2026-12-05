@@ -1096,6 +1096,12 @@ class ToolConsoleUI(TerminalUI):
     def __init__(self, *args, **kwargs):
         import time
         self.candidates = []
+        self.pending_draft = None
+        self.pending_text = ''
+        self.lookup_target = None
+        self.executing_lookup = None
+        self.record_choices = False
+        self.after_call_notice = None
         self.shown_call = None
         self.suggester = None
         self.revision = 0
@@ -1117,6 +1123,9 @@ class ToolConsoleUI(TerminalUI):
             Window(FormattedTextControl(self.footer), height=1),
         ])
         self.app.layout = Layout(self.root, focused_element=self.input_control)
+        self.input_window.get_line_prefix = lambda line, wrap: [('class:brand',
+            (self.pending_draft['missing'][0] + '> ' if self.pending_draft else 'bopbop> ')
+            if line == wrap == 0 else '        ')]
 
     def before_render(self, app):
         self.shown_call = (self.call_text(self.candidates[self.selected])
@@ -1130,7 +1139,7 @@ class ToolConsoleUI(TerminalUI):
                 ('class:muted', f'{self.args.model} · explicit execution')]
 
     def key_guide_lines(self):
-        labels = ['↑↓ choose', 'Tab edit call', 'Enter run', 'Esc dismiss',
+        labels = ['↑↓ choose', 'Tab edit call', 'Enter select/run', 'Esc dismiss',
                   'F2 Tools', 'F3 Result', 'F6 Focus', 'F10 Shell', 'Ctrl-C stop', 'Ctrl-D quit']
         width = self.app.output.get_size().columns if hasattr(self, 'app') else 80
         rows, row = [], ''
@@ -1157,6 +1166,8 @@ class ToolConsoleUI(TerminalUI):
         self.revision += 1
         self.changed_at = time.monotonic()
         self.candidates = []
+        self.lookup_target = None
+        self.record_choices = False
         self.shown_call = None
         self.selected = 0
         super().changed(unused)
@@ -1165,14 +1176,24 @@ class ToolConsoleUI(TerminalUI):
         rows = []
         if self.hidden:
             return rows
-        for i, candidate in enumerate(self.candidates):
+        start = min(self.selected, max(0, len(self.candidates) - 2))
+        for i, candidate in enumerate(self.candidates[start:start + 2], start):
             definition, _ = find_tool(self.runtime, candidate['name'])
             style = 'class:selected' if i == self.selected else 'class:tool'
             title = definition.get('display_name', definition['name'].replace('_', ' '))
             for argument, labels in definition.get('display_variants', {}).items():
                 title = labels.get(candidate['arguments'].get(argument), title)
+            if self.record_choices:
+                title = 'Use ' + candidate.get('choice_label', title)
             rows.append((style, ('› ' if i == self.selected else '  ') + safe_text(title) + '\n'))
             rows.append(('class:tool', '  ' + safe_text(self.call_text(candidate)) + '\n'))
+            if candidate.get('missing'):
+                rows.append(('class:tool', '  Needs: ' + ', '.join(candidate['missing']) +
+                             (' · Enter offers lookup' if candidate['state'] == 'needs_lookup' else ' · Enter fills the next field') + '\n'))
+            elif candidate.get('provenance'):
+                labels = {'user_text': 'your text', 'user_field': 'your entry', 'tool_result': 'tool result', 'declared_default': 'default', 'resolver_declaration': 'lookup setup', 'proposed': 'suggested'}
+                origins = ', '.join(f"{field}: {labels.get(source['kind'], source['kind'])}" for field, source in candidate['provenance'].items())
+                rows.append(('class:muted', '  Values · ' + safe_text(origins) + '\n'))
             # Tool-owned prose, never a generated safety label or explanation.
             rows.append(('class:muted', '  ' + safe_text(definition.get('effects',
                 'Effects not declared · F2 shows tool documentation')) + '\n'))
@@ -1184,18 +1205,65 @@ class ToolConsoleUI(TerminalUI):
                    for _, text in self.console_cards() for line in text.rstrip('\n').split('\n'))
         return min(rows, max(0, self.app.output.get_size().rows // 2))
 
+    def present_draft(self, draft):
+        call = self.call_text(draft)
+        self.pending_draft = None
+        self.lookup_target = None
+        self.record_choices = False
+        self.selected = 0
+        self.draft.document = Document(call, len(call))
+        self.candidates = [draft]
+        self.hidden = False
+        self.notice = ('Ready · inspect the call, then Enter to execute' if draft['state'] == 'ready'
+                       else 'Needs ' + ', '.join(draft['missing']) + ' · Enter to continue')
+
     def choose(self, submit=False):
+        from bopbop_suggestions import resolver_call
         if self.worker:
             self.notice = 'Still running; draft kept. Ctrl-C stops execution.'
             return
+        if self.pending_draft:
+            if submit:
+                self.submit()
+            return
         if self.candidates and not self.hidden:
-            call = self.call_text(self.candidates[self.selected])
+            candidate = self.candidates[self.selected]
+            call = self.call_text(candidate)
             if submit and self.shown_call != call:
                 self.notice = 'Selection updated; inspect the call and press Enter.'
                 return
+            if submit and self.record_choices:
+                self.present_draft(candidate)
+                self.notice = 'Filled from selected tool evidence · Enter executes the displayed call'
+                return
+            if submit and candidate.get('missing'):
+                try:
+                    lookup = resolver_call(candidate, self.runtime.tool_definitions)
+                except ValueError as exc:
+                    self.notice = str(exc)
+                    lookup = None
+                if lookup:
+                    self.lookup_target = candidate
+                    self.candidates = [lookup]
+                    self.selected = 0
+                    self.shown_call = None
+                    self.notice = 'Lookup available · Enter runs this lookup only; no target call yet'
+                else:
+                    self.pending_text = self.draft.text
+                    self.pending_draft = candidate
+                    self.draft.reset()
+                    self.changed(None)
+                    field = candidate['missing'][0]
+                    definition, _ = find_tool(self.runtime, candidate['name'])
+                    prop = definition['parameters']['properties'][field]
+                    self.notice = field + ': ' + prop.get('description', 'Enter a ' + prop['type']) + ' · Esc returns to request'
+                return
+            target = self.lookup_target
             self.draft.document = Document(call, len(call))
             if submit:
                 self.submit()
+                if target and self.worker:
+                    self.executing_lookup = (target, self.revision)
         elif submit:
             self.submit()
 
@@ -1203,6 +1271,23 @@ class ToolConsoleUI(TerminalUI):
         from bopbop_tool_ui import parse_call
         text = self.draft.text.strip()
         if not text or self.worker:
+            return
+        if self.pending_draft:
+            from bopbop_packs import validate_arguments
+            from bopbop_suggestions import build_draft
+            candidate = self.pending_draft
+            field = candidate['missing'][0]
+            definition, pack = find_tool(self.runtime, candidate['name'])
+            prop = definition['parameters']['properties'][field]
+            try:
+                value = text if prop['type'] == 'string' else json.loads(text)
+                validate_arguments({'properties': {field: prop}}, {field: value}, pack_protocol=pack is not None)
+                updated = build_draft({'name': candidate['name'], 'arguments': {**candidate['arguments'], field: value}},
+                    self.runtime.tool_definitions, provenance={**candidate['provenance'], field: {'kind': 'user_field'}})
+            except (ValueError, TypeError) as exc:
+                self.notice = safe_text(str(exc))
+                return
+            self.present_draft(updated)
             return
         if text in {'/exit', '/tools', '/terminal', '/editor'} or text.startswith('/tools '):
             return super().submit()
@@ -1218,6 +1303,7 @@ class ToolConsoleUI(TerminalUI):
             self.history.append(call)
             self.history_index = len(self.history)
             self.draft.reset()
+            self.changed(None)  # Buffer.reset does not emit a text-change event.
             self.append('\n› ' + call + '\n')
             self.start_worker(call)
         elif text.startswith('/'):
@@ -1243,10 +1329,55 @@ class ToolConsoleUI(TerminalUI):
         self.notice = "Close and reopen the console to load changed code."
 
     def receive(self, event):
-        # Keep the tool evidence and reader snapshots, without chat bookkeeping prose.
-        if event['kind'] == 'output' and 'Result kept for your next question' in event['text']:
-            return
+        if event['kind'] == 'tool_complete' and self.executing_lookup:
+            from bopbop_suggestions import resolved_choices
+            draft, revision = self.executing_lookup
+            self.executing_lookup = None
+            if revision == self.revision:
+                try:
+                    self.candidates = resolved_choices(draft, self.runtime.tool_definitions, event)
+                    self.record_choices = bool(self.candidates)
+                    self.selected = 0
+                    self.hidden = False
+                    self.after_call_notice = (f'{len(self.candidates)} returned choices · arrows browse · Enter fills draft, not execution'
+                                             if self.candidates else 'Lookup returned no usable choices. Nothing was filled.')
+                except (ValueError, TypeError) as exc:
+                    self.after_call_notice = str(exc)
         super().receive(event)
+        if event['kind'] == 'finished' and self.after_call_notice:
+            self.notice = self.after_call_notice
+            self.after_call_notice = None
+
+    def bind_keys(self):
+        super().bind_keys()
+        @self.keys.add('escape')
+        def console_escape(event):
+            if self.pending_draft:
+                text = self.pending_text
+                self.pending_draft = None
+                self.draft.document = Document(text, len(text))
+            self.lookup_target = None
+            self.executing_lookup = None
+            self.record_choices = False
+            self.help_visible = False
+            if self.docs_picking:
+                self.docs_picking = False
+                self.app.layout.focus(self.inspector)
+            else:
+                self.hidden = True
+                self.app.layout.focus(self.input_control)
+            self.notice = 'Dismissed · running call continues' if self.worker else 'Draft dismissed'
+
+    def cancel(self):
+        self.pending_draft = None
+        self.lookup_target = None
+        self.executing_lookup = None
+        self.record_choices = False
+        self.after_call_notice = None
+        super().cancel()
+        self.candidates = []
+        self.shown_call = None
+        self.revision += 1
 
     def close_suggester(self):
         if self.suggester:
@@ -1265,7 +1396,9 @@ class ToolConsoleUI(TerminalUI):
                             if event['kind'] == 'suggestions':
                                 self.candidates = event['candidates']
                                 self.notice = (f'{len(self.candidates)} suggestions · Enter runs the selected call'
-                                               if self.candidates else 'No valid match. Add detail or press F2 to browse tools.')
+                                               if self.candidates else 'No capability match found · refine request or F2 browse')
+                                if self.candidates and self.candidates[0].get('missing'):
+                                    self.notice = 'Matched a capability · needs ' + ', '.join(self.candidates[0]['missing']) + ' · Enter to continue'
                             elif event['kind'] == 'output':
                                 error = safe_text(event['text']).strip()
                                 if error:
@@ -1275,7 +1408,7 @@ class ToolConsoleUI(TerminalUI):
                                 break
                         self.app.invalidate()
                 text = self.draft.text.strip()
-                if (not self.suggester and not self.worker and not self.hidden and text
+                if (not self.suggester and not self.worker and not self.pending_draft and not self.lookup_target and not self.record_choices and not self.hidden and text
                         and not text.startswith('/') and self.suggested_revision != self.revision
                         and time.monotonic() - self.changed_at >= .45):
                     self.suggested_revision = self.revision

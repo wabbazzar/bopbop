@@ -47,8 +47,8 @@ def run_worker(engine, args, runtime, messages, session, prompt, events, editor=
     try:
         with contextlib.redirect_stdout(writer), contextlib.redirect_stderr(writer):
             if operation == "suggest":
-                from bopbop_suggestions import suggest_calls
-                candidates = suggest_calls(args.model, prompt, runtime.tool_definitions, args.context)
+                from bopbop_suggestions import suggest_drafts
+                candidates = suggest_drafts(args.model, prompt, runtime.tool_definitions, args.context)
                 send({"kind": "suggestions", "candidates": candidates})
                 return
             if operation == "call":

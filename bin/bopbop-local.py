@@ -1002,7 +1002,7 @@ def main():
     if args.profile:
         selected.insert(0,args.profile)
     try:
-        registry = Registry(args.context_dir.expanduser(), selected) if selected else None
+        registry = Registry(args.context_dir.expanduser(), selected, max_tools=128 if args.ui == "console" else 24) if selected else None
         if args.profile and not registry.schemas:
             raise ValueError("profile has no native tools")
         if not args.profile and registry and set(registry.handlers) & {t['name'] for t in WORKSPACE_TOOLS}:

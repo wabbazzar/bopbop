@@ -8,7 +8,7 @@ import urllib.parse
 import urllib.request
 
 MAX_BYTES = 8192
-OPERATIONS = {'ice_status':'status','ice_query':'query','ice_detail':'detail','ice_explain':'explain'}
+OPERATIONS = {'ice_status':'status','ice_query':'query','ice_detail':'detail','ice_explain':'explain','ice_project_health':'query'}
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -28,6 +28,8 @@ def main():
         arguments = request.get('arguments', {})
         if not isinstance(arguments, dict):
             raise ValueError('Arguments must be a JSON object')
+        if request.get('tool') == 'ice_project_health':
+            arguments = {**arguments, 'report': 'health'}
         url = os.environ.get('ICE_DASHBOARD_URL','http://127.0.0.1:5175').rstrip('/')
         parsed = urllib.parse.urlsplit(url)
         if (parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username

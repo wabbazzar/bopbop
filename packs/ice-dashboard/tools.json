@@ -180,6 +180,50 @@
       ],
       "effects": "Read-only dashboard request \u00b7 evidence may be partial or stale",
       "display_name": "Explain a concept"
+    },
+    {
+      "name": "ice_project_health",
+      "description": "Check health of one project. If the exact project is not supplied, leave project missing; the console can offer a project inventory lookup.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Exact project name, or select one from the inventory lookup."
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "handler": "scripts/ice.py",
+      "timeout_seconds": 8,
+      "max_output_bytes": 8192,
+      "display_name": "Check one project\u2019s health",
+      "effects": "Read-only dashboard request \u00b7 evidence may be partial or stale",
+      "require_user_fields": [
+        "project"
+      ],
+      "resolvers": {
+        "project": {
+          "tool": "ice_query",
+          "arguments": {
+            "report": "projects",
+            "limit": 20
+          },
+          "items": "items",
+          "fill": {
+            "project": "project"
+          },
+          "label": [
+            "project"
+          ]
+        }
+      },
+      "documentation": "Queries the existing health report with the selected exact project. Missing project can be resolved by an explicitly selected inventory lookup.",
+      "returns": "Original health report with observation times, coverage, limitations, and evidence."
     }
   ]
 }

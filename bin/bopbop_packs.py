@@ -181,6 +181,9 @@ class Pack:
                 if not isinstance(description, str) or not 1 <= len(description) <= 800:
                     raise ValueError("tool description must contain 1–800 characters")
                 validate_schema(entry.get("parameters"))
+                for key, prop in entry['parameters'].get('properties', {}).items():
+                    if 'default' in prop:
+                        validate_arguments({'properties': {key: prop}}, {key: prop['default']})
                 handler = inside(self.root, entry.get("handler", ""))
                 if handler.suffix != ".py":
                     raise ValueError("protocol v1 handlers must be Python files")
@@ -210,6 +213,21 @@ class Pack:
                         for value, label in labels.items()
                     ):
                         raise ValueError("display variants must label declared enum values")
+                resolvers = entry.get("resolvers", {})
+                if not isinstance(resolvers, dict):
+                    raise ValueError("resolvers must be an object")
+                for field, resolver in resolvers.items():
+                    props = entry["parameters"].get("properties", {})
+                    if field not in props or not isinstance(resolver, dict) or set(resolver) != {"tool", "arguments", "items", "fill", "label"}:
+                        raise ValueError("invalid resolver declaration")
+                    if (not isinstance(resolver["tool"], str) or not TOOL_NAME.fullmatch(resolver["tool"])
+                            or not isinstance(resolver["arguments"], dict)
+                            or not isinstance(resolver["items"], str) or not TOOL_NAME.fullmatch(resolver["items"])
+                            or not isinstance(resolver["fill"], dict) or field not in resolver["fill"]
+                            or any(k not in props or not isinstance(v, str) or not TOOL_NAME.fullmatch(v) for k, v in resolver["fill"].items())
+                            or not isinstance(resolver["label"], list) or not 1 <= len(resolver["label"]) <= 3
+                            or any(not isinstance(v, str) or not TOOL_NAME.fullmatch(v) for v in resolver["label"])):
+                        raise ValueError("invalid resolver fields")
                 examples = entry.get("examples", [])
                 if not isinstance(examples, list) or len(examples) > 8:
                     raise ValueError("tool examples must be a list of at most eight entries")
@@ -225,7 +243,7 @@ class Pack:
 
 
 class Registry:
-    def __init__(self, context: Path, selected: list[str]):
+    def __init__(self, context: Path, selected: list[str], *, max_tools=MAX_TOOLS):
         self.context = context.resolve()
         self.packs = []
         self.handlers = {}
@@ -250,8 +268,16 @@ class Registry:
                 if name in self.handlers:
                     raise ValueError(f"tool name collision: {name}")
                 self.handlers[name] = (pack, definition)
-        if len(self.handlers) > MAX_TOOLS:
-            raise ValueError("selected packs exceed the 24-tool limit")
+        if not 1 <= max_tools <= 128:
+            raise ValueError("catalog limit must be 1–128")
+        if len(self.handlers) > max_tools:
+            raise ValueError(f"selected packs exceed the {max_tools}-tool limit")
+        for _, definition in self.handlers.values():
+            for resolver in definition.get('resolvers', {}).values():
+                if resolver['tool'] not in self.handlers:
+                    continue  # An optional resolver can be unavailable in this selection.
+                target = self.handlers[resolver['tool']][1]
+                validate_arguments(target['parameters'], resolver['arguments'])
 
     @property
     def schemas(self):

@@ -48,12 +48,14 @@
           "year": {
             "type": "integer",
             "minimum": 1888,
-            "maximum": 2100
+            "maximum": 2100,
+            "description": "Release year. No title-discovery lookup is installed; supply the year to search releases."
           },
           "limit": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 5
+            "maximum": 5,
+            "default": 3
           }
         },
         "required": [
