@@ -24,7 +24,7 @@
     },
     {
       "name": "ice_query",
-      "description": "Get Ice facts: health=project availability + crew + incidents; projects=inventory; services=app probes; shipyard=crew; visits=public page loads; security=probe/auth/ban observations; operations=schedules; traffic=host-wide; usage=tokens; news=briefing.",
+      "description": "Get Ice facts: health=project availability + crew + incidents; projects=inventory; services=app probes; shipyard=crew; visits=public page loads; security=probe/auth/ban observations; operations=current scheduled-unit snapshot and live media VPN protection/freshness; traffic=host-wide; usage=tokens; news=briefing.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -123,7 +123,7 @@
     },
     {
       "name": "ice_explain",
-      "description": "Explain dashboard concepts, project/crew roles, public usage measurement, security implementations and limitations.",
+      "description": "Read documentation about dashboard concepts and implementations. This is NOT live status or freshness evidence; for current media protection use ice_query report=operations.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
