@@ -277,7 +277,9 @@ def test_verbose_command_retains_the_selected_tail_and_final_status(local, tmp_p
     command = shlex.join([sys.executable, '-c', 'print("x"*5000);print("WORKFLOW COMPLETE")'])
     result = local.execute(tmp_path, 'run_command', {'command': command, 'max_output_chars': 1000})
     assert result.startswith('exit=0\n') and result.endswith('WORKFLOW COMPLETE\n')
-    assert len(result) == len('exit=0\n') + 1000
+    status, notice, tail = result.split('\n', 2)
+    assert status == 'exit=0' and notice.startswith('[output truncated:')
+    assert len(tail) == 1000
     for limit in (0, True, 1000.5, 12001):
         assert local.execute(tmp_path, 'run_command', {'command': command, 'max_output_chars': limit}).startswith('ERROR:')
 
@@ -779,3 +781,13 @@ def test_prompt_preview_cli_resolves_flags_and_env_without_model(installed, tmp_
         assert not (installed / 'called').exists()
     invalid = subprocess.run(command + ['do something'], env=env, capture_output=True, text=True)
     assert invalid.returncode != 0 and 'cannot be combined' in invalid.stderr
+
+
+def test_command_tail_is_explicitly_marked_incomplete(local, tmp_path):
+    command = shlex.join([sys.executable, '-c', 'print("FIRST\\n" + "x"*400 + "\\nLAST")'])
+    result = local.execute(tmp_path, 'run_command', {'command':command,'max_output_chars':256})
+    assert result.startswith('exit=0\n[output truncated:')
+    assert 'not the complete output or its first entries' in result
+    assert 'FIRST' not in result and result.endswith('LAST\n')
+    full = local.execute(tmp_path, 'run_command', {'command':command,'max_output_chars':12000})
+    assert '[output truncated:' not in full and 'FIRST' in full

@@ -112,7 +112,7 @@ WORKSPACE_TOOLS = [
           "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 21600,
                               "description": "Default 30. Set explicitly for a long workflow and wait for its result."},
           "max_output_chars": {"type": "integer", "minimum": 256, "maximum": 12000,
-                               "description": "Return this many characters from the output tail; default 12000. Use 3000 for verbose workflows."}}, ["command"],
+                               "description": "Return this many characters from the output tail; default 12000. For inventories use 12000. Truncated tails cannot establish first entries or total counts."}}, ["command"],
          documentation="Executes immediately with your permissions. Uses shlex argv splitting without a shell; pipes and shell expansion are not interpreted. Default timeout: 30 seconds; explicit maximum: 6 hours. Cancellation stops the command process group.",
          returns="exit=N followed by the requested output tail, capped at 12,000 characters; ERROR: for dispatch failures.",
          examples=[{"arguments": {"command": "pwd"}}]),
@@ -241,7 +241,14 @@ def execute(workspace: pathlib.Path, name: str, args: dict, context_dir=None) ->
                                   stderr=subprocess.PIPE, text=True, start_new_session=True) as proc:
                 try:
                     stdout, stderr = proc.communicate(timeout=timeout)
-                    return f"exit={proc.returncode}\n{(stdout + stderr)[-limit:]}"
+                    output = stdout + stderr
+                    if len(output) > limit:
+                        notice = (f"[output truncated: showing the last {limit} of {len(output)} characters; "
+                                  "this is not the complete output or its first entries. "
+                                  "Request a larger max_output_chars (up to 12000) if needed.]\n")
+                    else:
+                        notice = ''
+                    return f"exit={proc.returncode}\n{notice}{output[-limit:]}"
                 finally:
                     try:
                         os.killpg(proc.pid, signal.SIGTERM)
@@ -492,7 +499,7 @@ def system_prompt(workspace: pathlib.Path, runtime: AgentRuntime | None = None) 
              "Before answering, compare every reported number, status and outcome with the returned fields. "
              "A running or successful job can still have pending items; do not convert that backlog to zero. "
              "Check tool results before claiming facts. "
-             "Use tools when needed. For code changes, run a relevant test. Give a concise final reply. "
+             "If command output is marked truncated, never call it complete, infer total item counts, or label tail rows as the first entries. Request a larger max_output_chars for read-only commands when needed; otherwise state that only a partial tail is available. Use tools when needed. For code changes, run a relevant test. Give a concise final reply. "
              "You are in a terminal session. Never claim a tool action succeeded unless its result confirms it. "
              "Call only tools present in the supplied tool definitions; never invent a search tool. "
              "Search source using run_command, for example rg -n reset bin, and locate files with rg --files. "

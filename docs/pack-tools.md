@@ -41,6 +41,10 @@ rebuilding the system prompt once the running engine has these tools.
 when a skill requires another repository. Commands still use argv splitting;
 `cd`, pipes, `&&`, and command substitution are not shell syntax here. Set an
 explicit `timeout_seconds` for long workflows and verify their completion output.
+`max_output_chars` bounds the returned output tail (default/maximum 12000).
+When output is longer, an explicit truncation notice precedes that tail; the
+notice and exit status are additional metadata outside the body limit. A tail
+cannot establish the first entries or total inventory count.
 Profile mode continues to expose only selected pack tools, without skill tools.
 
 Existing terminals need `/refresh` to load new engine code/tools. A new terminal
