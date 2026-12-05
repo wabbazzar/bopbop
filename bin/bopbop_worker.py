@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import multiprocessing
 import os
 import queue
@@ -26,7 +27,7 @@ class EventWriter(io.TextIOBase):
         pass
 
 
-def run_worker(engine, args, runtime, messages, session, prompt, events, editor=None):
+def run_worker(engine, args, runtime, messages, session, prompt, events, editor=None, operation="turn"):
     os.setsid()
     def stop(signum, frame):
         # Unwind native pack handlers so their own process groups are reaped.
@@ -45,6 +46,34 @@ def run_worker(engine, args, runtime, messages, session, prompt, events, editor=
     writer = EventWriter(send)
     try:
         with contextlib.redirect_stdout(writer), contextlib.redirect_stderr(writer):
+            if operation == "suggest":
+                from bopbop_suggestions import suggest_calls
+                candidates = suggest_calls(args.model, prompt, runtime.tool_definitions, args.context)
+                send({"kind": "suggestions", "candidates": candidates})
+                return
+            if operation == "call":
+                from bopbop_tool_ui import parse_call, safe_text
+                name, arguments, question = parse_call(prompt.removeprefix('/call '), runtime)
+                if question is not None:
+                    raise ValueError('Console calls cannot request model narration')
+                usage = engine.TurnStats()
+                started = time.monotonic()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    result = engine.run_tool(args.workspace, name, arguments,
+                                             engine.Display(False), runtime, usage)
+                try:
+                    value = json.loads(result)
+                    if isinstance(value, dict) and isinstance(value.get("output"), str):
+                        rendered = json.dumps({k: v for k, v in value.items() if k != "output"},
+                                              ensure_ascii=False, indent=2) + "\n\n" + value["output"]
+                    else:
+                        rendered = json.dumps(value, ensure_ascii=False, indent=2)
+                except ValueError:
+                    rendered = result
+                print('\n◆ Tool result · ' + name + '\n' + safe_text(rendered), flush=True)
+                usage.wall_s = time.monotonic() - started
+                session.record(usage)
+                return
             class WorkerDisplay(engine.Display):
                 def answer(self, value):
                     if not streamed:
@@ -82,11 +111,11 @@ def run_worker(engine, args, runtime, messages, session, prompt, events, editor=
 class TurnWorker:
     """One turn's process, event queue, and lifetime; no terminal dependencies."""
 
-    def __init__(self, engine, args, runtime, messages, session, prompt, editor=None):
+    def __init__(self, engine, args, runtime, messages, session, prompt, editor=None, operation="turn"):
         context = multiprocessing.get_context('fork')
         self.events = context.Queue()
         self.process = context.Process(target=run_worker, args=(
-            engine, args, runtime, messages, session, prompt, self.events, editor))
+            engine, args, runtime, messages, session, prompt, self.events, editor, operation))
         self.started = time.monotonic()
         self.closed = False
         try:

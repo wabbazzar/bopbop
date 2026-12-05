@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "tools": [
+    {
+      "name": "movie_library",
+      "description": "List movies in the installed library. Does not download or modify library files.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "handler": "scripts/media.py",
+      "timeout_seconds": 55,
+      "max_output_bytes": 65536,
+      "documentation": "Uses scripts/media-fetch in BOPBOP_MEDIA_WORKSPACE. Preserves installed network protection checks. May update wrapper operational logs/cache; does not request a download or library change.",
+      "returns": "Original wrapper text, exit code, byte count and explicit truncation; magnet URIs and hashes are redacted.",
+      "display_name": "List movies in the library",
+      "effects": "Protected wrapper \u00b7 no download or repair requested \u00b7 logs/cache may update"
+    },
+    {
+      "name": "movie_download_status",
+      "description": "List staged movie downloads. Does not start, cancel or repair downloads; filenames do not prove active transfers.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "handler": "scripts/media.py",
+      "timeout_seconds": 55,
+      "max_output_bytes": 65536,
+      "documentation": "Uses scripts/media-fetch in BOPBOP_MEDIA_WORKSPACE. Preserves installed network protection checks. May update wrapper operational logs/cache; does not request a download or library change.",
+      "returns": "Original wrapper text, exit code, byte count and explicit truncation; magnet URIs and hashes are redacted.",
+      "display_name": "Inspect staged movie downloads",
+      "effects": "Protected wrapper \u00b7 no download or repair requested \u00b7 logs/cache may update"
+    },
+    {
+      "name": "movie_search",
+      "description": "Search movie release candidates only. Requires the user-supplied title and year. Uses the protected media wrapper; never downloads.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "year": {
+            "type": "integer",
+            "minimum": 1888,
+            "maximum": 2100
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          }
+        },
+        "required": [
+          "title",
+          "year",
+          "limit"
+        ],
+        "additionalProperties": false
+      },
+      "handler": "scripts/media.py",
+      "timeout_seconds": 55,
+      "max_output_bytes": 65536,
+      "documentation": "Uses scripts/media-fetch in BOPBOP_MEDIA_WORKSPACE. Preserves installed network protection checks. May update wrapper operational logs/cache; does not request a download or library change.",
+      "returns": "Original wrapper text, exit code, byte count and explicit truncation; magnet URIs and hashes are redacted.",
+      "display_name": "Search movie releases",
+      "effects": "Protected wrapper \u00b7 no download or repair requested \u00b7 logs/cache may update",
+      "require_user_fields": [
+        "year"
+      ]
+    }
+  ]
+}

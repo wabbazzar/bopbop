@@ -194,6 +194,22 @@ class Pack:
                 for field in ("documentation", "returns"):
                     if field in entry and (not isinstance(entry[field], str) or len(entry[field]) > 8000):
                         raise ValueError(f"tool {field} must be a string of at most 8000 characters")
+                for field in ("display_name", "effects"):
+                    if field in entry and (not isinstance(entry[field], str) or len(entry[field]) > 160):
+                        raise ValueError(f"tool {field} must be a string of at most 160 characters")
+                supplied = entry.get("require_user_fields", [])
+                if not isinstance(supplied, list) or any(not isinstance(key, str) or key not in entry["parameters"].get("properties", {}) for key in supplied):
+                    raise ValueError("require_user_fields must name declared parameters")
+                variants = entry.get("display_variants", {})
+                if not isinstance(variants, dict):
+                    raise ValueError("display_variants must be an object")
+                for argument, labels in variants.items():
+                    prop = entry["parameters"].get("properties", {}).get(argument, {})
+                    if not isinstance(labels, dict) or not labels or any(
+                        value not in prop.get("enum", []) or not isinstance(label, str) or len(label) > 160
+                        for value, label in labels.items()
+                    ):
+                        raise ValueError("display variants must label declared enum values")
                 examples = entry.get("examples", [])
                 if not isinstance(examples, list) or len(examples) > 8:
                     raise ValueError("tool examples must be a list of at most eight entries")

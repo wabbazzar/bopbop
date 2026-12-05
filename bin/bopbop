@@ -5,6 +5,7 @@
 #   bopbop doctor   check the installation end to end
 #   bopbop run      run the server in the foreground (dev)
 #   bopbop pack     install/list/remove context packs (capability bundles)
+#   bopbop console  suggest, select and execute native tools
 #   bopbop local    start the local Ollama terminal agent
 #   bopbop agent    start a selected interactive harness
 #   bopbop web      build / dev / test the optional browser app
@@ -501,6 +502,7 @@ case "${1:-}" in
     ui)     shift; cmd_ui "$@" ;;
     editor) shift; exec python3 "$REPO_DIR/bin/bopbop_editor.py" "$@" ;;
     pack)   shift; cmd_pack "$@" ;;
+    console) shift; cmd_agent ollama --ui console "$@" ;;
     local|ollama) shift; cmd_agent ollama "$@" ;;
     claude|codex) cmd_agent "$@" ;;
     agent) shift; cmd_agent "$@" ;;

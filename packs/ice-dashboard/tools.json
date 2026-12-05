@@ -20,7 +20,9 @@
           "summary": "Fetch fleet attention without a model call.",
           "arguments": {}
         }
-      ]
+      ],
+      "effects": "Read-only dashboard request \u00b7 evidence may be partial or stale",
+      "display_name": "Fleet attention"
     },
     {
       "name": "ice_query",
@@ -44,7 +46,7 @@
               "shipyard",
               "news"
             ],
-            "description": "Use services for whether an app is up; health for overall project health; shipyard for all crews; projects for inventory."
+            "description": "Use operations for failed scheduled/systemd units and live media VPN status; incidents for incident records, not unit failures; services for app availability; health for overall project health; shipyard for crews; projects for inventory."
           },
           "window": {
             "type": "string",
@@ -96,7 +98,24 @@
             "window": "7d"
           }
         }
-      ]
+      ],
+      "effects": "Read-only dashboard request \u00b7 evidence may be partial or stale",
+      "display_name": "Inspect an Ice report",
+      "display_variants": {
+        "report": {
+          "operations": "Scheduled units and media protection",
+          "incidents": "Incident records",
+          "projects": "Project inventory",
+          "services": "Application availability",
+          "health": "Project health",
+          "shipyard": "Crew coverage",
+          "visits": "Public page loads",
+          "traffic": "Host traffic",
+          "security": "Security observations",
+          "usage": "Observed token usage",
+          "news": "Briefing"
+        }
+      }
     },
     {
       "name": "ice_detail",
@@ -119,7 +138,9 @@
       "timeout_seconds": 8,
       "max_output_bytes": 8192,
       "documentation": "Read-only GET /api/bopbop/detail. Copy an opaque ice_ reference from a previous result. Snapshots expire after ten minutes and can disappear on restart or another worker. This returns the original evidence; repeat the original query for refreshed observations.",
-      "returns": "JSON object with schema_version, ok, report, state, scope, coverage, observation times, limitations and telemetry. Reports also expose summary/items and truncation where applicable. ok=true means the report was processed; it does not establish that a project is healthy."
+      "returns": "JSON object with schema_version, ok, report, state, scope, coverage, observation times, limitations and telemetry. Reports also expose summary/items and truncation where applicable. ok=true means the report was processed; it does not establish that a project is healthy.",
+      "effects": "Read-only dashboard request \u00b7 evidence may be partial or stale",
+      "display_name": "Inspect a record"
     },
     {
       "name": "ice_explain",
@@ -156,7 +177,9 @@
             "topic": "security fail2ban"
           }
         }
-      ]
+      ],
+      "effects": "Read-only dashboard request \u00b7 evidence may be partial or stale",
+      "display_name": "Explain a concept"
     }
   ]
 }

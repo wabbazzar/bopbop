@@ -15,6 +15,7 @@ import subprocess
 import shutil
 import sys
 
+from prompt_toolkit.utils import get_cwidth
 from prompt_toolkit import Application
 from prompt_toolkit.application import run_in_terminal
 from prompt_toolkit.buffer import Buffer
@@ -136,8 +137,8 @@ class TerminalUI:
         self.draft.on_text_changed += self.changed
         self.draft.on_cursor_position_changed += self.cursor_changed
         self.input_control = BufferControl(buffer=self.draft)
-        self.input_window = Window(self.input_control, height=1, wrap_lines=False,
-                                   get_line_prefix=lambda *unused: [('class:brand', 'bopbop> ')])
+        self.input_window = Window(self.input_control, height=lambda: Dimension.exact(self.prompt_height()), wrap_lines=True,
+                                   get_line_prefix=lambda line, wrap: [('class:brand', 'bopbop> ' if line == wrap == 0 else '        ')])
         self.keys = KeyBindings()
         self.bind_keys()
         self.inspector_container = HSplit([
@@ -280,6 +281,12 @@ class TerminalUI:
         bridge = (f' · Neovim {self.editor_bridge.state}'
                   if self.editor_bridge and self.editor_bridge.connected else ' · /editor Neovim')
         return [('class:brand', ' ● bopbop  '), ('class:muted', f'{self.args.model} · local agent{bridge}')]
+
+    def prompt_height(self):
+        size = self.app.output.get_size() if hasattr(self, 'app') else None
+        width = max(1, (size.columns if size else 80) - 8)
+        rows = sum(max(1, (get_cwidth(line) + width) // width) for line in self.draft.text.split('\n'))
+        return min(max(1, (size.rows if size else 24) // 3), 6, rows)
 
     def footer(self):
         if self.app.layout.has_focus(self.inspector) or self.app.layout.has_focus(self.transcript):
@@ -1081,3 +1088,214 @@ class TerminalUI:
                 self.cancel()
             if self.editor_bridge:
                 self.editor_bridge.close()
+
+
+class ToolConsoleUI(TerminalUI):
+    """Explicit-selection console sharing terminal readers and tool dispatch."""
+
+    def __init__(self, *args, **kwargs):
+        import time
+        self.candidates = []
+        self.shown_call = None
+        self.suggester = None
+        self.revision = 0
+        self.suggested_revision = -1
+        self.changed_at = time.monotonic()
+        super().__init__(*args, **kwargs)
+        self.transcript.buffer.set_document(Document(
+            'Describe a task or begin typing. Suggestions never execute by themselves.\n'
+            'F2 browses enabled tools. Results below come directly from tools.\n'), bypass_readonly=True)
+        # Inline suggestions wrap and never obscure the prompt or result reader.
+        self.root = HSplit([
+            Window(FormattedTextControl(self.header), height=1),
+            Window(FormattedTextControl(lambda: '\n'.join(self.key_guide_lines())),
+                   height=lambda: len(self.key_guide_lines())),
+            self.body, self.search, Window(height=1, char='─', style='class:rule'),
+            self.input_window,
+            Window(FormattedTextControl(self.console_cards), wrap_lines=True,
+                   height=lambda: Dimension(min=0, preferred=self.card_height(), max=self.card_height())),
+            Window(FormattedTextControl(self.footer), height=1),
+        ])
+        self.app.layout = Layout(self.root, focused_element=self.input_control)
+
+    def before_render(self, app):
+        self.shown_call = (self.call_text(self.candidates[self.selected])
+                           if self.candidates and not self.hidden else None)
+        if (self.inspector_visible and app.output.get_size().columns < 100
+                and app.layout.has_focus(self.transcript)):
+            app.layout.focus(self.inspector)
+
+    def header(self):
+        return [('class:brand', ' ● bopbop · tool console  '),
+                ('class:muted', f'{self.args.model} · explicit execution')]
+
+    def key_guide_lines(self):
+        labels = ['↑↓ choose', 'Tab edit call', 'Enter run', 'Esc dismiss',
+                  'F2 Tools', 'F3 Result', 'F6 Focus', 'F10 Shell', 'Ctrl-C stop', 'Ctrl-D quit']
+        width = self.app.output.get_size().columns if hasattr(self, 'app') else 80
+        rows, row = [], ''
+        for label in labels:
+            if row and len(row) + len(label) + 3 > width:
+                rows.append(row); row = ''
+            row += (' · ' if row else '') + label
+        return rows + [row]
+
+    def footer(self):
+        if self.worker:
+            return [('class:status', f' Running {self.worker.elapsed:.1f}s · Ctrl-C stop')]
+        return [('class:status', ' ' + safe_text(self.notice))]
+
+    @staticmethod
+    def call_text(candidate):
+        return '/call ' + candidate['name'] + ' ' + json.dumps(candidate['arguments'], ensure_ascii=False)
+
+    def matches(self):
+        return [(self.call_text(c), '') for c in self.candidates] if not self.hidden else []
+
+    def changed(self, unused):
+        import time
+        self.revision += 1
+        self.changed_at = time.monotonic()
+        self.candidates = []
+        self.shown_call = None
+        self.selected = 0
+        super().changed(unused)
+
+    def console_cards(self):
+        rows = []
+        if self.hidden:
+            return rows
+        for i, candidate in enumerate(self.candidates):
+            definition, _ = find_tool(self.runtime, candidate['name'])
+            style = 'class:selected' if i == self.selected else 'class:tool'
+            title = definition.get('display_name', definition['name'].replace('_', ' '))
+            for argument, labels in definition.get('display_variants', {}).items():
+                title = labels.get(candidate['arguments'].get(argument), title)
+            rows.append((style, ('› ' if i == self.selected else '  ') + safe_text(title) + '\n'))
+            rows.append(('class:tool', '  ' + safe_text(self.call_text(candidate)) + '\n'))
+            # Tool-owned prose, never a generated safety label or explanation.
+            rows.append(('class:muted', '  ' + safe_text(definition.get('effects',
+                'Effects not declared · F2 shows tool documentation')) + '\n'))
+        return rows
+
+    def card_height(self):
+        width = max(1, self.app.output.get_size().columns)
+        rows = sum(max(1, (get_cwidth(line) + width - 1) // width)
+                   for _, text in self.console_cards() for line in text.rstrip('\n').split('\n'))
+        return min(rows, max(0, self.app.output.get_size().rows // 2))
+
+    def choose(self, submit=False):
+        if self.worker:
+            self.notice = 'Still running; draft kept. Ctrl-C stops execution.'
+            return
+        if self.candidates and not self.hidden:
+            call = self.call_text(self.candidates[self.selected])
+            if submit and self.shown_call != call:
+                self.notice = 'Selection updated; inspect the call and press Enter.'
+                return
+            self.draft.document = Document(call, len(call))
+            if submit:
+                self.submit()
+        elif submit:
+            self.submit()
+
+    def submit(self):
+        from bopbop_tool_ui import parse_call
+        text = self.draft.text.strip()
+        if not text or self.worker:
+            return
+        if text in {'/exit', '/tools', '/terminal', '/editor'} or text.startswith('/tools '):
+            return super().submit()
+        if text.startswith('/call '):
+            try:
+                name, arguments, question = parse_call(text[6:], self.runtime)
+                if question is not None:
+                    raise ValueError('The console displays tool results directly; remove the :: question.')
+            except (ValueError, TypeError) as exc:
+                self.notice = safe_text(str(exc))
+                return
+            call = self.call_text({'name': name, 'arguments': arguments})
+            self.history.append(call)
+            self.history_index = len(self.history)
+            self.draft.reset()
+            self.append('\n› ' + call + '\n')
+            self.start_worker(call)
+        elif text.startswith('/'):
+            self.notice = 'Use /tools to browse or /call TOOL {JSON} to execute.'
+        else:
+            self.hidden = False
+            self.suggested_revision = -1
+            self.changed_at = 0
+            self.notice = 'Requesting suggestions; nothing has executed.'
+
+    def shortcut(self, key):
+        if key == 'f8':
+            self.notice = 'This console uses the prompt and tool declarations; attachments are not sent.'
+        else:
+            super().shortcut(key)
+
+    def start_worker(self, prompt):
+        self.stream_activity = "starting"
+        self.worker = TurnWorker(self.engine, self.args, self.runtime, self.messages,
+                                 self.session, prompt, operation="call")
+
+    def request_refresh(self):
+        self.notice = "Close and reopen the console to load changed code."
+
+    def receive(self, event):
+        # Keep the tool evidence and reader snapshots, without chat bookkeeping prose.
+        if event['kind'] == 'output' and 'Result kept for your next question' in event['text']:
+            return
+        super().receive(event)
+
+    def close_suggester(self):
+        if self.suggester:
+            self.suggester.close(cancel=True)
+            self.suggester = None
+
+    async def suggestion_loop(self):
+        import time
+        try:
+            while True:
+                if self.suggester:
+                    if self.suggested_revision != self.revision or self.hidden or self.worker:
+                        self.close_suggester()
+                    else:
+                        for event in self.suggester.poll():
+                            if event['kind'] == 'suggestions':
+                                self.candidates = event['candidates']
+                                self.notice = (f'{len(self.candidates)} suggestions · Enter runs the selected call'
+                                               if self.candidates else 'No valid match. Add detail or press F2 to browse tools.')
+                            elif event['kind'] == 'output':
+                                error = safe_text(event['text']).strip()
+                                if error:
+                                    self.notice = error
+                            elif event['kind'] in {'finished', 'worker_exit'}:
+                                self.close_suggester()
+                                break
+                        self.app.invalidate()
+                text = self.draft.text.strip()
+                if (not self.suggester and not self.worker and not self.hidden and text
+                        and not text.startswith('/') and self.suggested_revision != self.revision
+                        and time.monotonic() - self.changed_at >= .45):
+                    self.suggested_revision = self.revision
+                    self.notice = 'Finding tool calls… nothing is executing'
+                    self.suggester = TurnWorker(self.engine, self.args, self.runtime, [], self.session,
+                                                text, operation='suggest')
+                await asyncio.sleep(.05)
+        finally:
+            self.close_suggester()
+
+    async def pump(self):
+        task = asyncio.create_task(self.suggestion_loop())
+        try:
+            await super().pump()
+        finally:
+            task.cancel()
+            self.close_suggester()
+
+    def run(self):
+        try:
+            super().run()
+        finally:
+            self.close_suggester()

@@ -295,6 +295,7 @@ class AgentRuntime:
     pruned: list = field(default_factory=list)
     review_only: bool = False
     response_format: object = None
+    tool_console: bool = False
 
     def publish(self, kind, **data):
         if self.observer:
@@ -303,7 +304,7 @@ class AgentRuntime:
 
     @property
     def tool_definitions(self):
-        entries = [] if self.profile else [(definition, None) for definition in WORKSPACE_TOOLS]
+        entries = [] if self.profile or self.tool_console else [(definition, None) for definition in WORKSPACE_TOOLS]
         if self.registry:
             entries += [(definition, pack) for pack, definition in self.registry.handlers.values()]
         return entries
@@ -321,7 +322,7 @@ class AgentRuntime:
             raise ValueError('Editor review requests cannot execute tools')
         if self.registry and name in self.registry.handlers:
             return json.dumps(self.registry.call(name, arguments), ensure_ascii=False, separators=(",", ":"))
-        if self.profile:
+        if self.profile or self.tool_console:
             return 'ERROR: tool is not enabled in this profile'
         return execute(workspace, name, arguments, self.context_dir)
 
@@ -976,7 +977,7 @@ def main():
     parser.add_argument("--color", choices=("auto", "always", "never"), default="auto")
     parser.add_argument("--banner", choices=("auto", "static", "off"), default="auto",
                         help="startup portrait: animated face, still image, or compact text")
-    parser.add_argument("--ui", choices=("auto", "plain", "single", "split"), default="auto",
+    parser.add_argument("--ui", choices=("auto", "plain", "single", "split", "console"), default="auto",
                         help="managed terminal layout (auto when installed); plain needs no UI packages")
     parser.add_argument("--context-dir", type=pathlib.Path, default=context_directory(), help="installed pack context directory")
     parser.add_argument("--profile", default=os.environ.get("BOPBOP_AGENT_PROFILE") or None,
@@ -990,6 +991,8 @@ def main():
     parser.add_argument("--jsonl", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--session-id", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.ui == "console" and (args.prompt or args.jsonl or not sys.stdin.isatty() or not sys.stdout.isatty()):
+        parser.error("tool console requires an interactive terminal")
     if args.show_prompt and (args.prompt or args.jsonl or args.session_id):
         parser.error("--show-prompt cannot be combined with a question or session transport")
     workspace = args.workspace.expanduser().resolve()
@@ -1011,6 +1014,9 @@ def main():
         parser.error("--max-output must be 64–8192")
     thinking = {"false": False, "true": True}.get(args.think, args.think)
     runtime = AgentRuntime(registry, args.profile, thinking, maximum, args.context_dir.expanduser().resolve())
+    runtime.tool_console = args.ui == "console"
+    if runtime.tool_console and not runtime.tools:
+        parser.error("console needs an installed native pack; select it with --packs NAME")
     if args.show_prompt:
         print(json.dumps({"kind": "prompt_preview", "system_prompt": system_prompt(workspace, runtime),
                           "tools": runtime.tools}, ensure_ascii=False, indent=2))
@@ -1025,13 +1031,14 @@ def main():
     session = SessionStats()
     if not args.prompt and sys.stdin.isatty() and sys.stdout.isatty() and args.ui != "plain":
         try:
-            from bopbop_tui import TerminalUI
+            from bopbop_tui import TerminalUI, ToolConsoleUI
         except ImportError as exc:
             if args.ui != "auto":
                 parser.error(f"Terminal UI unavailable: {exc}. Run: bopbop ui install")
         else:
             display.header(args.model, args.context, workspace, args.banner)
-            TerminalUI(sys.modules[__name__], args, runtime, messages, session).run()
+            ui_type = ToolConsoleUI if args.ui == "console" else TerminalUI
+            ui_type(sys.modules[__name__], args, runtime, messages, session).run()
             return
     display.header(args.model, args.context, workspace, args.banner,
                    interactive=not bool(args.prompt))

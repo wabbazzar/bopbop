@@ -1,0 +1,5 @@
+name = "media-discovery"
+profile = "media-discovery"
+description = "Protected movie library listing and release search; no downloads"
+fragment = "CLAUDE.fragment.md"
+tools = "tools.json"
