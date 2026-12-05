@@ -49,6 +49,8 @@ def test_media_adapter_cannot_download():
     media=importlib.util.module_from_spec(spec);spec.loader.exec_module(media)
     argv=media.command('movie_search',{'title':'The Matrix','year':1999,'limit':3})
     assert '--dry-run' in argv and '--candidates' in argv
+    broad = media.command('movie_search', {'title':'Lost Eden','limit':3})
+    assert '--year' not in broad and '--dry-run' in broad and '--candidates' in broad
     assert media.command('movie_library',{}) == ['movie','--list']
     for name,args in [('movie_download',{}),('movie_search',{'title':'--force','year':1999,'limit':3}),
                       ('movie_search',{'title':'Matrix','year':True,'limit':3})]:

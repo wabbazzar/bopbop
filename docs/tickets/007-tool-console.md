@@ -264,3 +264,29 @@ release search, inventory selection, health execution, and clearing completed
 draft cards. Warm suggestions in that ride took about 1.2–1.6 seconds; this is
 not a large-catalog performance claim. The slice is ready for another user test
 ride; self-contribution remains a later experiment.
+
+
+## Correction: search does not need movie identity first
+
+The user requested removing year as a search prerequisite. The restriction was
+present in the underlying movie script and was carried into BopBop's adapter;
+it was not required by the search backend. Earlier missing-year demonstrations
+above describe the prior implementation, not the current search behavior.
+
+Year is now optional in `movie_search`. Unspecified optional user-only filters
+are omitted rather than guessed or turned into missing required fields. The
+protected workflow accepts title-only `--dry-run`/`--candidates` requests;
+download and repair operations retain their identified-year requirement.
+`search movies for lost eden` should produce a ready call with title and limit,
+without a year prompt. Generic missing-field and explicit-resolution features
+remain useful for tools that actually require those values.
+
+
+Verified with the real local model and protected wrapper: the exact request
+`search movies for lost eden` produced a ready title/limit call with no year;
+search exited successfully and returned two source candidates. Their relevance
+is not established by that success. No download was requested. The underlying
+media suite passed 78 tests, including yearless search and retained download/
+repair identity checks. BopBop verification: **313 passed, 1 skipped**, with the
+existing Starlette/httpx warning. Pack validation and staged whitespace/leak
+checks passed.

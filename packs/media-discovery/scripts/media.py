@@ -13,14 +13,15 @@ def command(tool, arguments):
         return ['movie', '--list']
     if tool == 'movie_download_status' and arguments == {}:
         return ['movie', '--status']
-    if tool == 'movie_search' and set(arguments) == {'title', 'year', 'limit'}:
-        title, year, limit = (arguments[k] for k in ('title', 'year', 'limit'))
+    if tool == 'movie_search' and {'title', 'limit'} <= set(arguments) <= {'title', 'year', 'limit'}:
+        title, year, limit = arguments['title'], arguments.get('year'), arguments['limit']
         if (not isinstance(title, str) or not title.strip() or title.startswith('-')
                 or len(title) > 200 or any(ord(c) < 32 for c in title)
-                or type(year) is not int or not 1888 <= year <= 2100
+                or ('year' in arguments and (type(year) is not int or not 1888 <= year <= 2100))
                 or type(limit) is not int or not 1 <= limit <= 5):
             raise ValueError('Invalid search arguments')
-        return ['movie', title, '--year', str(year), '--candidates', str(limit), '--dry-run']
+        return ['movie', title, *(['--year', str(year)] if year is not None else []),
+                '--candidates', str(limit), '--dry-run']
     raise ValueError('Unsupported discovery operation or arguments')
 
 

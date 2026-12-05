@@ -79,7 +79,8 @@ def build_draft(candidate, definitions, text='', provenance=None):
                 continue
             source = (provenance or {}).get(field)
             if field in definition.get('require_user_fields', []) and source is None and not _mentioned(value, text):
-                issues[field] = 'Supply this value or select it from a lookup result'
+                if field in schema.get('required', []):
+                    issues[field] = 'Supply this value or select it from a lookup result'
                 continue
             args[field] = value
             sources[field] = source or {'kind': 'user_text' if _mentioned(value, text) else 'proposed'}

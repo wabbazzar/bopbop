@@ -25,11 +25,11 @@ def candidate_server(candidate):
     finally:server.shutdown();server.server_close()
 
 
-def test_partial_draft_retains_input_and_declared_defaults():
+def test_optional_movie_year_does_not_block_search_and_defaults_remain():
     pack=Pack(ROOT/'packs/media-discovery')
     defs=[(d,pack) for d in pack.definitions]
     d=build_draft({'name':'movie_search','arguments':{'title':'Lost Eden','year':1999}},defs,'search movies for lost eden')
-    assert d['state']=='needs_input' and d['missing']==['year']
+    assert d['state']=='ready' and d['missing']==[]
     assert d['arguments']=={'title':'Lost Eden','limit':3}
     assert d['provenance']['limit']=={'kind':'declared_default'}
 
