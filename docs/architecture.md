@@ -26,6 +26,15 @@ optional and imported only when the managed terminal is selected. The server
 and browser app have their own dependencies. New interface work should not
 make the local engine depend on either of them.
 
+## Product direction
+
+The approved next destination is the [tool console](tickets/007-tool-console.md).
+Read that contract before new engine or interface work. Suggestions are model
+output without execution authority; user-confirmed calls use the existing
+validated dispatcher. Results are rendered from tool evidence without a model
+rewriting factual fields. This is the target architecture, not a claim that the
+current autonomous interfaces have already changed.
+
 ## Working rules
 
 1. **One declaration per tool.** The tool schema, human documentation,

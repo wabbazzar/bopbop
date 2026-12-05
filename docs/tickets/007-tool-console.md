@@ -1,0 +1,117 @@
+# 007 — Tool console
+
+Status: product direction accepted, 2026-12-05. Implementation not started.
+This is the next active product milestone. Existing runtime features remain
+available while this direction is built and test-driven.
+
+## Destination
+
+BopBop is a small tool copilot: describe an intention or begin typing, inspect
+one or two proposed calls, select or edit one, execute it, and see its result.
+The user approved the terminal concept video delivered on Signal on 2026-12-05.
+The video was a simulation, not an implementation or performance measurement.
+This ticket preserves its behavior without depending on the private video file.
+
+The model helps formulate a call. The harness validates it. The user chooses
+what executes. The interface renders returned evidence directly. A generated
+answer is not required between a tool result and the user.
+
+## Interaction contract
+
+- One persistent prompt accepts natural language or a partial tool call.
+- After a short typing pause, show at most two relevant suggestions drawn from
+  the enabled tool registry. Show a plain-language label, exact tool name and
+  arguments, and tool-declared effects. Do not generate claims of safety.
+- Up/Down selects a suggestion; Tab places its call in the prompt for editing;
+  Enter executes the selected valid call or a complete valid edited call.
+  Enter on unresolved prose requests suggestions; it never executes a guessed
+  call implicitly. Esc dismisses suggestions without executing anything.
+- Editing invalidates the previous selection. Ignore out-of-date suggestion
+  responses; a late response must never replace the call being confirmed.
+- Missing required arguments remain visibly incomplete. Invalid or unavailable
+  tools cannot be selected for execution. No reasonable match means no match,
+  with a useful tool-browsing path, rather than invented capability.
+- The user sees execution state, cancellation, and the returned result. Each
+  confirmation dispatches once. No automatic follow-up calls, retries of writes,
+  or post-result model turn. Further work requires another selection.
+- Keep a consistent visible key guide. Long inputs and results wrap; results
+  remain scrollable and copyable. Preserve ordinary shell/editor behavior.
+
+## Result contract
+
+Structured tools may provide deterministic views owned by their declarations
+and renderer code. Otherwise render the returned JSON/text, with access to the
+original evidence. Shell calls display output, exit status, and truncation.
+Render terminal control sequences as inert text.
+
+Counts, statuses, units, observation timestamps, and completeness come from
+returned fields. Missing means not supplied; partial means partial. Do not
+invent time windows, totals, successful effects, or freshness. A transport error
+or cancellation is not proof that a side effect did not happen. Label uncertain
+outcomes honestly and offer a separately selected readback where supported.
+
+This prevents model fabrication in the reporting path; it does not prove the
+underlying tool or collector is correct. Preserve source and collection time.
+Friendly tool labels must not imply capabilities or guarantees the tool lacks.
+
+## First working slice and test ride
+
+Build the complete loop in the local terminal using existing registry,
+validation, dispatch, cancellation, and event plumbing. The suggestion request
+returns candidate data only and has no tool-execution authority. Keep model
+work in the engine, not in terminal widgets. The existing autonomous turn loop
+must not execute a suggestion request as a normal tool-calling conversation.
+
+Start with real read-only installed tools, including operations queries and
+movie discovery where the installed workflow supports them. The concept's
+`movie_search` and `movie_library` names were illustrative: inspect and expose
+actual declared capabilities, never pretend those names already exist.
+If a workflow needs a typed tool wrapper, keep it in its owning pack and retain
+its installed protections. Do not parse arbitrary model prose into shell code.
+
+Test ride:
+
+1. Type “what failed?” and see up to two valid interpretations. Choose the
+   current operations snapshot. Check that the displayed fields match the
+   actual response and that an absent reporting window stays absent.
+2. Begin a movie query, select a real search/list capability, edit its arguments,
+   and execute. Display its actual output; do not start a download as part of
+   search. Use configured installed capabilities, not fixture success replies.
+3. Type rapidly, switch selection, dismiss, and edit. Verify that stale
+   suggestions never execute and the visible call is exactly the dispatched one.
+4. Try an unavailable capability, an incomplete call, a tool failure, and a
+   truncated result. Verify clear states and no fabricated result or retry.
+
+Record suggestion latency and correctness on fresh user intents; the mockup's
+animation timing is not a latency target or measurement. Verify zero tool
+side effects during suggestion, no dispatch on dismiss, exactly one dispatch
+per confirmation, and factual fidelity of deterministic output rendering.
+Use unit/PTY checks for boundaries and real installed workflows for usefulness.
+Save private live evidence outside source control; report failures as failures.
+
+Complete this slice, commit it, and offer a short user test ride before expanding
+scope. Incorporate feedback in this ticket before the next milestone.
+
+## Later scope and priorities
+
+After the first test ride, expand to useful write tools with visible arguments
+and declared effects, then better tool discovery and result-specific actions.
+A suggested next action is another candidate, never automatic execution.
+Signal/browser adaptations can follow the validated local interaction.
+
+Broad autonomous home-assistant experiments and additional chat narration are
+no longer the primary product roadmap. Existing coding-agent, Signal, shell,
+and Vim workflows are not removed by this decision. Do not redesign every
+interface or migrate existing conversations as part of the first slice.
+
+## Ownership and references
+
+- `bin/bopbop-local.py`: model requests and engine execution boundary.
+- `bin/bopbop_packs.py`: installed declarations and pack dispatch/validation.
+- `bin/bopbop_tool_ui.py`: shared tool references and call parsing.
+- `bin/bopbop_tui.py`, `bin/bopbop_prompt.py`: terminal interaction/rendering.
+- `bin/bopbop_worker.py`: execution lifecycle and cancellation.
+- [Architecture](../architecture.md), [pack tools](../pack-tools.md), and
+  [development](../development.md): existing ownership and verification rules.
+- [Live evaluation findings](../research/home-assistant-evaluation.md): why
+  successful retrieval plus model narration failed the reliability requirement.

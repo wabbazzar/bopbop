@@ -510,6 +510,12 @@ Verification: install Python test dependencies, run
 
 ## Status / roadmap
 
+The current product destination is the [tool console](docs/tickets/007-tool-console.md):
+describe a task or begin typing, choose from one or two proposed tool calls,
+execute explicitly, and see results rendered directly from tool evidence.
+This direction is approved; implementation is pending. It takes priority over
+broader autonomous-assistant experiments and channel expansion.
+
 Extracted from a personal setup that's been running for a while; the
 public packaging is young. Linux/systemd only for now. Roadmap: macOS
 (launchd), more channels, and PWA voice/image input.
