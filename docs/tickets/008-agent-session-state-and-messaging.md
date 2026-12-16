@@ -195,3 +195,59 @@ None blocking. Ice and Shipyard keep calling the wrappers.
 - Changing how Ice or Shipyard display sessions (Shipyard's roster is its own
   ticket).
 - Message history beyond a bounded retention of receipts.
+
+## Hardening (polished 2026-12-15)
+
+Status: ready to build. No open owner decision; D1–D8 are locked. This
+repository has no `.agents/` gate file, specialists or rules memory, so gates
+come from `docs/development.md` and `AGENTS.md`.
+
+**Baseline measured 2026-12-15:** `server/.venv/bin/python -m pytest -q
+server/tests` → 313 passed, 1 skipped (97 s). `bash scripts/leak-check.sh` →
+clean. Installed: tmux 3.6a, Claude Code 2.1.x, codex-cli 0.177.0, Hermes
+Agent 0.20.0. All three have command hooks (`~/.claude/settings.json` `hooks`,
+`~/.codex/config.toml` `[[hooks.*]]`, `~/.hermes/config.yaml` `hooks:` managed
+by `hermes hooks`).
+
+**Builder protocol.** Converge honestly or report the precise blocker with the
+actual evidence — NEVER fake green, weaken a check, or hand-wave "should work".
+Run the real command, read the real file, and report exact output (exit codes,
+JSON lines, test counts), not adjectives.
+
+**Standing constraints.**
+
+- The worktree has many uncommitted changes that belong to the owner
+  (`git status --short`). Never `git add -A`; stage only this ticket's files by
+  path and commit with a pathspec. Do not edit a file that already shows as
+  modified; record a follow-up instead.
+- `leak-check.sh` reads tracked files: stage a new file before running
+  `bash scripts/leak-check.sh --staged`. No personal paths; the optional
+  linuxbrew tmux path keeps its existing `leak-allow` comment.
+- Tests never touch real user state: every test sets `XDG_STATE_HOME`, `HOME`
+  and the tmux command to temporary fixtures.
+- Hook installation on this machine is live user configuration: copy each file
+  to `<file>.bak-agent-sessions-<date>` first; rollback is copying it back.
+- Live sessions started by the build use names prefixed `as-test-` in a
+  temporary directory and are killed by exact name; finish with
+  `tmux ls | grep -c '^as-test-'` → 0.
+
+**Gates per phase.** Every phase: `python3 -m py_compile bin/agent_sessions.py`,
+`bash -n` on touched scripts, the new test file, the full `server/tests`
+suite, staged leak check, one commit.
+
+| Phase | Additional proof (must be able to fail) |
+|---|---|
+| 1 | A captured real hook payload from each installed agent is stored as a fixture and maps to the expected state; a report with a lower `seq` is ignored; a failing reporter still exits 0. |
+| 2 | Fake-tmux tests: Hermes pane listed; unmatched screen without a report is `unknown`; wrapper output columns byte-compatible with a fixture taken from the old script. Real `bin/agent-sessions list` shows this machine's sessions. |
+| 3 | Tests: blocked → exit 3 and nothing typed; unknown without `--force` refused; receipt becomes `delivered` only after a prompt-submit hook carrying the id; ambiguous target → exit 2. Real send between two `as-test-` sessions returns `delivered`. `scripts/claude-note.sh`-style call still prints `SUBMITTED`/`QUEUED`. |
+| 4 | Tests on copies of each config shape: second install is a no-op, unrelated entries byte-identical, uninstall restores. Real: new session of each agent shows `source: hook`. |
+| 5 | `python3 scripts/agent-crosstalk-check.py` exits 0 with six `delivered` lines, pasted into the Ledger. |
+
+**Definition of done per phase:** the table row is evidenced in the Ledger with
+command, exit code and the decisive output line.
+
+## Ledger
+
+(builder appends: phase, commit, `builder:` line, evidence, anything deferred)
+
+Build with `execute-ticket`.
