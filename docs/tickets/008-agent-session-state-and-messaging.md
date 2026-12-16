@@ -1,7 +1,7 @@
 # 008 — Agent session state and cross-session messaging
 
-Status: draft, 2026-12-15. Requested and authorized for build by the user the
-same day ("open a ticket … execute"). Type: feature. Estimate: 13 points.
+Status: implemented and live on the owner's machine, 2026-12-15; user test ride
+pending. Type: feature. Estimate: 13 points.
 
 ## Summary
 
@@ -248,6 +248,62 @@ command, exit code and the decisive output line.
 
 ## Ledger
 
-(builder appends: phase, commit, `builder:` line, evidence, anything deferred)
+All five phases were built and committed together on 2026-12-15 (one commit;
+the phases share one module and were verified against the same live sessions).
+builder: inline (payload discovery and live sessions needed first-hand reading
+in every phase).
 
-Build with `execute-ticket`.
+- **Phase 1.** Real hook payloads captured from Claude Code 2.1.x,
+  codex-cli 0.177.0 and Hermes 0.20.0, scrubbed, stored in
+  `server/tests/fixtures/agent_hook_payloads.json`. All three agents carry
+  `hook_event_name`, `session_id` and `cwd`.
+- **Finding that changed the design.** Codex runs hooks and tool commands in a
+  shared background server, so `$TMUX_PANE` there names the pane of whichever
+  session started the server (observed: a new session's events were recorded
+  against another session's pane, and its receipt never arrived). Codex state
+  is keyed by thread id and bound to a pane by receipt or by a unique working
+  directory; senders inside Codex are resolved from `CODEX_THREAD_ID`.
+- **Phase 2.** `agent-sessions list` on this machine classified all 18 live
+  sessions the same as the old script, none `unknown`. Blank screen rows are
+  ignored when reading the tail (a Codex update prompt was missed before this).
+- **Phase 3.** `claude-note.sh` to a real session of each agent printed
+  `SUBMITTED … [receipt confirmed …]`; a session at Codex's update prompt
+  returned `BLOCKED`, exit 3, nothing typed.
+- **Phase 4.** `install-hooks` run for real: Claude settings gained 86 lines
+  and lost none; Codex config parses and its seven new hooks were approved in
+  Codex (13 approved in total); Hermes lists nine hooks as allowed. A second
+  run reported every file unchanged. Backups are beside each file as
+  `*.bak-agent-sessions-20261215`. `agent-sessions` is linked into
+  `~/.local/bin`.
+- **Phase 5.** `python3 scripts/agent-crosstalk-check.py` → exit 0:
+
+  ```
+  claude -> codex   delivered   sender-identified=True
+  claude -> hermes  delivered   sender-identified=True
+   codex -> claude  delivered   sender-identified=True
+   codex -> hermes  delivered   sender-identified=True
+  hermes -> claude  delivered   sender-identified=True
+  hermes -> codex   delivered   sender-identified=True
+  claude: hook-reported states seen: idle, working
+  codex: hook-reported states seen: idle, working
+  hermes: hook-reported states seen: idle, working
+  PASS: all six directions delivered
+  ```
+
+  The same six directions were also run by hand between ordinary sessions
+  using the installed hooks and the shared Codex server: six delivered, each
+  naming the right sender.
+
+**Not verified / deferred.**
+
+- `blocked` reported by hook is covered by unit tests only; no live permission
+  or approval prompt was provoked (the live sessions ran without prompts).
+  `blocked` read from the screen was seen live.
+- The resume path (`WOKE UP`) was reimplemented and unit-compiled but not
+  exercised live, including the new Hermes option.
+- `uninstall-hooks` was tested on copies, not run on the real configuration.
+- `docs/architecture.md` and `docs/tickets/README.md` have uncommitted owner
+  edits, so the link and index row for this ticket were not added.
+- Sessions started before the hooks were installed show `screen` until they
+  report; Codex sessions sharing a directory stay `screen` until each receives
+  one message.
