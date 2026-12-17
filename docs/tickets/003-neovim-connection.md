@@ -1,6 +1,9 @@
+> Retired on 2026-10-15 at user request. The connected Neovim implementation
+> was removed. Current workflow: [native F10 shell](../terminal.md).
+
 # 3. Neovim selection and prompted edit connection
 
-Status: Implemented; awaiting the ticket 3 user test ride. Ticket 4 remains queued.
+Status: Retired. The implementation and test-ride notes below are historical.
 
 ## Outcome
 
@@ -98,7 +101,7 @@ suggestion is in flight. Hand off and await feedback before ticket 4.
   discard, retry and cancellation. Narrow terminals stack source/review.
 - Tool-free review turns, structured edit responses, conservative changedtick
   conflicts, ordinary undo and no implicit file save.
-- [Setup and protocol boundaries](../neovim.md), including ownership, limits,
+- [Setup and protocol boundaries](../archive/neovim.md), including ownership, limits,
   failures, and the distinction between shared history and newly selected code.
 - Real headless Neovim tests cover Unicode (including combining characters),
   reversed/exclusive/multiline/empty/block selections, user mappings, actual

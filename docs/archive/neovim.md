@@ -1,3 +1,5 @@
+> Historical: retired on 2026-10-15. See [the native shell guide](../terminal.md) for current behavior.
+
 # Neovim co-driving
 
 A real Neovim process connects to an **explicit local BopBop terminal session**.
@@ -17,8 +19,8 @@ bridge.
 bopbop local --ui single --workspace .
 ```
 
-In BopBop, type `/editor` to browse the workspace in a menu above the fixed
-input. **↑/↓** select a folder or file, **→/Tab/Enter** enter a folder, **←**
+In BopBop, bare `/editor` opens the shell side pane, like F10. Type `/editor `
+(with a trailing space) to browse files above the prompt. **↑/↓** select a folder or file, **→/Tab/Enter** enter a folder, **←**
 returns to its parent, and **Enter** opens a selected file. The selected file
 shows a short preview. Type part of its name to filter, or type `dir/` to
 browse that folder. **PageUp/PageDown** move through longer listings; **Esc**
@@ -89,7 +91,13 @@ Normal Vim movement, **Ctrl-D/U**, insert mode and editing remain native.
 
 ### Inspector keys while editing
 
-**F2–F9** work in Neovim's Normal, Visual and Insert modes. They control the
+The function-key guide remains in the header across shell, files, evidence,
+help, and reviews. F1 toggles a single help buffer in the same pane; F1, Esc,
+or q closes it and restores the previous view. The connected side pane owns
+F1, including netrw’s native help mapping, to prevent accumulating help splits.
+Exiting BopBop closes its owned pane even when parked, and stops its shell.
+
+**F2–F10** work in Neovim's Normal, Visual, Insert and Terminal modes. They control the
 connected BopBop session through the same socket, without a model request:
 
 | Key | Action |
@@ -102,6 +110,8 @@ connected BopBop session through the same socket, without a model request:
 | F7 | Pin/unpin the displayed evidence snapshot |
 | F8 | Attach selected source text or **V**-selected evidence body lines |
 | F9 | Hide/reopen the workbench without losing buffers or undo |
+| F10 | Open/return to the persistent shell |
+| F11 (shell only) | Attach all retained terminal output |
 
 Docs, results, context, file previews and reviews share one Neovim window.
 In a file preview, **e** opens the source at the current line. **q** returns
@@ -109,6 +119,24 @@ from evidence to the source file. Use **V** then `\be` to ask about selected
 numbered evidence lines; open the source with **e** before requesting an edit.
 Opening another file reuses the same editor; native `:buffers` / `:buffer`
 remain available. Browsing does not send content to the model.
+
+### Shell and output capture
+
+F10, `/editor`, or `/terminal` opens the shell directly, without choosing a file first.
+The shell uses Neovim's [terminal buffer](https://neovim.io/doc/user/terminal/)
+and lives in the same workbench as source/evidence. Esc enters Normal mode;
+use `v` or `V` then F8 to attach selected output, or F11 to attach the retained
+scrollback and screen. Press `i` to type commands again. F6 returns to chat in
+tmux; F9 parks the pane while commands continue running. F10 restores the same
+shell's cwd/environment; after `exit`, it starts a new shell.
+
+The terminal retains 10,000 scrollback lines plus the screen. Captures use the
+existing eight-attachment / 32 KB total limit; oversized captures fail visibly
+without truncation. Captured text is evidence for the next ordinary question,
+not a source-file edit request. `:BopbopTerminalAttachAll` is available if an
+existing F11 mapping takes precedence. Shell buffers, source buffers and undo
+history survive switching views. Outside tmux, Esc then `:qa!` closes the editor
+and shell and returns to chat, discarding unsaved editor buffers.
 
 F9 parks Neovim in a tmux window named `bopbop-workbench`. It preserves dirty
 buffers even if chat exits; use normal Neovim save/quit commands there.

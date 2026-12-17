@@ -10,7 +10,6 @@ import queue
 import signal
 import time
 
-from bopbop_editor import editor_prompt, edit_result
 
 
 class EventWriter(io.TextIOBase):
@@ -27,7 +26,7 @@ class EventWriter(io.TextIOBase):
         pass
 
 
-def run_worker(engine, args, runtime, messages, session, prompt, events, editor=None, operation="turn"):
+def run_worker(engine, args, runtime, messages, session, prompt, events, operation="turn"):
     os.setsid()
     def stop(signum, frame):
         # Unwind native pack handlers so their own process groups are reaped.
@@ -79,31 +78,18 @@ def run_worker(engine, args, runtime, messages, session, prompt, events, editor=
                     if not streamed:
                         super().answer(value)
             display = WorkerDisplay(False)
-            if editor:
-                runtime.review_only = True
-                runtime.response_format = ({'type': 'object', 'properties': {
-                    'replacement': {'type': 'string'}, 'summary': {'type': 'string'}},
-                    'required': ['replacement', 'summary']} if editor['action'] == 'edit' else None)
-                prompt = editor_prompt(editor)
-            elif engine.handle_command(prompt, messages, session, args.model, args.context,
-                                       args.workspace, display, runtime):
+            if engine.handle_command(prompt, messages, session, args.model, args.context,
+                                     args.workspace, display, runtime):
                 return
             messages.append({'role': 'user', 'content': prompt})
             answer, usage = engine.turn(args.model, messages, args.workspace, args.context,
                                         display, runtime=runtime)
             session.record(usage)
-            if editor:
-                send({'kind': 'editor_result', 'result': edit_result(answer, editor)})
-            else:
-                display.answer(answer)
+            display.answer(answer)
     except KeyboardInterrupt:
         send({'kind': 'output', 'text': '\nTurn cancelled.\n'})
-        if editor:
-            send({'kind': 'editor_result', 'error': 'Cancelled; selection and prompt retained'})
     except Exception as exc:
         send({'kind': 'output', 'text': f'\nError: {type(exc).__name__}: {exc}\n'})
-        if editor:
-            send({'kind': 'editor_result', 'error': str(exc)})
     finally:
         send({'kind': 'finished', 'messages': messages, 'session': session})
 
@@ -111,11 +97,11 @@ def run_worker(engine, args, runtime, messages, session, prompt, events, editor=
 class TurnWorker:
     """One turn's process, event queue, and lifetime; no terminal dependencies."""
 
-    def __init__(self, engine, args, runtime, messages, session, prompt, editor=None, operation="turn"):
+    def __init__(self, engine, args, runtime, messages, session, prompt, operation="turn"):
         context = multiprocessing.get_context('fork')
         self.events = context.Queue()
         self.process = context.Process(target=run_worker, args=(
-            engine, args, runtime, messages, session, prompt, self.events, editor, operation))
+            engine, args, runtime, messages, session, prompt, self.events, operation))
         self.started = time.monotonic()
         self.closed = False
         try:

@@ -10,14 +10,11 @@ import json
 import os
 import re
 import shlex
-import pathlib
 import subprocess
 import shutil
-import sys
-
 from prompt_toolkit.utils import get_cwidth
+
 from prompt_toolkit import Application
-from prompt_toolkit.application import run_in_terminal
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition
@@ -39,16 +36,17 @@ from bopbop_tool_ui import (argument_focus, call_help_lines, call_tool_name,
                             tool_entries)
 from bopbop_inspector import (InspectorStore, Snapshot, request_snapshot, result_snapshot,
                               file_snapshot, attachment_block)
-from bopbop_editor import EditorBridge, nvim_binary
 from bopbop_worker import TurnWorker
-from bopbop_workbench import Workbench
+from bopbop_shell import ShellPane, ensure_tmux
 
 UI_COMMANDS = {
-    '/editor': 'Browse workspace files and open one in connected Neovim',
+    '/refresh': 'Reload BopBop code; preserve chat, draft, and shell',
+    '/terminal': 'Open the persistent shell side pane (F10)',
+    '/editor': 'Open the shell side pane (same as F10)',
     '/inspect': 'Show docs TOOL, result, context, file PATH, or diff PATH',
     '/attach': 'Attach inspector body lines: /attach 1:20',
     '/detach': 'Clear pending evidence attachments',
-    '/pane': 'Toggle inspector (F9)',
+    '/pane': 'Hide/reopen shell, or toggle inspector (F9)',
     '/pin': 'Keep the current inspector snapshot (F7)',
 }
 
@@ -95,10 +93,13 @@ class TerminalUI:
         self.selected = 0
         self.hidden = False
         self.expanded = False
+        self.help_visible = False
         self.help_offset = 0
         self.last_focus = None
         self.recalled = False
         self.worker = None
+        self.refresh_pending = False
+        self.refresh_preparing = False
         self.notice = 'Ready'
         self.evicted_lines = 0
         self.store = InspectorStore()
@@ -114,17 +115,13 @@ class TerminalUI:
         self.doc_name = None
         self.file_task = None
         self.pending_tools = {}
-        self.editor_bridge = None
-        self.editor_task = None
-        self.workbench = Workbench(self)
+        self.shell = ShellPane(self)
         self.docs_picking = False
         self.docs_selected = 0
         self.docs_query = Buffer(on_text_changed=lambda _: self.docs_changed())
         self.docs_input = BufferControl(buffer=self.docs_query)
-        self.editor_listing_cache = None
-        self.editor_preview_cache = None
         self.inspector_search = SearchToolbar()
-        self.inspector = TextArea(text='F2 Docs · F3 Result · F4 Context · F5 File\n'
+        self.inspector = TextArea(text='F2 Docs · F3 Result · F4 Context\n'
                                   'Use /inspect file PATH to read a workspace file.\n',
                                   read_only=True, scrollbar=True, focus_on_click=True,
                                   wrap_lines=Condition(lambda: self.inspector_mode != 'file'),
@@ -150,13 +147,15 @@ class TerminalUI:
             ]), filter=Condition(lambda: self.docs_picking)),
             self.inspector, self.inspector_search,
             Window(FormattedTextControl(lambda: [('class:muted',
-                ' e edit file · a ask · F7 pin · F8 attach · F2 choose tool')]), height=1),
+                ' a ask · F7 pin · F8 attach · F2 choose tool')]), height=1),
         ])
         self.split = VSplit([self.transcript, Window(width=1, char='│', style='class:rule'),
                              HSplit([self.inspector_container], width=self.pane_width)])
         self.body = DynamicContainer(self.body_layout)
         self.root = FloatContainer(HSplit([
-            Window(FormattedTextControl(self.header), height=1), self.body,
+            Window(FormattedTextControl(self.header), height=1),
+            Window(FormattedTextControl(lambda: [('class:muted', '\n'.join(self.key_guide_lines()))]),
+                   height=lambda: len(self.key_guide_lines())), self.body,
             self.search, Window(height=1, char='─', style='class:rule'),
             self.input_window, Window(FormattedTextControl(self.footer), height=1),
         ]), floats=[Float(left=0, right=0, bottom=3, height=self.popup_height,
@@ -227,20 +226,23 @@ class TerminalUI:
         return Dimension.exact(int(self.app.output.get_size().columns * self.inspector_ratio))
 
     def before_render(self, app):
+        self.root.floats[0].bottom = self.prompt_height() + 2
         if (self.inspector_visible and app.output.get_size().columns < 100
                 and app.layout.has_focus(self.transcript)):
             app.layout.focus(self.inspector)
 
     def body_layout(self):
-        if not self.inspector_visible or self.workbench.active:
+        if not self.inspector_visible:
             return self.transcript
+        if self.shell.pane and not self.shell.parked:
+            return self.inspector_container
         app = getattr(self, 'app', None)
         return self.split if app is None or app.output.get_size().columns >= 100 else self.inspector_container
 
     def inspector_header(self):
         pin = ' · PINNED' if self.store.pinned else ''
         return [('class:brand', f' {self.inspector_mode.upper()}{pin}  '),
-                ('class:muted', 'F2 docs  F3 result  F4 context  F5 file')]
+                ('class:muted', 'F2 docs  F3 result  F4 context')]
 
     def docs_matches(self):
         query = self.docs_query.text.casefold()
@@ -268,19 +270,26 @@ class TerminalUI:
             self.app.layout.focus(self.inspector)
 
     def open_docs_picker(self):
-        if self.workbench.active:
-            self.workbench.publish('docs')
-            self.workbench.reveal()
-            return
         self.inspector_visible = self.docs_picking = True
         self.inspector_mode = 'docs'
         self.docs_query.reset()
         self.app.layout.focus(self.docs_input)
 
     def header(self):
-        bridge = (f' · Neovim {self.editor_bridge.state}'
-                  if self.editor_bridge and self.editor_bridge.connected else ' · /editor Neovim')
-        return [('class:brand', ' ● bopbop  '), ('class:muted', f'{self.args.model} · local agent{bridge}')]
+        return [('class:brand', ' ● bopbop  '), ('class:muted', f'{self.args.model} · local agent')]
+
+    def key_guide_lines(self):
+        labels = ['F1 Help', 'F2 Tools', 'F3 Result', 'F4 Context', 'F5 Chat',
+                  'F6 Focus', 'F7 Pin', 'F8 Attach', 'F9 Pane', 'F10 Shell']
+        width = self.app.output.get_size().columns if hasattr(self, 'app') else 80
+        lines, row = [], ''
+        for label in labels:
+            candidate = row + ('  ' if row else '') + label
+            if len(candidate) > width and row:
+                lines.append(row); row = label
+            else:
+                row = candidate
+        return lines + [row]
 
     def prompt_height(self):
         size = self.app.output.get_size() if hasattr(self, 'app') else None
@@ -294,121 +303,14 @@ class TerminalUI:
             return [('class:status', f' {reader} focused · {self.notice} · drag to copy · y line/selection · Ctrl-D/U scroll · hjkl · Esc input')]
         state = (f'Working {self.worker.elapsed:.1f}s · {self.stream_activity} · Ctrl-C stop'
                  if self.worker else self.notice)
-        if self.editor_navigation_active():
-            return [('class:status', f' {state} · ↑↓ files · →/Tab enter · ← parent · Enter open · Esc close')]
+        if self.refresh_pending:
+            state = self.notice if not self.worker else 'Refresh queued · waiting for current turn · Ctrl-C cancels turn'
         attachment = f' · {len(self.attachments)} attachments / {sum(a["bytes"] for a in self.attachments)} B' if self.attachments else ''
         retained = f' · {self.store.notice}' if self.store.notice else ''
         return [('class:status', f' {state}{attachment}{retained}  · F6 focus · F9 pane · Ctrl-D quit')]
 
     def matches(self):
         return command_matches(self.draft.text, (*self.engine.SLASH_COMMANDS, *UI_COMMANDS.items()), self.runtime)
-
-    def editor_navigation_active(self):
-        return (not self.hidden and not self.recalled and
-                self.app.layout.has_focus(self.input_control) and
-                (self.draft.text == '/editor' or self.draft.text.startswith('/editor ')))
-
-    def editor_navigation(self):
-        """One directory at a time; typed suffix filters names, including unsaved paths."""
-        raw = self.draft.text[len('/editor'):].strip()
-        if raw.startswith(('"', "'")) or '\\ ' in raw:
-            try:
-                parts = shlex.split(raw)
-                raw = parts[0] if len(parts) == 1 else raw
-            except ValueError:
-                raw = raw[1:]  # permit a partially typed quoted path
-        prefix, _, query = raw.rpartition('/')
-        if raw.endswith('/'):
-            prefix, query = raw[:-1], ''
-        base = (self.args.workspace / prefix).resolve() if prefix else self.args.workspace
-        if not base.is_relative_to(self.args.workspace):
-            return base, query, [], 'Outside this workspace'
-        if not base.is_dir():
-            return base, query, [], 'Directory does not exist; Enter opens the typed path'
-        try:
-            modified = base.stat().st_mtime_ns
-            cached = self.editor_listing_cache
-            if cached and cached[:2] == (base, modified):
-                entries = cached[2]
-            else:
-                entries = []
-                with os.scandir(base) as directory:
-                    for entry in directory:
-                        try:
-                            path = pathlib.Path(entry.path)
-                            if path.resolve().is_relative_to(self.args.workspace):
-                                entries.append((entry.name, path, entry.is_dir()))
-                        except OSError:
-                            continue
-                entries.sort(key=lambda item: (not item[2], item[0].casefold(), item[0]))
-                self.editor_listing_cache = (base, modified, entries)
-        except OSError as exc:
-            return base, query, [], f'Cannot read directory: {exc.strerror or exc}'
-        choices = [item for item in entries if (not item[0].startswith('.') or query.startswith('.'))
-                   and query.casefold() in item[0].casefold()]
-        return base, query, choices, None
-
-    def editor_draft_for(self, path, directory=False):
-        relative = path.relative_to(self.args.workspace).as_posix()
-        return '/editor ' + shlex.quote(relative + ('/' if directory else ''))
-
-    def editor_preview(self, path, width):
-        try:
-            stat = path.stat()
-            key = (path, stat.st_mtime_ns, stat.st_size)
-            if self.editor_preview_cache and self.editor_preview_cache[0] == key:
-                lines = self.editor_preview_cache[1]
-            else:
-                with path.open('rb') as source:
-                    raw = source.read(2048)
-                lines = ['Binary file'] if b'\0' in raw else raw.decode('utf-8', 'replace').splitlines()[:3]
-                self.editor_preview_cache = (key, lines)
-            return [clip_text(safe_text(line), width - 4) for line in lines]
-        except (OSError, ValueError):
-            return ['Preview unavailable']
-
-    def editor_popup_lines(self, width):
-        base, query, choices, error = self.editor_navigation()
-        self.selected = min(self.selected, max(0, len(choices) - 1))
-        location = base.relative_to(self.args.workspace).as_posix() if base.is_relative_to(self.args.workspace) else 'outside workspace'
-        rows = [self.display.ink(clip_text(f'Files · {location}/' + (f' · filter {query}' if query else ''), width), 'brand')]
-        capacity = max(1, min(9, self.app.output.get_size().rows - 11))
-        start = max(0, self.selected - capacity + 1)
-        for index in range(start, min(len(choices), start + capacity)):
-            name, _, directory = choices[index]
-            label = f'{"▸" if directory else "·"} {name}{"/" if directory else ""}'
-            rows.append(self.display.ink(clip_text(('› ' if index == self.selected else '  ') + safe_text(label), width),
-                                         'selected' if index == self.selected else 'tool' if directory else 'strong'))
-        if error or not choices:
-            rows.append(self.display.ink(error or 'No matches · Enter opens the typed path', 'muted'))
-        elif choices[self.selected][2]:
-            rows.append(self.display.ink('Folder · → / Tab / Enter to browse', 'muted'))
-        else:
-            path = choices[self.selected][1]
-            rows.append(self.display.ink(clip_text('Preview · ' + path.name, width), 'muted'))
-            rows += [self.display.ink('  ' + line, 'muted') for line in self.editor_preview(path, width)]
-        rows.append(self.display.ink('↑↓ choose · →/Tab browse · ← parent · Enter open · Esc close', 'muted'))
-        return rows
-
-    def choose_editor(self, submit=False):
-        _, _, choices, _ = self.editor_navigation()
-        if not choices:
-            if submit:
-                self.submit()
-            return
-        _, path, directory = choices[min(self.selected, len(choices) - 1)]
-        chosen = self.editor_draft_for(path, directory)
-        self.draft.document = Document(chosen, len(chosen))
-        if submit and not directory:
-            self.submit()
-
-    def editor_parent(self):
-        base, _, _, _ = self.editor_navigation()
-        parent = base.parent if base != self.args.workspace else self.args.workspace
-        if not parent.is_relative_to(self.args.workspace):
-            parent = self.args.workspace
-        chosen = '/editor ' if parent == self.args.workspace else self.editor_draft_for(parent, True)
-        self.draft.document = Document(chosen, len(chosen))
 
     def active_tool(self):
         return call_tool_name(self.runtime, self.draft.text)
@@ -429,11 +331,14 @@ class TerminalUI:
             self.show_docs(name, reveal=False)
 
     def popup_lines(self):
+        if self.help_visible:
+            return ['Help · F1 or Esc closes', *self.key_guide_lines(),
+                    'Shell: vi filename · F8 attaches screen and returns to chat',
+                    'F7 pins a view; F8 adds evidence to your next question.',
+                    '/editor or F10 opens shell · F8 attaches visible screen']
         if self.hidden or not self.app.layout.has_focus(self.input_control):
             return []
         width = max(12, self.app.output.get_size().columns - 4)
-        if self.editor_navigation_active():
-            return self.editor_popup_lines(width)
         name = self.active_tool()
         if name:
             docs = (reference_lines(self.runtime, name, self.display, width) if self.expanded else
@@ -442,7 +347,7 @@ class TerminalUI:
             capacity = max(1, min(self.app.output.get_size().rows - 6, 18 if self.expanded else 8))
             self.help_offset = min(self.help_offset, max(0, len(docs) - capacity))
             return docs[self.help_offset:self.help_offset + capacity] + [
-                self.display.ink('F1 full/compact · PgUp/PgDn scroll · Esc close', 'muted')]
+                self.display.ink('F1 full/close · PgUp/PgDn scroll · Esc close', 'muted')]
         found = self.matches()
         if not found or self.recalled:
             return []
@@ -456,7 +361,8 @@ class TerminalUI:
         return rows + [self.display.ink('↑↓ select · Tab complete · Enter choose · Esc close', 'muted')]
 
     def popup_height(self):
-        return min(len(self.popup_lines()), max(0, self.app.output.get_size().rows - 4))
+        return min(len(self.popup_lines()), max(0, self.app.output.get_size().rows
+                   - self.prompt_height() - len(self.key_guide_lines()) - 4))
 
     def popup_text(self):
         return ANSI('\n'.join('  ' + line for line in self.popup_lines()))
@@ -483,15 +389,9 @@ class TerminalUI:
         self.recalled = True
 
     def choose(self, submit=False):
-        if self.editor_navigation_active():
-            self.choose_editor(submit)
-            return
         found = self.matches() if not self.hidden and not self.recalled else []
         if found:
             chosen = found[self.selected][0]
-            if chosen == '/editor':
-                self.draft.document = Document('/editor ', len('/editor '))
-                return
             if chosen in {'/call', '/tools'}:
                 self.draft.document = Document(chosen + ' ', len(chosen) + 1)
                 return
@@ -511,16 +411,26 @@ class TerminalUI:
         prompt = self.draft.text.strip()
         if not prompt:
             return
-        parts = prompt.split(maxsplit=1)
-        command = parts[0]
-        if (self.worker and command not in UI_COMMANDS and command != '/tools'
-                and prompt not in {'/exit', '/help'}):
-            self.notice = 'Still working; draft kept. Ctrl-C stops the active turn.'
+        if self.refresh_preparing:
+            self.notice = 'Reloading; draft kept'
             return
         if prompt == '/exit':
             if self.worker:
                 self.cancel()
             self.app.exit()
+            return
+        if prompt == '/refresh':
+            self.draft.reset()
+            self.request_refresh()
+            return
+        if self.refresh_pending and prompt != '/help':
+            self.notice = 'Refresh queued; draft kept'
+            return
+        parts = prompt.split(maxsplit=1)
+        command = parts[0]
+        if (self.worker and command not in UI_COMMANDS and command != '/tools'
+                and prompt != '/help'):
+            self.notice = 'Still working; draft kept. Ctrl-C stops the active turn.'
             return
         self.history.append(self.draft.text)
         self.history = self.history[-500:]
@@ -542,18 +452,13 @@ class TerminalUI:
         if prompt == '/help':
             self.append('◆ commands\n' + '\n'.join(
                 f'  {name:<9} {description}' for name, description in (*self.engine.SLASH_COMMANDS, *UI_COMMANDS.items()))
-                + '\n\n◆ editor browser\n'
-                '  /editor · ↑↓ files · →/Tab enter folder · ← parent · Enter open · Esc close\n'
-                '  Neovim v/V select · <leader>be explain · <leader>br edit\n'
-                '  Default leader: backslash → b → e quickly; then type your question and Enter\n'
-                '  Or Visual :BopbopExplain / :BopbopEdit · Vim supplies the selection range\n'
-                '  Edit review: Enter apply · q discard; answer: q close · leader keys also work\n'
+                + '\n\n◆ shell\n'
+                '  F10 or /editor opens a shell. Run vi filename; :wq saves and returns.\n'
+                '  F6 switches focus · F9 hides/reopens the shell.\n'
+                '  F8 attaches the visible shell screen and returns to chat.\n'
                 '◆ inspector\n'
-                '  F2 Docs · F3 Result · F4 Context · F5 File · F6 focus · F7 pin · F8 attach · F9 pane\n'
-                '  Neovim: F2 filter tools · F6 chat/workbench · F9 hide/reopen with buffers retained\n'
-                '  F8 attaches source selection or V-selected evidence · e edits a file preview\n'
-                '  Drag in a reader to select and copy · y copies a selection or current line\n'
-                '  Alt-Left/Right snapshots · Alt-−/+ resize · Ctrl-Space select body lines\n')
+                '  F2 Tools · F3 Result · F4 Context · F5 Chat · F7 pin · F8 attach selected lines\n'
+                '  Drag or y copies · Ctrl-Space selects · Alt-Left/Right snapshots\n')
             return
         if prompt == '/reset':
             self.attachments = []
@@ -585,8 +490,6 @@ class TerminalUI:
             self.inspector_mode = item.kind
             self.inspector_visible |= reveal
             self.render_inspector(force=reveal)
-            if reveal and self.workbench.active:
-                self.workbench.reveal(focus=False)
         else:
             self.notice = self.store.notice
 
@@ -608,16 +511,13 @@ class TerminalUI:
             header = f'{item.title}\n{item.id} · {item.created}\n{item.size:,} bytes · SHA256 {item.digest[:16]}\n'
             meta = item.metadata
             if item.kind == 'result':
-                if meta.get('editor'):
-                    header += 'Model response · review in Neovim; no tools executed\n'
-                else:
-                    telemetry = meta.get('telemetry', {})
-                    header += (f'{"OK" if meta.get("ok") else "Incomplete / failed"} · {meta.get("duration_ms", "?")} ms'
-                               f' · state {telemetry.get("state") or "unreported"}'
-                               f' · truncated {json.dumps(telemetry["truncated"]) if telemetry.get("truncated") is not None else "unreported"}\n')
-                    header += 'Arguments: ' + safe_text(json.dumps(meta.get('arguments', {}), ensure_ascii=False)) + '\n'
-                    header += ('No completed result received.\n' if meta.get('complete') is False else
-                               'Complete returned tool result; source omissions remain omitted.\n')
+                telemetry = meta.get('telemetry', {})
+                header += (f'{"OK" if meta.get("ok") else "Incomplete / failed"} · {meta.get("duration_ms", "?")} ms'
+                           f' · state {telemetry.get("state") or "unreported"}'
+                           f' · truncated {json.dumps(telemetry["truncated"]) if telemetry.get("truncated") is not None else "unreported"}\n')
+                header += 'Arguments: ' + safe_text(json.dumps(meta.get('arguments', {}), ensure_ascii=False)) + '\n'
+                header += ('No completed result received.\n' if meta.get('complete') is False else
+                           'Complete returned tool result; source omissions remain omitted.\n')
             elif item.kind == 'context':
                 header += f'Exact outbound JSON · {len(meta.get("removed_messages", []))} messages pruned\n'
                 usage = meta.get('usage')
@@ -635,8 +535,6 @@ class TerminalUI:
         if self.store.notice:
             text += '\n\n' + self.store.notice
         self.inspector.buffer.set_document(Document(text, 0), bypass_readonly=True)
-        if self.workbench.active and (force or self.workbench.view.get('kind') == 'snapshot'):
-            self.workbench.snapshot()
 
     def switch_view(self, kind):
         self.docs_picking = False
@@ -697,7 +595,10 @@ class TerminalUI:
         if command not in UI_COMMANDS:
             return False
         try:
-            if command == '/editor': self.open_editor(arg)
+            if command in {'/editor', '/terminal'}:
+                self.shell.open()
+                if arg.strip():
+                    self.append('Run vi ' + shlex.quote(arg.strip()) + ' at the shell prompt.\n')
             elif command == '/pane': self.toggle_pane()
             elif command == '/pin': self.pin()
             elif command == '/detach':
@@ -721,109 +622,33 @@ class TerminalUI:
         return True
 
     def toggle_pane(self):
-        if self.workbench.toggle():
-            self.inspector_visible = False
-            self.app.layout.focus(self.input_control)
-            return
-        self.inspector_visible = not self.inspector_visible
+        if not self.shell.toggle():
+            self.inspector_visible = not self.inspector_visible
         self.app.layout.focus(self.input_control)
 
-    def open_editor(self, arg):
-        if not self.editor_bridge:
-            raise ValueError('Editor bridge unavailable; see startup message')
-        parts = shlex.split(arg) if arg.startswith(('"', "'")) or '\\ ' in arg else ([arg] if arg else [])
-        if len(parts) > 1:
-            raise ValueError('Use /editor "path with spaces"')
-        path = (self.args.workspace / (parts[0] if parts else '.')).resolve()
-        if not path.is_relative_to(self.args.workspace):
-            raise ValueError('File must be inside this session workspace')
-        self.workbench.publish('open', path=str(path))
-        if self.workbench.reveal():
-            self.inspector_visible = False
-            return
-        nvim = nvim_binary()  # fail visibly before suspending the terminal
-        command = [sys.executable, str(pathlib.Path(__file__).with_name('bopbop_editor.py')), '--connect',
-                   self.editor_bridge.id, str(path)]
-        if os.environ.get('TMUX'):
-            try:
-                split = ['tmux', 'split-window', '-h', '-P', '-F', '#{pane_id}', '-c', str(self.args.workspace)]
-                if os.environ.get('TMUX_PANE'):
-                    split += ['-t', os.environ['TMUX_PANE']]
-                pane_command = ['env', f'PATH={os.environ.get("PATH", "")}',
-                                f'BOPBOP_EDITOR_DIR={self.editor_bridge.root}',
-                                'BOPBOP_WORKBENCH=1',
-                                f'BOPBOP_NVIM_BIN={nvim}', *command]
-                result = subprocess.run([*split, shlex.join(pane_command)],
-                                        capture_output=True, text=True, timeout=5)
-                if result.returncode == 0:
-                    self.workbench.pane = result.stdout.strip()
-                    self.inspector_visible = False
-                    self.notice = 'Neovim opened in tmux · select v/V → explain/edit'
-                    return
-                self.append(f'tmux split failed: {safe_text(result.stderr.strip())}\n')
-            except (OSError, subprocess.SubprocessError) as exc:
-                self.append(f'tmux split failed: {exc}\n')
-        if self.editor_task:
-            raise ValueError('An editor is already open in this terminal')
-        self.notice = 'Opening Neovim in this terminal · :q returns to BopBop'
-        self.editor_task = self.app.create_background_task(self.launch_editor(command))
-
-    async def launch_editor(self, command):
+    def shortcut(self, key):
         try:
-            result = await run_in_terminal(lambda: subprocess.run(command, cwd=self.args.workspace,
-                                           env={**os.environ, 'BOPBOP_WORKBENCH': '1'}),
-                                           in_executor=True)
-            self.notice = ('Back from Neovim' if result.returncode == 0
-                           else f'Neovim exited with status {result.returncode}')
-            if result.returncode:
-                self.append(self.notice + '. Start Neovim directly in your shell to inspect its startup error.\n')
-        except (OSError, subprocess.SubprocessError) as exc:
-            self.notice = f'Could not launch Neovim: {exc}'
-            self.append(self.notice + '\n')
-        finally:
-            self.editor_task = None
-            self.workbench.connected = False
-
-    def shortcut(self, key, from_editor=False):
-        """The same inspector controls for the chat terminal and connected editor."""
-        views = {'f2': 'docs', 'f3': 'result', 'f4': 'context', 'f5': 'file'}
-        try:
-            if self.workbench.pane:
-                self.workbench.alive()
             if key == 'f2':
                 self.open_docs_picker()
-            elif key in views and self.workbench.active:
-                if key == 'f5':
-                    self.workbench.publish('source')
-                elif key == 'f3' and self.editor_bridge.state in {'awaiting review', 'answer ready'}:
-                    self.workbench.publish('review')
-                else:
-                    self.switch_view(views[key])
-                self.workbench.reveal(focus=not from_editor)
-            elif key in views:
-                self.switch_view(views[key])
+            elif key in {'f3', 'f4'}:
+                self.switch_view({'f3': 'result', 'f4': 'context'}[key])
+            elif key == 'f5':
+                self.shell.show_chat()
+                self.help_visible = False
+                self.hidden = True
             elif key == 'f6':
-                if from_editor:
-                    if self.editor_task or not os.environ.get('TMUX_PANE'):
-                        raise ValueError('Switch to the BopBop terminal, or :q to return when sharing one terminal')
-                    subprocess.run(['tmux', 'select-pane', '-t', os.environ['TMUX_PANE']],
-                                   check=True, capture_output=True, timeout=2)
-                    self.app.layout.focus(self.input_control)
-                elif self.workbench.reveal():
-                    self.inspector_visible = False
-                elif self.app.layout.has_focus(self.input_control):
-                    self.app.layout.focus(self.inspector if self.inspector_visible else self.transcript)
-                elif self.app.layout.has_focus(self.inspector) and self.app.output.get_size().columns >= 100:
-                    self.app.layout.focus(self.transcript)
-                else:
-                    self.app.layout.focus(self.input_control)
+                if not self.shell.reveal():
+                    if self.app.layout.has_focus(self.input_control):
+                        self.app.layout.focus(self.inspector if self.inspector_visible else self.transcript)
+                    else:
+                        self.app.layout.focus(self.input_control)
             elif key == 'f7':
-                if self.workbench.active and self.workbench.view['kind'] != 'snapshot':
-                    raise ValueError('Open Docs, Result or Context before pinning evidence')
                 self.pin()
-                if self.workbench.active:
-                    self.workbench.snapshot()
             elif key == 'f8':
+                if not self.app.layout.has_focus(self.inspector) and self.shell.alive():
+                    self.shell.capture(self.shell.tmux('capture-pane', '-p', '-t', self.shell.pane).stdout, 'screen')
+                    self.app.layout.focus(self.input_control)
+                    return
                 doc = self.inspector.buffer.document
                 start, end = doc.selection_range() if doc.selection else (doc.cursor_position, doc.cursor_position)
                 first = doc.translate_index_to_position(start)[0] - self.inspector_body_start + 1
@@ -831,36 +656,19 @@ class TerminalUI:
                 self.attach(first, last)
             elif key == 'f9':
                 self.toggle_pane()
+            elif key == 'f10':
+                self.shell.open()
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
-            if from_editor:
-                raise ValueError(str(exc)) from exc
             self.notice = str(exc)
         self.app.invalidate()
 
-    def submit_editor(self, request):
-        if self.worker:
-            raise ValueError('BopBop is busy; selection and prompt retained. Retry when ready')
-        if request.get('mode') != 'evidence':
-            self.record_snapshot(Snapshot('file', 'Neovim selection · ' + request['path'],
-                                          request['text'], {k: v for k, v in request.items() if k != 'text'}))
-        self.append(f'\n› Neovim {request["action"]}: {request["prompt"]}\n'
-                    f'{request["path"]} · {len(request["text"].encode())} B · shared session · no tools\n')
-        self.start_worker('', editor=request)
-
-    def start_worker(self, prompt, editor=None):
+    def start_worker(self, prompt):
         self.stream_activity = 'starting'
         self.worker = TurnWorker(self.engine, self.args, self.runtime,
-                                 self.messages, self.session, prompt, editor)
+                                 self.messages, self.session, prompt)
 
     def receive(self, event):
-        if event['kind'] == 'editor_result':
-            self.editor_bridge.complete(event.get('result'), event.get('error'))
-            result = event.get('result')
-            if result:
-                self.record_snapshot(Snapshot('result', 'Neovim · ' + self.editor_bridge.state,
-                    result.get('diff', result.get('answer', '')), {'editor': True}))
-                self.append('\nNeovim response ready · review in editor; nothing applied.\n')
-        elif event['kind'] == 'output':
+        if event['kind'] == 'output':
             self.append(event['text'])
         elif event['kind'] == 'finished':
             self.messages, self.session = event['messages'], event['session']
@@ -868,8 +676,6 @@ class TerminalUI:
             self.cleanup_worker()
         elif event['kind'] == 'worker_exit':
             self.append(f'\nWorker exited before completion (status {event["exit_code"]}).\n')
-            if self.editor_bridge:
-                self.editor_bridge.complete(error='Worker exited; selection and prompt retained')
             self.cleanup_worker()
         elif event['kind'] == 'checkpoint':
             self.messages = event['messages']
@@ -914,32 +720,44 @@ class TerminalUI:
                     {'call_id': call['call_id'], 'arguments': call['arguments'], 'complete': False}))
             self.pending_tools.clear()
             self.notice = 'Cancelled'
-            if self.editor_bridge:
-                self.editor_bridge.complete(error='Cancelled; selection and prompt retained')
             self.append('\nStopped. Completed tool actions are not undone.\n')
         else:
             self.draft.reset()
             self.hidden = True
 
+    def request_refresh(self):
+        if not self.refresh_pending:
+            self.refresh_pending = True
+            self.notice = ('Waiting for the current turn to finish' if self.worker
+                           else 'Refresh queued')
+            self.append('\n' + self.notice + '\n')
+            self.app.invalidate()
+
     async def pump(self):
         try:
-            self.editor_bridge = EditorBridge(self.args.workspace, self.submit_editor, self.cancel, self.args.model,
-                lambda request_id, outcome: self.append(
-                    f'\nNeovim review {request_id[:8]}: {outcome}'
-                    + (' to unsaved buffer.\n' if outcome == 'applied' else '.\n')),
-                control=lambda key: self.shortcut(key, from_editor=True), workbench=self.workbench.request)
-            await self.editor_bridge.start()
-        except (ValueError, OSError) as exc:
-            if self.editor_bridge:
-                self.editor_bridge.close()
-            self.editor_bridge = None
-            self.append(f'Editor bridge unavailable: {exc}\n')
+            await self.shell.start()
+        except OSError as exc:
+            if getattr(self, 'refresh_child', False):
+                self.app.exit(exception=exc)
+                return
+            self.append(f'Shell capture unavailable: {exc}\n')
+        if getattr(self, 'refresh_child', False):
+            from bopbop_refresh import checkpoint
+            self.notice = 'Refreshed'
+            self.append('\nRefreshed · chat and shell preserved\n')
+            (self.shell.root / 'ready').write_text('ready')
+            checkpoint(self).unlink(missing_ok=True)
+            self.refresh_live = True
+            self.app.invalidate()
         while True:
             if self.worker:
                 for event in self.worker.poll():
                     self.receive(event)
                     if not self.worker:
                         break
+            if self.refresh_pending and not self.worker and not self.file_task:
+                from bopbop_refresh import prepare
+                await prepare(self)
             await asyncio.sleep(.03)
 
     def bind_keys(self):
@@ -955,14 +773,6 @@ class TerminalUI:
                 self.docs_selected = (self.docs_selected + (-1 if event.key_sequence[0].key == 'up' else 1)) % count
         @self.keys.add('enter', filter=picking)
         def docs_enter(event): self.choose_docs()
-        @self.keys.add('e', filter=reading)
-        def edit_file(event):
-            item = self.store.items.get(self.inspector_id)
-            if self.app.layout.has_focus(self.inspector) and item and item.kind == 'file' and item.metadata.get('path'):
-                try: self.open_editor(item.metadata['path'])
-                except (ValueError, OSError, subprocess.SubprocessError) as exc: self.notice = str(exc)
-            else:
-                self.notice = 'Open a file snapshot to edit its source'
         @self.keys.add('a', filter=reading)
         def ask_selection(event):
             before = len(self.attachments)
@@ -1012,54 +822,45 @@ class TerminalUI:
         @self.keys.add('down', filter=editing)
         def arrow(event):
             delta = -1 if event.key_sequence[0].key == 'up' else 1
-            if self.editor_navigation_active():
-                choices = self.editor_navigation()[2]
-                if choices:
-                    self.selected = (self.selected + delta) % len(choices)
-                return
             found = self.matches() if not self.hidden and not self.recalled and not self.active_tool() else []
             if found:
                 self.selected = (self.selected + delta) % len(found)
             else:
                 self.history_move(delta)
-        @self.keys.add('right', filter=editing)
-        def editor_right(event):
-            if self.editor_navigation_active():
-                self.choose_editor()
-            else:
-                event.current_buffer.cursor_right()
-        @self.keys.add('left', filter=editing)
-        def editor_left(event):
-            if self.editor_navigation_active():
-                self.editor_parent()
-            else:
-                event.current_buffer.cursor_left()
         @self.keys.add('escape')
         def escape(event):
+            self.help_visible = False
             if self.docs_picking:
                 self.docs_picking = False
                 self.app.layout.focus(self.inspector)
                 return
             self.hidden = True
             self.app.layout.focus(self.input_control)
-        @self.keys.add('f1', filter=editing)
+        @self.keys.add('f1')
         def help_(event):
-            self.expanded = not self.expanded if not self.hidden else True
-            self.hidden = False
+            if self.help_visible:
+                self.help_visible = False
+                return
+            if self.active_tool() and self.app.layout.has_focus(self.input_control):
+                if self.expanded and not self.hidden:
+                    self.hidden = True
+                    self.expanded = False
+                else:
+                    self.expanded = True
+                    self.hidden = False
+            else:
+                self.help_visible = not self.help_visible
             self.help_offset = 0
         @self.keys.add('pageup', filter=editing)
         @self.keys.add('pagedown', filter=editing)
         def page(event):
             delta = -6 if event.key_sequence[0].key == 'pageup' else 6
-            if self.editor_navigation_active():
-                count = len(self.editor_navigation()[2])
-                self.selected = max(0, min(count - 1, self.selected + delta)) if count else 0
-            elif self.active_tool() and not self.hidden:
+            if self.active_tool() and not self.hidden:
                 self.help_offset = max(0, self.help_offset + delta)
             else:
                 self.app.layout.focus(self.transcript)
                 self.transcript.buffer.cursor_up(count=8) if delta < 0 else self.transcript.buffer.cursor_down(count=8)
-        for n in range(2, 10):
+        for n in (2, 3, 4, 5, 6, 7, 8, 9, 10):
             key = f'f{n}'
             self.keys.add(key)(lambda event, key=key: self.shortcut(key))
         @self.keys.add('escape', 'left')
@@ -1081,13 +882,9 @@ class TerminalUI:
                 self.draft.delete()
 
     def run(self):
-        try:
-            self.app.run(pre_run=lambda: self.app.create_background_task(self.pump()))
-        finally:
-            if self.worker:
-                self.cancel()
-            if self.editor_bridge:
-                self.editor_bridge.close()
+        ensure_tmux()
+        from bopbop_refresh import run
+        run(self)
 
 
 class ToolConsoleUI(TerminalUI):

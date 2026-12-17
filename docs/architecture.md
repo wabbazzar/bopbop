@@ -14,9 +14,10 @@ sharing the same user-facing context and pack format where applicable.
 | `bin/bopbop_prompt.py` | Plain terminal line editing, history and key decoding | `bopbop local --ui plain` |
 | `bin/bopbop_packs.py` | Pack loading, argument validation, handler execution | Local agent and pack CLI |
 | `bin/bopbop_tool_ui.py` | Human tool references and explicit `/call` parsing | Plain and managed terminals |
-| `bin/bopbop_tui.py` | Optional terminal layout, menus, inspector and editor interaction | `bopbop local --ui single\|split` |
+| `bin/bopbop_tui.py` | Optional terminal layout, menus, inspector and shell interaction | `bopbop local --ui single\|split` |
+| `bin/bopbop_refresh.py` | Versioned private state, fresh-interpreter reload, CLI targeting and startup recovery | `/refresh`, `bopbop refresh` |
 | `bin/bopbop_worker.py` | A turn's process, event queue, timing and cancellation | Managed terminal |
-| `bin/bopbop_inspector.py`, `bin/bopbop_editor.py`, `editor/nvim/` | Bounded evidence snapshots and Neovim review protocol | Managed terminal |
+| `bin/bopbop_inspector.py`, `bin/bopbop_shell.py` | Bounded evidence snapshots and native shell pane lifecycle | Managed terminal |
 | `server/` | Signal and browser API, backend selection, durable sessions and settings | `bopbop run`, systemd service |
 | `src/`, `static/` | Browser app | `bopbop web` |
 | `templates/`, `packs/` | User context templates and installable capabilities | `bopbop init`, `bopbop pack` |
@@ -55,7 +56,7 @@ are validated by `bin/bopbop_packs.py`; they are not generated model prose.
    not duplicate tool dispatch, conversation rules, or model requests in a UI.
 3. **Make evidence and effects visible.** Tool calls report arguments, result,
    status, and timing. Inspector views do not silently enter model context;
-   attaching evidence is explicit. Editor changes require review in Neovim.
+   attaching evidence is explicit. Shell editors save files normally.
 4. **Put data where its lifetime belongs.** User configuration and sessions
    live under `~/.bopbop/`. Keep disposable local probes in ignored `tmp/`.
    Preserve reusable experiments and conclusions under `docs/research/`.
@@ -86,11 +87,25 @@ work. Workspace-specific instructions belong in the workspace's `BOPBOP.md`
 or skill documents. The harness provides generic tools and timeouts; media
 workflows and their protection rules stay in the owning workspace.
 
-The file browser, inspector, and key bindings still live together in the
+The inspector and chat key bindings still live together in the
 managed terminal. Extract them when a change gives them independent state or
 behavior that needs an owner, rather than splitting by line count alone.
 
-The workbench controller (`bin/bopbop_workbench.py`) owns pane lifecycle and
-revisioned, bounded snapshot transport. Neovim's `workbench.lua` owns buffer
-navigation, tool selection and view restoration. The existing inspector owns
-rendering and retained evidence; neither view transport nor browsing calls a model.
+`bin/bopbop_shell.py` owns native tmux pane lifecycle, scoped key bindings,
+and a private Unix socket for explicit selection/screen captures. The inspector
+owns retained evidence. Browsing and capturing do not call a model.
+
+Refresh is local to the managed terminal. The original terminal process stays
+as a fallback and launches successive replacement children; repeated refreshes
+do not create a growing chain of parents. Validation builds the replacement UI
+with dummy terminal I/O before handover. A private JSON checkpoint carries
+messages, usage, UI buffers, retained evidence, and shell ownership. The new
+interpreter loads source with an unused bytecode cache prefix to avoid stale
+same-size/same-timestamp bytecode. The child reuses the existing socket path
+and tmux pane. It reinstalls its scoped controls to pick up changed shortcuts,
+retaining the original user bindings for exit cleanup. It never creates another shell.
+
+Normal exit cleans up owned panes, bindings, and runtime files. Refresh exit
+closes only the old control listener. On startup failure the original process
+restores the checkpoint and its listener so the user can repair code and retry.
+Do not use this path for server restart, config reload, or dependency upgrades.

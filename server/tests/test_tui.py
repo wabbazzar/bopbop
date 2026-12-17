@@ -25,6 +25,7 @@ class ManagedTerminal:
     def __init__(self, installed, workspace, mode='single', columns=100, rows=28, extra_env=None, launcher=False):
         self.master, self.slave = pty.openpty()
         self.screen = pyte.Screen(columns, rows)
+        self.screen.report_device_status = lambda *args, **kwargs: None
         self.stream = pyte.Stream(self.screen)
         self.resize(columns, rows)
         self.original = termios.tcgetattr(self.slave)
@@ -72,8 +73,8 @@ class TmuxTerminal:
     """An attached terminal on a private tmux server, driven with real keys."""
     def __init__(self, installed, workspace, extra_env=None, columns=240, rows=42):
         self.binary = shutil.which('tmux')
-        if not self.binary or not shutil.which('nvim'):
-            pytest.skip('tmux and Neovim are required')
+        if not self.binary:
+            pytest.skip('tmux is required')
         self.name = 'bopbop-ride-' + uuid.uuid4().hex[:12]
         self.master, self.slave = pty.openpty()
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack('HHHH', rows, columns, 0, 0))
@@ -83,7 +84,7 @@ class TmuxTerminal:
         home = workspace / 'home'
         home.mkdir(exist_ok=True)
         (home / 'env').write_text('PATH=/usr/bin:/bin\n')
-        self.env.update(TERM='xterm-256color', BOPBOP_EDITOR_DIR=self.directory.name,
+        self.env.update(TERM='xterm-256color',
                         XDG_STATE_HOME=self.directory.name + '/state',
                         BOPBOP_HOME=str(home), BOPBOP_OLLAMA_HOST='http://127.0.0.1:1')
         self.env.update(extra_env or {})
@@ -183,149 +184,37 @@ def test_managed_prompt_stays_anchored_and_restores_transcript(installed, tmp_pa
     finally: terminal.close()
 
 
-def test_editor_file_reader_browses_filters_previews_and_opens_without_moving_input(installed, tmp_path):
-    folder = tmp_path / 'alpha'
-    folder.mkdir()
-    (folder / 'zeta file.py').write_text('def banana():\n    return 42\n')
-    (folder / 'another.py').write_text('print("other")\n')
-    outside = tmp_path.parent / (tmp_path.name + '-outside.py')
-    outside.write_text('secret outside workspace\n')
-    (tmp_path / 'escape.py').symlink_to(outside)
-    terminal = ManagedTerminal(installed, tmp_path, extra_env={'TMUX': ''})
+def test_long_prompt_wraps_and_header_help_stays_available(installed, tmp_path):
+    terminal = ManagedTerminal(installed, tmp_path, columns=64, rows=28)
     try:
         terminal.wait('Ready')
-        row = terminal.screen.cursor.y
-        terminal.send('/ed')
-        terminal.wait('Browse workspace files')
-        terminal.send('\t')  # Completing the slash command opens its live file menu.
-        terminal.wait('Files · ./')
-        terminal.send('\x15')
-        terminal.send('/editor')
-        terminal.wait('Files · ./')
-        assert terminal.screen.cursor.y == row
-        terminal.send(' alpha')
-        terminal.wait('▸ alpha/')
-        assert terminal.screen.cursor.y == row
-        terminal.send(b'\x1b[C')  # Right enters the selected directory.
-        terminal.wait('Files · alpha/')
-        assert terminal.screen.cursor.y == row
-        terminal.send(b'\x1b[B')  # Select second file to update the preview.
-        terminal.wait('Preview · zeta file.py')
-        terminal.wait('def banana():')
-        terminal.send(b'\x1b[D')  # Left returns to workspace root.
-        terminal.wait('Files · ./')
-        terminal.send('alpha')
-        terminal.wait('▸ alpha/')
-        terminal.send('\t')
-        terminal.wait('Files · alpha/')
-        terminal.send('zeta')
-        terminal.wait('Preview · zeta file.py')
-        terminal.send('\r')
-        terminal.wait('BopBop: Connected')
-        terminal.send(':q!\r')
-        terminal.wait('Back from Neovim')
-        assert terminal.screen.cursor.y == row
-        terminal.send('/editor escape')
-        terminal.wait('No matches')  # Workspace-exiting symlink is absent.
-        terminal.send('\x1b')
-        terminal.wait('Back from Neovim', absent='No matches')
-        terminal.send('\x15/help\r')
-        terminal.wait('◆ editor browser')
-        terminal.wait('Edit review: Enter apply')
-        terminal.wait('Drag in a reader')
-        terminal.send('/exit\r'); terminal.process.wait(timeout=5)
-        assert terminal.process.returncode == 0
-    finally: terminal.close()
-
-
-def test_editor_file_reader_accepts_typed_paths_and_paging(installed, tmp_path):
-    folder = tmp_path / 'many files'
-    folder.mkdir()
-    for index in range(25):
-        (folder / f'file{index:02}.py').write_text(f'print({index})\n')
-    terminal = ManagedTerminal(installed, tmp_path, columns=70, rows=18, extra_env={'TMUX': ''})
-    try:
-        terminal.wait('Ready')
-        row = terminal.screen.cursor.y
-        terminal.send('/editor many files/')
-        terminal.wait('Files · many files/')
-        terminal.send(b'\x1b[6~')  # PageDown scrolls candidates, not the transcript.
-        terminal.wait('file06.py')
-        assert terminal.screen.cursor.y == row
-        terminal.send('\x1b')
-        terminal.wait('Ready', absent='Files · many files/')
-        terminal.send('\x15/editor "many files/file24.py"\r')
-        terminal.wait('BopBop: Connected')
-        terminal.send(':q!\r')
-        terminal.wait('Back from Neovim')
-        terminal.send('/exit\r'); terminal.process.wait(timeout=5)
-    finally: terminal.close()
-
-
-def test_public_launcher_keeps_shell_tools_available_for_editor(installed, tmp_path):
-    nvim = shutil.which('nvim')
-    if not nvim:
-        pytest.skip('Neovim is required')
-    home = tmp_path / 'home'
-    home.mkdir()
-    (home / 'env').write_text('PATH=/usr/bin:/bin\n')
-    commands = tmp_path / 'shell-tools'
-    commands.mkdir()
-    (commands / 'nvim').symlink_to(nvim)
-    (tmp_path / 'example.py').write_text('print(42)\n')
-    terminal = ManagedTerminal(installed, tmp_path, launcher=True, extra_env={
-        'TMUX': '', 'BOPBOP_HOME': str(home),
-        'PATH': str(commands) + os.pathsep + os.environ['PATH']})
-    try:
-        terminal.wait('Ready')
-        terminal.send('/editor example.py\r')
-        terminal.wait('BopBop: Connected')
-        terminal.send(':q!\r')
-        terminal.wait('Back from Neovim')
-        terminal.send('/exit\r'); terminal.process.wait(timeout=5)
-        assert terminal.process.returncode == 0
-    finally:
-        terminal.close()
-
-
-@pytest.mark.parametrize('version,expected', [(None, 'Neovim is not on PATH'), ('0.10.4', 'Neovim 0.11+ is required')])
-def test_unavailable_editor_is_reported_in_place(installed, tmp_path, version, expected):
-    binary = tmp_path / 'nvim'
-    if version:
-        binary.write_text(f'#!/bin/sh\nprintf "NVIM v{version}\\n"\n')
-        binary.chmod(0o755)
-    (tmp_path / 'example.py').write_text('print(42)\n')
-    terminal = ManagedTerminal(installed, tmp_path, extra_env={'TMUX': '', 'BOPBOP_NVIM_BIN': str(binary)})
-    try:
-        terminal.wait('Ready')
-        row = terminal.screen.cursor.y
-        terminal.send('/editor example.py\r')
-        terminal.wait(expected)
-        assert terminal.screen.cursor.y == row
-        terminal.send('next draft')
-        terminal.wait('next draft')
-        assert expected in terminal.text
+        draft = 'START ' + 'word ' * 30 + 'END'
+        terminal.send(draft); terminal.wait('END')
+        assert 'START' in terminal.text and 'END' in terminal.text
+        prompt_row = next(i for i, row in enumerate(terminal.screen.display) if 'bopbop> START' in row)
+        assert terminal.screen.cursor.y > prompt_row
+        assert terminal.screen.cursor.x < 64
+        guide = terminal.screen.display[1:3]
+        assert 'F1 Help' in ''.join(guide) and 'F10 Shell' in ''.join(guide)
+        for _ in range(3):
+            terminal.send(b'\x1bOP'); terminal.wait('Help · F1 or Esc closes')
+            assert terminal.screen.display[1:3] == guide
+            terminal.send(b'\x1bOP'); terminal.wait('Ready', absent='Help · F1 or Esc closes')
+        terminal.resize(100, 28); terminal.send('!'); terminal.wait('END!')
+        assert 'START' in terminal.text
         terminal.send('\x15/exit\r'); terminal.process.wait(timeout=5)
     finally:
         terminal.close()
 
 
-def test_editor_startup_exit_stays_visible_after_terminal_restore(installed, tmp_path):
-    binary = tmp_path / 'nvim'
-    binary.write_text('#!/bin/sh\nif [ "$1" = --version ]; then printf "NVIM v0.11.5\\n"; else exit 23; fi\n')
-    binary.chmod(0o755)
-    (tmp_path / 'example.py').write_text('print(42)\n')
-    terminal = ManagedTerminal(installed, tmp_path, extra_env={'TMUX': '', 'BOPBOP_NVIM_BIN': str(binary)})
-    try:
-        terminal.wait('Ready')
-        terminal.send('/editor example.py\r')
-        terminal.wait('Start Neovim directly')
-        terminal.send('next draft')
-        terminal.wait('next draft')
-        assert 'Neovim exited with status 23.' in terminal.text
-        terminal.send('\x15/exit\r'); terminal.process.wait(timeout=5)
-    finally:
-        terminal.close()
+
+
+
+
+
+
+
+
 
 
 def test_mouse_drag_and_y_copy_conversation_to_system_clipboard(installed, tmp_path):
@@ -341,10 +230,11 @@ def test_mouse_drag_and_y_copy_conversation_to_system_clipboard(installed, tmp_p
         'TEST_CLIPBOARD_PATH': str(clipboard)})
     try:
         terminal.wait('Ready')
-        terminal.send(b'\x1b[<0;1;2M\x1b[<32;8;2M\x1b[<0;8;2m')
+        row = next(i + 1 for i, line in enumerate(terminal.screen.display) if 'Type / for commands.' in line)
+        terminal.send(f'\x1b[<0;1;{row}M\x1b[<32;8;{row}M\x1b[<0;8;{row}m')
         terminal.wait('copied to system clipboard')
         assert clipboard.read_text().startswith('Type /')
-        terminal.send(b'\x1b[<0;1;2M')  # A new click clears the selected range.
+        terminal.send(f'\x1b[<0;1;{row}M')  # A new click clears the selected range.
         terminal.send('y')
         terminal.wait('Type / for commands.', absent='7 bytes copied')
         assert clipboard.read_text().startswith('Type / for commands.')
@@ -353,51 +243,8 @@ def test_mouse_drag_and_y_copy_conversation_to_system_clipboard(installed, tmp_p
     finally: terminal.close()
 
 
-def test_tmux_editor_split_connects_and_mouse_drag_copies(installed, tmp_path):
-    (tmp_path / 'example.py').write_text('print(42)\n')
-    clipboard = tmp_path / 'copied.txt'
-    commands = tmp_path / 'commands'
-    commands.mkdir()
-    helper = commands / 'xclip'
-    helper.write_text('#!/usr/bin/env python3\nimport os,sys\n'
-                      'open(os.environ["TEST_CLIPBOARD_PATH"], "wb").write(sys.stdin.buffer.read())\n')
-    helper.chmod(0o755)
-    term = TmuxTerminal(installed, tmp_path, columns=140, rows=30, extra_env={
-        'DISPLAY': ':99', 'PATH': str(commands) + os.pathsep + os.environ['PATH'],
-        'TEST_CLIPBOARD_PATH': str(clipboard)})
-    try:
-        term.wait('bopbop>')
-        term.tmux('set-option', '-g', 'mouse', 'on')
-        term.send('/editor example.py'); term.key('Enter')
-        right = term.wait('● bopbop · connected', pane='1')
-        assert 'print(42)' in right
-        assert 'Press ENTER or type command to continue' not in right
-        os.write(term.master, b'\x1b[<0;1;2M\x1b[<32;8;2M\x1b[<0;8;2m')
-        term.wait('copied to system clipboard')
-        assert clipboard.read_text() == 'Type / '
-    finally:
-        term.close()
 
 
-def test_same_terminal_editor_controls_and_return(installed, tmp_path):
-    (tmp_path / 'example.py').write_text('print(42)\n')
-    with tempfile.TemporaryDirectory(prefix='bop-ed-') as bridge:
-        terminal = ManagedTerminal(installed, tmp_path, columns=120, rows=30, launcher=True,
-            extra_env={'TMUX': '', 'TMUX_PANE': '', 'BOPBOP_EDITOR_DIR': bridge})
-        try:
-            terminal.wait('bopbop>'); terminal.send('/editor example.py\r')
-            terminal.wait('● bopbop · connected')
-            terminal.send('i'); terminal.wait('-- INSERT --')
-            terminal.send(b'\x1b[17~')  # F6: explain how to return from a shared terminal
-            terminal.send('\x1b:messages\r')
-            terminal.wait(':q to return')
-            terminal.send('\r:q\r')
-            terminal.wait('Back from Neovim')
-            terminal.send('/exit\r'); terminal.process.wait(timeout=5)
-            assert terminal.process.returncode == 0
-            assert (tmp_path / 'example.py').read_text() == 'print(42)\n'
-        finally:
-            terminal.close()
 
 
 def test_docs_picker_filters_and_opens_declaration_without_running_tool(installed, tmp_path):

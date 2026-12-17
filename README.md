@@ -79,7 +79,7 @@ bin/bopbop web build|dev|test   optional PWA build, local development, browser g
 The shell alias `bopbop` points to `bin/bopbop`, so these commands work from
 any directory after opening a new shell or running `source ~/.bashrc`.
 Interactive harnesses keep your shell's `PATH` ahead of service env paths so
-tools such as Neovim and tmux resolve as they do in that shell.
+tools such as vi and tmux resolve as they do in that shell.
 `bopbop run` and the Signal service default to `BOPBOP_AGENT_HARNESS` in
 `~/.bopbop/env`. The browser app's **Settings** can override the server harness,
 model, context pack, and local context size without a restart. Saved preferences
@@ -150,7 +150,8 @@ menu. Help and navigation run locally; `/call` invokes the model only when a
 | `/stats` | Show last-turn and current-session time, tool calls, and tokens |
 | `/tools` | Browse enabled tool references with arrow keys; `/tools NAME` shows one directly |
 | `/call TOOL {JSON} [:: question]` | Execute a tool directly; optionally give its result to the model with a question |
-| `/editor [PATH]` | Browse workspace files above the input and open one in Neovim |
+| `/refresh` | Reload updated BopBop code while preserving chat and shell |
+| `/editor` | Open the shell side pane, just like F10 |
 | `/reset` | Clear conversation and stats, retaining workspace instructions |
 | `/exit` | Leave the agent |
 
@@ -192,7 +193,7 @@ harness; browser/Signal chat and wrapper harnesses keep their existing interface
 Once you type or select a complete tool name after `/call`, live help shows its
 description, typed parameters, constraints and an example beside your draft.
 It stays available while you edit arguments or a `::` question. **F1** toggles
-the full reference, **Page Up/Down** scrolls help, and **Esc** hides it; **F1**
+the full reference open/closed, **Page Up/Down** scrolls help, and **Esc** hides it; **F1**
 restores it. These keys preserve the draft and cursor. Long commands scroll
 horizontally to fit the terminal. All references come from tool declarations;
 help never executes a tool or contacts a model.
@@ -205,10 +206,15 @@ back into an earlier argument shows that argument's details again. Whitespace
 between the tool name and `{` is optional. F1 still opens the full reference.
 
 The [co-driving tickets](docs/tickets/README.md) track live help, the inspector,
-editor integration and completion-model research, with a user test ride between
+terminal interaction and completion-model research, with a user test ride between
 deliveries. Automatic suggestions while typing are a later research decision.
 
 #### Inspecting evidence and context
+
+The function-key guide stays in the header in chat, including while the shell is focused. Long
+prompts wrap and grow upward to six rows, then scroll vertically. F1 toggles
+one help view; F1 or Esc closes it. Exiting BopBop closes the side pane it created
+(including one hidden with F9) and its shell; unrelated tmux panes remain open.
 
 Run `bopbop local --ui split` to open the inspector immediately, or press **F9**
 in the managed terminal. Below 100 columns, it occupies the conversation area;
@@ -216,9 +222,11 @@ input stays fixed and F9 returns to the conversation.
 
 | Control | Action |
 |---|---|
-| F2 / F3 / F4 / F5 | Tool picker / result or review / exact model request / source file |
-| F6 | Switch chat/workbench when editing; otherwise cycle input and readers |
+| F2 / F3 / F4 | Tool picker / result / exact model request |
+| F5 | Return to chat; keep the shell as it is |
+| F6 | Switch chat/shell; without a shell, switch input/reader |
 | F7 | Pin/unpin the current snapshot; new events do not replace a pinned view |
+| F10 / `/terminal` | Open or return to the persistent shell |
 | Alt-Left / Alt-Right | Previous/next retained snapshot in this view |
 | Alt-`-` / Alt-`+` | Narrow/widen the inspector |
 | Ctrl-R, arrow/Page keys | Search and scroll the focused reader independently |
@@ -230,7 +238,7 @@ input stays fixed and F9 returns to the conversation.
 
 Press F6 to focus the inspector or conversation before using reader motions;
 the footer identifies the focused reader. These are read-only Vim-style
-navigation bindings. For real editing, use the Neovim connection below. In the chat input,
+navigation bindings. For editing, run `vi filename` in the F10 shell. In the chat input,
 letters remain ordinary text, Ctrl-U clears before the cursor, and Ctrl-D on
 empty input exits as before.
 
@@ -270,47 +278,23 @@ presented as complete. File reads are limited to 256 KB. `/reset` clears model
 conversation and pending attachments; retained inspector snapshots remain
 available until eviction or CLI exit. No automatic snapshot export occurs.
 
-#### Co-driving in Neovim
+#### Shell beside chat
 
-Run `/editor src/example.py` in the managed terminal. In tmux it opens an
-adjacent **real Neovim** pane; outside tmux it opens Neovim in the same terminal
-and restores BopBop when you quit Neovim. A failed tmux split also uses that
-same-terminal path and shows the tmux error.
-Requires Neovim 0.11+. `bopbop editor list` lists live sessions;
-`bopbop editor --connect SESSION /absolute/project/file` connects explicitly.
+**F10**, `/editor`, and `/terminal` open the same normal shell beside chat.
+Run `ls`, `cd`, `vi filename`, or any command you want. In vi, `:wq` saves and
+returns to the shell. F5 returns to chat without opening, hiding, or closing the shell. Requires tmux; when launched
+outside tmux, BopBop starts a private tmux session automatically.
 
-Type `/editor` to browse the workspace above the input. **↑/↓** move through
-folders and files, **→/Tab/Enter** enter a folder, **←** goes to its parent,
-and **Enter** opens a selected file. A short file preview follows the selected
-row. Type part of a name to filter; adding `/` browses that folder. **Esc**
-closes the browser and restores chat history navigation. The input stays in
-place. A complete path still opens directly, including names with spaces.
-`/help` shows these controls and the Neovim review keys.
+**Mouse dragging** uses your normal tmux selection/copy bindings.
+**F6** switches focus; **F9** hides/reopens the shell. **F8** attaches the visible shell screen in one press and returns to chat.
+It excludes scrollback. Attachments
+accompany your next question, with a combined limit of eight / 32 KB.
 
-Select with **v/V**, then **`<leader>be`** to explain or **`<leader>br`** to
-request an edit. Enter a prompt; the response opens in the same workbench.
-For edits, **Enter** applies and **q** discards; for answers, **q** closes.
-**`<leader>ba`** and **`<leader>bd`** remain available. **u** undoes;
-files are never silently saved. The winbar shows the available keys and state.
-**`<leader>bc`** cancels; **`<leader>bt`** retries a retained request.
-The default leader is backslash: press **backslash → b → e** quickly while
-selected, then enter your question. Alternatively, press **:** while selected,
-type **BopbopExplain** and press **Enter**; Vim supplies the selection range.
+After changing BopBop code, run **`/refresh`** in chat or **`bopbop refresh`**
+in the F10 shell. It waits for any active turn, loads new code, and preserves
+chat, the draft, attachments, and the same running shell/editor.
 
-**F2–F9 also work inside Neovim** (Normal, Visual and Insert modes).
-Docs, Result, Context, File and Review share one window. **F2** opens a tool
-picker: type to filter names/descriptions, use arrows, then Enter for its docs.
-**F6** switches chat/workbench; **F9** hides/reopens it without losing dirty
-buffers. **F8** attaches the current source selection or **V**-selected evidence
-body lines. In a file preview, **e** edits the source at the current line.
-Existing Neovim mappings are preserved. Restart the terminal and editor after
-upgrading to load new bindings.
-
-Selections include unsaved text and use the same conversation/model. These
-focused turns disable tools so a proposed edit cannot bypass review. Changes
-to the original buffer invalidate a proposal. F4 shows the exact model request;
-F3 shows its answer/diff. Existing mappings are preserved and keys configurable.
-See [Neovim setup, keys, boundaries and recovery](docs/neovim.md).
+See [shell workflow, refresh, keys and lifecycle](docs/terminal.md).
 
 #### Reading the trace
 

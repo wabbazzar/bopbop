@@ -7,7 +7,6 @@ implementation/acceptance records; their numeric order does not block ticket 7.
 The first local slice is implemented; the next checkpoint is the user test ride.
 Incorporate that feedback before expanding scope.
 
-
 Work proceeds in this order. Complete and commit one ticket, provide a short
 test ride, and wait for the user to try it before starting the next ticket.
 Feedback belongs in the current ticket before advancing. These checkpoints are
@@ -18,14 +17,16 @@ from ticket 2's anchored-composer slice into its inspector slice. The next
 test-ride checkpoint was after ticket 2, before editor integration.
 
 2026-10-10: the user authorized ticket 3 with Visual selection and contextual
-key hints. Ticket 3 is implemented; its test ride is the next checkpoint.
+key hints. That design was subsequently rejected. On 2026-10-15 the user requested its
+removal and replacement with a native shell; see [terminal usage](../terminal.md).
 
 | Ticket | Deliverable | Status |
 |---|---|---|
 | [1. Live call help](001-live-call-help.md) | Tool-owned docs beside the command being composed | Accepted |
 | [2. Inspector pane](002-inspector-pane.md) | Results, request context and file/diff inspection | Accepted; editor integration authorized |
-| [3. Neovim connection](003-neovim-connection.md) | Selected code → prompt → reviewable edit in the same session | Implemented; awaiting test ride before ticket 4 |
-| [4. Completion model research](004-completion-model-research.md) | Evaluate models and training objectives for fast code suggestions | Queued; after ticket 3 test ride |
+| [3. Neovim connection](003-neovim-connection.md) | Selected code → prompt → reviewable edit in the same session | Retired; replaced with F10 native shell |
+| [4. Completion model research](004-completion-model-research.md) | Evaluate models and training objectives for fast code suggestions | Queued |
+| [5. Refresh command](005-bopbop-refresh-command.md) | Reload BopBop code while preserving chat, draft, and shell | Implemented; 218 tests passed, awaiting user test ride |
 
 Ticket 4 is research and a contained evaluation, followed by a recommendation.
 Automatic code suggestions are a later implementation decision. Existing
@@ -33,7 +34,7 @@ schema-driven tool-name menus do not use an LLM and are independent of that work
 
 The standalone agent remains the execution engine. UI references consume tool
 definitions; tools own their schemas, examples and documentation. Exact model
-requests, tool evidence and editor snapshots must have clear provenance.
+requests, tool evidence and shell captures must have clear provenance.
 
 Research starting points, reviewed 2026-10-09:
 
