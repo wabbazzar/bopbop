@@ -7,6 +7,7 @@ import pty
 import select
 import shlex
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -29,10 +30,13 @@ class ManagedTerminal:
         self.stream = pyte.Stream(self.screen)
         self.resize(columns, rows)
         self.original = termios.tcgetattr(self.slave)
-        env = {k: v for k, v in os.environ.items() if not k.startswith('BOPBOP_')}
-        env.update(TERM='xterm-256color', BOPBOP_OLLAMA_HOST='http://127.0.0.1:1')
+        env = {k: v for k, v in os.environ.items()
+               if k not in {'TMUX', 'TMUX_PANE'} and not k.startswith('BOPBOP_')}
+        env.update(HOME=str(workspace), XDG_CONFIG_HOME=str(workspace / '.config'),
+                   TERM='xterm-256color', BOPBOP_OLLAMA_HOST='http://127.0.0.1:1')
         env.pop('NO_COLOR', None)
         env.update(extra_env or {})
+        self.tmux = shutil.which('tmux', path=env.get('PATH'))
         command = ([str(ROOT / 'bin/bopbop'), 'local'] if launcher else
                    [sys.executable, str(ROOT / 'bin/bopbop-local.py')])
         self.process = subprocess.Popen([*command,
@@ -46,6 +50,10 @@ class ManagedTerminal:
     def resize(self, columns, rows):
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack('HHHH', rows, columns, 0, 0))
         self.screen.resize(rows, columns)
+        # openpty() does not make this subprocess the foreground group of the
+        # slave, so deliver the resize signal a terminal emulator would send.
+        if hasattr(self, 'process'):
+            self.process.send_signal(signal.SIGWINCH)
 
     def send(self, keys): os.write(self.master, keys.encode() if isinstance(keys, str) else keys)
 
@@ -64,6 +72,9 @@ class ManagedTerminal:
 
     def close(self):
         if self.process.poll() is None:
+            if getattr(self, 'tmux', None):
+                subprocess.run([self.tmux, '-L', f'bopbop-{self.process.pid}', 'kill-server'],
+                               capture_output=True, timeout=5)
             self.process.terminate()
             self.process.wait(timeout=5)
         os.close(self.master); os.close(self.slave)
