@@ -1,0 +1,324 @@
+{
+  "primary": [
+    [
+      {
+        "id": "both",
+        "question": "Return the files with both 'llc' and 'trust' in them in this project.",
+        "required": [
+          "notes/board minutes.md",
+          "reference/charter.txt"
+        ],
+        "forbidden": [
+          "llc-trust.txt",
+          "solo.md",
+          "build/cache.txt"
+        ]
+      },
+      {
+        "id": "recall",
+        "question": "Show me the command.",
+        "uses": [
+          "both"
+        ],
+        "recall_command": true
+      },
+      {
+        "id": "subset",
+        "question": "Which of those files was under reference? Give its relative path.",
+        "uses": [
+          "both"
+        ],
+        "required": [
+          "reference/charter.txt"
+        ],
+        "forbidden": [
+          "notes/board minutes.md"
+        ]
+      }
+    ],
+    [
+      {
+        "id": "line",
+        "question": "Where does the literal [route.v2] appear in routes.txt? Give the line number and text.",
+        "required": [
+          "3",
+          "[route.v2]"
+        ],
+        "forbidden": [
+          "routeXv2"
+        ]
+      },
+      {
+        "id": "range",
+        "question": "Read lines 2 through 4 of that same file in order.",
+        "uses": [
+          "line"
+        ],
+        "required": [
+          "blue gate",
+          "[route.v2]",
+          "amber gate"
+        ],
+        "forbidden": [
+          "west exit",
+          "routeXv2"
+        ],
+        "ordered": true
+      },
+      {
+        "id": "tail",
+        "question": "What are its last two lines, in order?",
+        "uses": [
+          "line",
+          "range"
+        ],
+        "required": [
+          "routeXv2",
+          "west exit"
+        ],
+        "forbidden": [
+          "amber gate"
+        ],
+        "ordered": true
+      }
+    ],
+    [
+      {
+        "id": "basename",
+        "question": "Where is the file named station.ini? Give its relative path.",
+        "required": [
+          "config/region/east/station.ini"
+        ]
+      },
+      {
+        "id": "dirs",
+        "question": "List the immediate subdirectories of config, including hidden ones.",
+        "required": [
+          ".staging",
+          "region"
+        ],
+        "forbidden": [
+          "east",
+          "service.toml"
+        ]
+      },
+      {
+        "id": "extension",
+        "question": "Which .toml files are anywhere under config? List their relative paths.",
+        "required": [
+          "config/service.toml",
+          "config/region/east/limits.toml"
+        ],
+        "forbidden": [
+          "other.toml.bak",
+          "station.ini"
+        ]
+      }
+    ],
+    [
+      {
+        "id": "count",
+        "question": "How many lines in logs/events.log start with the word ERROR? Give the count.",
+        "required": [
+          "3"
+        ],
+        "forbidden": [
+          "4",
+          "5"
+        ]
+      },
+      {
+        "id": "duplicates",
+        "question": "Which labels occur more than once in labels.txt? Give each repeated label once.",
+        "required": [
+          "sable",
+          "cobalt"
+        ],
+        "forbidden": [
+          "ivory"
+        ]
+      },
+      {
+        "id": "empty",
+        "question": "Which regular files under samples are empty? Give their paths.",
+        "required": [
+          "samples/blank.dat"
+        ],
+        "forbidden": [
+          "hollow",
+          "space.dat"
+        ]
+      },
+      {
+        "id": "largest",
+        "question": "Which file under samples is largest by byte count? Give its path and byte count.",
+        "required": [
+          "samples/packet.bin",
+          "1537"
+        ],
+        "forbidden": [
+          "samples/space.dat"
+        ],
+        "uses": [
+          "empty"
+        ]
+      }
+    ],
+    [
+      {
+        "id": "symlink",
+        "question": "Where does the symlink named active point? Give the stored target.",
+        "required": [
+          "releases/r12"
+        ]
+      },
+      {
+        "id": "hidden",
+        "question": "Which hidden regular file at the workspace root has a name ending in rc?",
+        "required": [
+          ".stationrc"
+        ]
+      },
+      {
+        "id": "csv",
+        "question": "In roster.csv, which person is on the night shift in the north region?",
+        "required": [
+          "Inez"
+        ],
+        "forbidden": [
+          "Amir",
+          "Tess"
+        ]
+      },
+      {
+        "id": "json",
+        "question": "What is the value of station.radio.channel in settings.json?",
+        "required": [
+          "47"
+        ],
+        "forbidden": [
+          "83"
+        ]
+      }
+    ],
+    [
+      {
+        "id": "modified",
+        "question": "Which tracked file has unstaged edits? Give its relative path.",
+        "required": [
+          "reference/shift.md"
+        ],
+        "forbidden": [
+          "scratch note.txt"
+        ]
+      },
+      {
+        "id": "untracked",
+        "question": "And which non-ignored file is untracked?",
+        "uses": [
+          "modified"
+        ],
+        "required": [
+          "scratch note.txt"
+        ],
+        "forbidden": [
+          "reference/shift.md",
+          "build/cache.txt"
+        ]
+      },
+      {
+        "id": "diff",
+        "question": "In the tracked file you identified, which call sign was replaced and what replaced it?",
+        "uses": [
+          "modified"
+        ],
+        "required": [
+          "KITE",
+          "TERN"
+        ],
+        "ordered": true
+      }
+    ],
+    [
+      {
+        "id": "literal",
+        "question": "Which files inside tokens contain the literal text a.b[2]? Give their paths.",
+        "required": [
+          "tokens/literal.txt"
+        ],
+        "forbidden": [
+          "tokens/near.txt"
+        ]
+      },
+      {
+        "id": "absent",
+        "question": "Which files inside tokens contain the word foghorn in their contents?",
+        "no_matches": {
+          "path": "tokens",
+          "word": "foghorn"
+        },
+        "forbidden": [
+          "tokens/foghorn.txt"
+        ]
+      }
+    ]
+  ],
+  "variants": [
+    [
+      {
+        "id": "pair",
+        "question": "Inside archive, which documents mention the words brass and linen, ignoring case? They can be on separate lines.",
+        "required": [
+          "old invoices.txt"
+        ],
+        "forbidden": [
+          "one.txt",
+          "trick-brass-linen.txt"
+        ]
+      },
+      {
+        "id": "pair-recall",
+        "question": "What exact command did you use for that lookup?",
+        "uses": [
+          "pair"
+        ],
+        "recall_command": true
+      }
+    ],
+    [
+      {
+        "id": "nested",
+        "question": "Find switch.map anywhere below archive and give me the full relative path.",
+        "required": [
+          "archive/north/switch.map"
+        ]
+      },
+      {
+        "id": "sibling",
+        "question": "What version does the main panel use in the JSON file sitting beside that map?",
+        "uses": [
+          "nested"
+        ],
+        "required": [
+          "cedar-19"
+        ],
+        "forbidden": [
+          "cedar-83"
+        ]
+      }
+    ],
+    [
+      {
+        "id": "prefix",
+        "question": "Count entries in archive/errors.txt whose first whole word is NOTE.",
+        "required": [
+          "3"
+        ],
+        "forbidden": [
+          "4",
+          "5"
+        ]
+      }
+    ]
+  ]
+}

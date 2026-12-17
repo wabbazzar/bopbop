@@ -31,7 +31,7 @@ def snapshot(ui):
     return {'version': VERSION, 'args': {k: str(v) if isinstance(v, Path) else v
                                        for k, v in vars(ui.args).items()},
             'runtime': {k: getattr(ui.runtime, k) for k in (
-                'profile', 'thinking', 'max_output_tokens', 'pruned')},
+                'profile', 'thinking', 'max_output_tokens', 'pruned', 'workspace_base_tokens')},
             'messages': ui.messages, 'session': asdict(ui.session),
             'ui': {k: getattr(ui, k) for k in UI_FIELDS},
             'buffers': {name: {'text': getattr(ui, name).text,

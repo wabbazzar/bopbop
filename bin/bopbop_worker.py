@@ -36,7 +36,7 @@ def run_worker(engine, args, runtime, messages, session, prompt, events, operati
     streamed = False
     def observe(event):
         nonlocal streamed
-        if event['kind'] == 'request':
+        if event['kind'] in ('request', 'tool_start'):
             streamed = False
         elif event['kind'] == 'stream' and event.get('delta'):
             streamed = True

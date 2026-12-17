@@ -80,6 +80,17 @@ class ManagedTerminal:
         os.close(self.master); os.close(self.slave)
 
 
+@pytest.mark.parametrize('command', ['exit', 'quit()'])
+def test_chat_exit_alias_closes_terminal_without_inference(installed, tmp_path, command):
+    terminal = ManagedTerminal(installed, tmp_path)
+    try:
+        terminal.wait('bopbop>')
+        terminal.send(command + '\r')
+        assert terminal.process.wait(timeout=5) == 0
+    finally:
+        terminal.close()
+
+
 class TmuxTerminal:
     """An attached terminal on a private tmux server, driven with real keys."""
     def __init__(self, installed, workspace, extra_env=None, columns=240, rows=42):

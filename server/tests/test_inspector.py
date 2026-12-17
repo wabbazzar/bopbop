@@ -48,6 +48,42 @@ def test_request_snapshot_is_exact_wire_payload_after_pruning(local, tmp_path, m
     assert next(e for e in events if e['kind'] == 'model_usage')['prompt_tokens'] == 41
 
 
+def test_large_workspace_keeps_previous_question_command_and_answer(local, tmp_path, monkeypatch, model_server):
+    url, requests = model_server
+    monkeypatch.setenv('BOPBOP_OLLAMA_HOST', url)
+    runtime = local.AgentRuntime()
+    messages = [{'role': 'system', 'content': 'handbook ' * 6000},
+                {'role': 'user', 'content': 'Which files match?'}]
+    local.turn('fixture', messages, tmp_path, 16384, local.Display(False), runtime=runtime)
+    assert runtime.workspace_base_tokens is not None
+    call = {'function': {'name': 'run_command', 'arguments': {'command': 'rg -ilF oak .'}}}
+    messages[-1] = {'role': 'assistant', 'content': '', 'tool_calls': [call]}
+    result = 'exit=0\n' + 'long filename\n' * 6000
+    messages += [{'role': 'tool', 'tool_name': 'run_command', 'content': result},
+                 {'role': 'assistant', 'content': 'I found matching paths.'},
+                 {'role': 'user', 'content': 'Which paths did you find?'}]
+    local.turn('fixture', messages, tmp_path, 16384, local.Display(False), runtime=runtime)
+    sent = requests[-1]['messages']
+    assert [m['role'] for m in sent] == ['system', 'user', 'assistant', 'tool', 'assistant', 'user']
+    assert sent[1]['content'] == 'Which files match?' and sent[2]['tool_calls'] == [call]
+    assert 'output omitted to fit context' in sent[3]['content']
+    assert messages[3]['content'] == result
+
+
+def test_long_tool_loop_keeps_current_evidence_when_intermediate_reasoning_fills_context(local):
+    runtime = local.AgentRuntime(workspace_base_tokens=12000)
+    body = 'matching evidence\n' * 150
+    messages = [{'role': 'system', 'content': 'instructions'},
+                {'role': 'user', 'content': 'Find the matches.'},
+                {'role': 'assistant', 'thinking': 'older step ' * 3000, 'content': '',
+                 'tool_calls': [{'function': {'name': 'read_file', 'arguments': {'path': 'sample'}}}]},
+                {'role': 'tool', 'tool_name': 'read_file', 'content': body}]
+    request = local.workspace_request(messages, 16384, runtime)
+    assert 'thinking' not in request[2] and 'thinking' in messages[2]
+    assert request[2]['tool_calls'] == messages[2]['tool_calls']
+    assert request[3]['content'] == body
+
+
 def test_result_retains_complete_returned_bytes_and_source_limits(local, installed, tmp_path):
     runtime = runtime_for(local, installed)
     events = []; runtime.observer = events.append

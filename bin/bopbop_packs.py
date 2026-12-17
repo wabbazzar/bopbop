@@ -122,6 +122,11 @@ def validate_arguments(schema: dict, arguments: dict, *, pack_protocol: bool = T
         raise ValueError(f"unknown keys: {sorted(unknown)}; missing keys: {sorted(missing)}")
     for key, value in arguments.items():
         prop = props[key]
+        if not pack_protocol and prop["type"] == "array":
+            if (not isinstance(value, list) or not prop["minItems"] <= len(value) <= prop["maxItems"]
+                    or any(not isinstance(item, str) for item in value)):
+                raise ValueError(f"{key} must be an array of {prop['minItems']} to {prop['maxItems']} strings")
+            continue
         kinds = {"string": (str,), "integer": (int,), "boolean": (bool,), "number": (int, float)}
         if type(value) not in kinds[prop["type"]]:
             raise ValueError(f"{key} must be {prop['type']}")

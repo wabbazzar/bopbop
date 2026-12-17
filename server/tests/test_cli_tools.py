@@ -673,6 +673,111 @@ def test_unknown_workspace_tool_explains_recovery(local, tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+def test_file_content_search_is_file_wide_and_replayable(local, tmp_path):
+    (tmp_path / 'two terms.md').write_text('An OAK\nby the River\n')
+    (tmp_path / 'oak-river.txt').write_text('oaky riverside\n')
+    (tmp_path / '.gitignore').write_text('ignored\n')
+    (tmp_path / 'ignored').write_text('oak river')
+    args = {'words': ['oak', 'river']}
+    _, parsed, _ = parse_call('files_containing ' + json.dumps(args), local.AgentRuntime())
+    result = local.execute(tmp_path, 'files_containing', parsed)
+    status, command, matches = result.split('\n', 2)
+    scope, matches = matches.split('\n', 1)
+    assert status == 'exit=0' and 'every whole word' in scope and matches == 'two terms.md\n'
+    assert subprocess.check_output(shlex.split(command.removeprefix('Command: ')),
+                                   cwd=tmp_path, text=True) == matches
+    assert local.execute(tmp_path, 'files_containing', {'words': ['missing']}).startswith('No matches.')
+    assert local.execute(tmp_path, 'search_text', {'pattern': '[', 'match': 'regex'}).startswith('exit=128')
+    for bad in ([], [''], ['a\nb'], 'oak', [42]):
+        assert local.execute(tmp_path, 'files_containing', {'words': bad}).startswith('ERROR:')
+
+
+def test_search_scope_types_and_literal_line_start(local, tmp_path):
+    root = tmp_path / '[nested]'
+    root.mkdir()
+    (root / '.inner').mkdir()
+    (root / 'notes').write_text('a.b here\naXb\n a.b\na.bc\n')
+    result = local.execute(tmp_path, 'search_text', {'pattern': 'a.b', 'position': 'line_start',
+                           'output': 'count', 'path': '[nested]/notes'})
+    assert result.splitlines()[-1] == '[nested]/notes:1'
+    result = local.execute(tmp_path, 'find_paths', {'path': '[nested]', 'kind': 'directory', 'recursive': False})
+    assert result.splitlines()[2:] == ['./[nested]/.inner']
+    for name, args in [('find_paths', {}), ('search_text', {'pattern': 'sample'}),
+                       ('files_containing', {'words': ['sample']})]:
+        assert 'outside workspace' in local.execute(tmp_path, name, dict(args, path='..'))
+
+
+def test_shell_pipeline_requires_opt_in_and_propagates_failure(local, tmp_path):
+    def run(command, **options):
+        return local.execute(tmp_path, 'run_command', dict(command=command, **options))
+    assert run("printf '%s' '|'") == 'exit=0\n|'
+    assert run('printf one | wc -c', shell=True).strip() == 'exit=0\n3'
+    assert run('false | cat', shell=True) == 'exit=1\n'
+    assert run('true', shell='false').startswith('ERROR:')
+
+
+@pytest.mark.parametrize(('direct', 'final', 'steps'), [(True, '', 1), (False, 'Finished analysis.', 2), (False, '', 2)])
+def test_search_can_answer_directly_or_supply_evidence(local, tmp_path, monkeypatch, direct, final, steps):
+    (tmp_path / 'sample').write_text('Oak\nRiver\n')
+    args = {'words': ['oak', 'river'], 'path': tmp_path.name}
+    responses = iter([{'role': 'assistant', 'tool_calls': [
+        {'function': {'name': 'files_containing', 'arguments': args}}]}, {'role': 'assistant', 'content': final}])
+    monkeypatch.setattr(local, 'chat', lambda *a, **kw: (
+        next(responses), local.ModelStats(0, None, 0, 0, 0, 0, 0, 0, 0, 0)))
+    events = []
+    question = 'Find files with both oak and river.'
+    messages = [{'role': 'user', 'content': question if direct else question + ' Summarize the first file.'}]
+    answer, usage = local.turn('fixture', messages, tmp_path, 16384, local.Display(False), emit=events.append)
+    assert usage.model_calls == steps and usage.tool_calls == 1
+    if final:
+        assert answer == final
+    else:
+        assert answer.splitlines()[-1] == 'sample'
+    assert messages[-1]['content'] == answer
+    assert events[-2]['delta'] == answer and events[-1]['kind'] == 'done'
+
+
+def test_command_recall_uses_previous_turn_without_inference_or_execution(local, tmp_path, monkeypatch):
+    (tmp_path / 'two\nlines').mkdir()
+    args = {'path': 'two\nlines'}
+    result = local.execute(tmp_path, 'find_paths', args)
+    messages = [{'role': 'user', 'content': 'Look in that directory.'},
+                {'role': 'assistant', 'tool_calls': [{'function': {'name': 'find_paths', 'arguments': args}}]},
+                {'role': 'tool', 'tool_name': 'find_paths', 'content': result},
+                {'role': 'assistant', 'content': 'No matches.'},
+                {'role': 'user', 'content': 'Show me the command.'}]
+    monkeypatch.setattr(local, 'chat', lambda *a, **kw: pytest.fail('recall invoked Ollama'))
+    monkeypatch.setattr(local, 'run_command', lambda *a, **kw: pytest.fail('recall reran the search'))
+    answer, usage = local.turn('fixture', messages, tmp_path, 16384, local.Display(False))
+    assert shlex.quote('./two\nlines') in answer and 'No matches.' in answer
+    assert usage.model_calls == usage.tool_calls == 0
+    assert messages[-1] == {'role': 'assistant', 'content': answer}
+    assert local.recalled_commands(messages + [{'role': 'user', 'content': 'Show me the command to list files.'}]) is None
+
+
+def test_direct_path_answer_requires_matching_scope_and_terms(local, tmp_path):
+    args = {'path': 'briefs', 'words': ['old stone', 'reed']}
+    question = 'Which files under briefs contain "old stone" and reed?'
+    assert local.requests_only_matching_paths(question, args, tmp_path)
+    for other in (question.replace('briefs', 'logs'), question.replace('briefs', 'Briefs'), question.replace(' and ', ' or '),
+                  question.replace('reed', 'reeds'), question + ' Include the first matching line.'):
+        assert not local.requests_only_matching_paths(other, args, tmp_path)
+
+
+def test_partial_file_list_stays_in_loop(local, tmp_path, monkeypatch):
+    args = {'words': ['elm', 'lake']}
+    responses = iter([{'role': 'assistant', 'tool_calls': [
+        {'function': {'name': 'files_containing', 'arguments': args}}]},
+        {'role': 'assistant', 'content': 'Only a partial list was returned.'}])
+    monkeypatch.setattr(local, 'chat', lambda *a, **kw: (
+        next(responses), local.ModelStats(0, None, 0, 0, 0, 0, 0, 0, 0, 0)))
+    runtime = local.AgentRuntime()
+    monkeypatch.setattr(runtime, 'execute', lambda *a: 'exit=0\nCommand: search\n[output truncated: last 12000 characters]\nlast path')
+    answer, usage = local.turn('fixture', [{'role': 'user', 'content': 'Find files containing elm and lake.'}],
+                               tmp_path, 16384, local.Display(False), runtime=runtime)
+    assert usage.model_calls == 2 and answer == 'Only a partial list was returned.'
+
+
 def test_workspace_investigation_guidance_is_not_added_to_profiles(local, tmp_path):
     prompt = local.system_prompt(tmp_path, local.AgentRuntime())
     assert 'rg -n reset bin' in prompt

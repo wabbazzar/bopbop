@@ -31,6 +31,20 @@ For the code map and the rules for keeping the harness small, see
 [Architecture and maintenance](docs/architecture.md). The original local
 harness comparison is preserved under [research](docs/research/local-harness/report.md).
 
+## Q&A regression tests
+
+The [file-exploration battery](tests/fixtures/file-cli/cases.json) keeps questions,
+follow-ups, expected facts, and known wrong answers together. Every Python CI run
+exercises those cases in a disposable Git project with scripted model choices and
+real file tools. On a machine with Ollama, run the same questions against the
+model to check tool selection and answers end to end. The [evaluation guide](docs/research/file-cli-evaluation.md)
+covers both commands and how to add a regression.
+
+Other suites cover [home-assistant workflows](docs/research/home-assistant-evaluation.md),
+[skill discovery](docs/research/skill-discovery-evaluation.md),
+[project investigation](docs/research/self-investigation.md), and
+[Ice pack tools](docs/ice-pack-validation.md).
+
 ## Install
 
 Prereqs: Linux with systemd (user instance), Python 3.11+, Claude Code or Codex
@@ -104,7 +118,9 @@ bopbop local "summarize this repo"      # one turn
 ```
 
 The default model is `gpt-oss:20b` with a 16,384-token request context. Use
-`--model NAME` or `--context N` to change those at launch. The agent loads
+`--model NAME` or `--context N` to change those at launch. GPT OSS workspace
+chat uses medium reasoning by default. Use `--think low` for a faster setting.
+The agent loads
 top-level `AGENTS.md`, `CLAUDE.md`, and `personality.md` from its workspace at
 startup. For a workspace with large wrapper instructions, create a concise
 `BOPBOP.md`: the local agent loads that file instead. Keep required rules there
@@ -153,7 +169,7 @@ menu. Help and navigation run locally; `/call` invokes the model only when a
 | `/refresh` | Reload updated BopBop code while preserving chat and shell |
 | `/editor` | Open the shell side pane, just like F10 |
 | `/reset` | Clear conversation and stats, retaining workspace instructions |
-| `/exit` | Leave the agent |
+| `/exit` | Leave the agent. In chat, `exit`, `quit`, and `quit()` also exit. |
 
 Piped input and one-turn prompts still accept slash commands, without the
 interactive suggestion menu.
@@ -266,6 +282,9 @@ clear pending selections. Attachments are limited to eight selections / 32 KB.
 Results contain the complete string returned by the tool dispatcher, with call
 ID, arguments, duration, success/failure and source telemetry. API truncation
 and stale evidence remain visible; the UI cannot recover source-omitted rows.
+Workspace chat uses Ollama's measured prompt size when available to budget
+room for the next question. Under pressure it shortens verbose tool results
+in the model request and marks the omission. Older turns can still be evicted.
 Context shows the exact outbound JSON after pruning, including instructions,
 messages, tools and settings. Its metadata below the numbered body records
 removed messages and measured model usage. HTTP headers are not captured.
@@ -312,8 +331,27 @@ a compact text header. The portrait adapts to terminal width; redirected
 output and server JSONL use their normal text formats. Art is bundled with
 the CLI and requires no additional packages.
 
+Ask “which files contain both oak and river?” to search file contents, or
+“where is the file named station.ini?” to search filenames. Both search tools
+return the shell command they ran. Asking “show me the command” immediately
+after a search displays the recorded commands and their working directories.
+You can also invoke the tools directly:
+
+```text
+/call files_containing {"words":["oak","river"]}
+/call find_paths {"path":"config","glob":"*.toml"}
+```
+
+`files_containing` uses Git to find all supplied words in the same file, even on
+different lines. It ignores case by default and honors standard Git ignores.
+`search_text` reports matching lines or counts for a single pattern.
+`find_paths` uses `find` and includes hidden and ignored names. Both accept
+a workspace-relative starting path.
+
 `read_file` and `write_file` stay within the selected workspace, while
 `run_command` executes with your user permissions and has no approval step.
+Commands use quoted arguments by default. Set `"shell":true` to run a Bash
+pipeline with `pipefail`.
 Its default timeout is 30 seconds. Long workflows can set `timeout_seconds`
 explicitly, up to 21,600 seconds; the agent waits for the result. Cancellation
 and timeout stop the command's process group. `max_output_chars` selects the

@@ -38,8 +38,9 @@ repository. Discovery runs on each call, so an installed skill is visible withou
 rebuilding the system prompt once the running engine has these tools.
 
 `run_command` accepts an optional `cwd` (absolute or workspace-relative). Use it
-when a skill requires another repository. Commands still use argv splitting;
-`cd`, pipes, `&&`, and command substitution are not shell syntax here. Set an
+when a skill requires another repository. Commands use argv splitting by default.
+Set `shell` to `true` to use Bash pipelines or redirection. Bash mode enables
+`pipefail`, so a failing stage contributes to the reported exit status. Set an
 explicit `timeout_seconds` for long workflows and verify their completion output.
 `max_output_chars` bounds the returned output tail (default/maximum 12000).
 When output is longer, an explicit truncation notice precedes that tail; the

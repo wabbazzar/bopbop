@@ -414,7 +414,7 @@ class TerminalUI:
         if self.refresh_preparing:
             self.notice = 'Reloading; draft kept'
             return
-        if prompt == '/exit':
+        if prompt in self.engine.CHAT_EXIT:
             if self.worker:
                 self.cancel()
             self.app.exit()
@@ -690,6 +690,7 @@ class TerminalUI:
                     self.stream_started = True
                 self.append(event['delta'])
         elif event['kind'] == 'model_usage':
+            self.runtime.workspace_base_tokens = event.get('workspace_base_tokens')
             if self.stream_started:
                 self.append('\n')
             item = self.store.items.get(self.last_request_id)
