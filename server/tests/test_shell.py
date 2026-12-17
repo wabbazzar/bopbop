@@ -19,13 +19,11 @@ def test_shell_vi_save_capture_and_return(installed, tmp_path, model_server):
     term = TmuxTerminal(installed, tmp_path, extra_env={'SHELL': '/bin/sh', 'BOPBOP_OLLAMA_HOST': host})
     try:
         term.wait('Ready'); term.key('F10'); term.wait_active('1')
-        term.send('vi ticket005.txt', pane='1'); term.key('Enter', pane='1')
+        term.send("vi ticket005.txt && printf 'editor-%s\\n' saved", pane='1'); term.key('Enter', pane='1')
         term.wait('ticket005.txt', pane='1', absent='vi ticket005.txt')
         term.send('iREAL_SAVED_TICKET', pane='1'); term.key('Escape', pane='1')
         term.send(':wq', pane='1'); term.key('Enter', pane='1')
-        deadline = time.monotonic() + 4
-        while not (tmp_path / 'ticket005.txt').exists() and time.monotonic() < deadline:
-            term.text('1'); time.sleep(.05)
+        term.wait('editor-saved', pane='1')
         assert (tmp_path / 'ticket005.txt').read_text() == 'REAL_SAVED_TICKET\n'
         term.send("printf 'OLD_SCROLLBACK\\n'; clear; cat ticket005.txt", pane='1');term.key('Enter', pane='1')
         term.wait('REAL_SAVED_TICKET', pane='1', absent='OLD_SCROLLBACK')
@@ -132,7 +130,7 @@ def test_f8_captures_vim_without_changing_yank_or_unsaved_buffer(installed, tmp_
     term = TmuxTerminal(installed, tmp_path, extra_env={'SHELL': '/bin/sh', 'BOPBOP_OLLAMA_HOST': host})
     try:
         term.wait('Ready');term.key('F10');term.wait_active('1')
-        term.send('vi unsaved.txt', pane='1');term.key('Enter', pane='1')
+        term.send("vi unsaved.txt && printf 'editor-%s\\n' saved", pane='1');term.key('Enter', pane='1')
         term.wait('unsaved.txt', pane='1', absent='vi unsaved.txt')
         term.send('iUNSAVED_YANK', pane='1');term.key('Escape', pane='1')
         term.send('yy', pane='1')
@@ -144,9 +142,7 @@ def test_f8_captures_vim_without_changing_yank_or_unsaved_buffer(installed, tmp_
         assert 'UNSAVED_YANK' in str(requests[-1])
         term.key('F10');term.wait_active('1')
         term.send('p:wq', pane='1');term.key('Enter', pane='1')
-        deadline=time.monotonic()+4
-        while not (tmp_path / 'unsaved.txt').exists() and time.monotonic()<deadline:
-            term.text('1');time.sleep(.05)
+        term.wait('editor-saved', pane='1')
         assert (tmp_path / 'unsaved.txt').read_text() == 'UNSAVED_YANK\nUNSAVED_YANK\n'
     finally:
         term.close()
