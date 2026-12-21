@@ -16,6 +16,7 @@ PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 EnvironmentFile=/etc/bop-home/site
 Environment=WEB_ROOT=/opt/bop-home/build FEED=/var/lib/bop-summary/current.json BRIDGE=/run/bop-bridge.sock
+Environment=GOOGLE_SOCKET=/run/bop-google.sock
 ProtectHome=yes
 ProtectSystem=strict
 PrivateTmp=yes

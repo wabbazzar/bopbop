@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh BopBop local indicators
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=180s
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

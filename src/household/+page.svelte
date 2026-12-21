@@ -10,22 +10,31 @@
     {key:'shredly',title:'Shredly',url:'https://shredly.me',about:'Training days and last workout',icon:'M3 9v6m3-9v12m12-12v12m3-9v6M6 12h12'},
     {key:'bopthere',title:'BopThere',url:'https://bopthere.com',about:'Trip count and next departure',icon:'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0a3 3 0 1 1 6 0'},
     {key:'quizly',title:'Quizly',url:'https://quizly.me',about:'Deck count and scheduled cards due',icon:'M6 7h15v14H6zM3 17V3h14m-7 11 2 2 5-5'}
+    ,{key:'jellyfin',title:'Jellyfin',url:'',about:'Latest movie and library count',icon:'M12 3 2 20h20L12 3Zm0 8-3 5h6l-3-5Z'},
+    {key:'immich',title:'Immich',url:'',about:'Photo and video counts · Tailscale',icon:'M3 5h18v14H3zM3 16l6-6 7 7 3-3 2 2M16 8a1 1 0 1 0 .1 0'},
+    {key:'folio',title:'Folio',url:'',about:'Library and reading progress · Tailscale',icon:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'},
+    {key:'memos',title:'Memos',url:'',about:'Note totals and latest edit · Tailscale',icon:'M4 3h16v13l-5 5H4zM8 9h8M8 13h6M15 21v-5h5'},
+    {key:'signal',title:'Signal',url:'',about:'Bridge health and last BopBop activity',icon:'M5 17a9 9 0 1 1 4 3l-6 1 2-4Z'}
   ];
   const tvIcon='M3 5h18v13H3zM8 21h8m-4-3v3';
-  type Profile = {services:Record<string,{state:string;summary:string}>,model:string,asof:number,disabled:string[],pins:string[]};
+  type Brief={until:string,shared?:boolean,monday:boolean,date:string,day:string[],week:string[],night:string,google:{ready:boolean,linked:boolean,account:string,issue:string,mail:number|null}};
+  type Profile = {brief:Brief,services:Record<string,{state:string;summary:string;url?:string}>,model:string,asof:number,disabled:string[],pins:string[]};
   type TV = {app:string,power:boolean|null,apps:string[],requests:{name:string,title:string}[]};
-  type Turn={user:string,reply:string};
+  type Turn={user:string,reply:string,plain?:boolean};
   let session = $state<{name:string,csrf:string}|null>(null);
   let profile = $state<Profile|null>(null), tv = $state<TV|null>(null);
   let username=$state(''),password=$state(''),next=$state(''),setup=$state(false);
   let checking=$state(true),working=$state(false),thinking=$state(false),error=$state(''),notice=$state('');
   let turns=$state<Turn[]>([]),draft=$state(''),title=$state(''),pose=$state<EmoteName>('happy');
   let sheet = $state<HTMLDialogElement>(), transcript = $state<HTMLDivElement>(), prompt = $state<HTMLTextAreaElement>();
-  let tab=$state<'settings'|'tv'>('settings'), frame=$state({height:0,top:0,keyboard:false});
+  let exampleText=$state('');
+  let nightTitle=$state(''),nightDay=$state('');
+  let signingOut=$state(false),weekly=$state(false);
+  let tab=$state<'settings'|'tv'|'brief'>('settings'), frame=$state({height:0,top:0,keyboard:false});
   let tvOn=$derived(!profile?.disabled.includes('tv'));
   let displayName=$derived(session?.name ? session.name[0].toUpperCase()+session.name.slice(1) : '');
   function clear(){
-    session=null;profile=null;tv=null;turns=[];draft=title=password=username=next='';setup=false;
+    session=null;profile=null;tv=null;turns=[];draft=title=password=username=next=nightTitle=nightDay=exampleText='';setup=false;
     working=thinking=false;sheet?.close();pose='happy';notice=error='';
   }
   async function api(path:string,body?:object){
@@ -42,6 +51,7 @@
     return data;
   }
   function failure(e:unknown){
+    if(e instanceof Error && e.message==='Session changed.')return;
     error=e instanceof Error && !(e instanceof TypeError || e instanceof SyntaxError) ? e.message:'Connection lost. Check your network and retry.';
     pose='puzzled';
   }
@@ -51,6 +61,30 @@
     try{await fn()}catch(e){failure(e)}finally{working=false;checking=false}
   }
   async function load(){profile=await api('profile')}
+  async function initial(){
+    const params=new URLSearchParams(location.search);
+    if(!params.has('state'))return restore();
+    history.replaceState(null,'','/');
+    const data=await api('session');
+    if(!data.signedIn){clear();error='Sign in and start Google setup again.';return}
+    session=data;
+    try{
+      if(!params.has('code'))throw new Error('Google connection cancelled.');
+      await api('google',{action:'finish',code:params.get('code'),state:params.get('state')});
+      notice='Google connected.';
+    }finally{await load();tab='settings';sheet?.showModal()}
+  }
+  function google(action:'start'|'disconnect'){
+    void run(async()=>{
+      const data=await api('google',{action});
+      if(action==='start'){
+        const url=new URL(data.url);
+        if(url.origin!=='https://accounts.google.com')throw new Error('Invalid sign-in address.');
+        location.assign(url.href);return
+      }
+      turns=[];await load();notice='Google disconnected. You can also remove BopBop in your Google Account.'
+    })
+  }
   async function restore(){
     const data=await api('session');
     if(!data.signedIn){clear();return}
@@ -60,7 +94,7 @@
   let channel:BroadcastChannel;
   onMount(()=>{
     const stop=watchViewport(v=>frame=v);
-    void run(restore);
+    void run(initial);
     const visible=()=>{if(!document.hidden && session && !thinking) void run(restore)};
     const timer=setInterval(()=>{if(!document.hidden&&session&&!thinking&&!working&&!sheet?.open) void run(restore)},120000);
     document.addEventListener('visibilitychange',visible);
@@ -76,12 +110,38 @@
       password=next='';setup=false;session=data;broadcast();pose='winking';await load();pose='happy';
     });
   }
-  function logout(){void run(async()=>{await api('logout',{});clear();broadcast()})}
+  async function logout(){
+    if(signingOut)return;
+    signingOut=true;
+    const key=session?.csrf;
+    try{
+      const response=await fetch('/api/logout',{method:'POST',cache:'no-store',signal:AbortSignal.timeout(8000),
+        headers:{'Content-Type':'application/json','X-BopBop':'1','X-Session':key??''},body:'{}'});
+      if(session?.csrf!==key)return;
+      if(!response.ok && response.status!==401)throw new Error();
+      clear();broadcast()
+    }catch{error='Could not confirm sign-out. Check your connection and retry.'}
+    finally{signingOut=false}
+  }
   function change(body:object){void run(async()=>{
     await api('settings',body);await load();tv=null;turns=[];notice='Saved. Started a fresh chat.';pose='happy';
   })}
-  function panel(dest:'settings'|'tv'){
-    tab=dest;error=notice='';if(!sheet)return;sheet.showModal();sheet.scrollTop=0;
+  function submitExample(){
+    void run(async()=>{
+      await api('example',{example:exampleText,submit:true});
+      exampleText='';notice='Example saved on Ice for up to 35 days.';sheet?.scrollTo(0,0);
+    })
+  }
+  function night(action:'share'|'remove'){
+    void run(async()=>{
+      await api('night',{action,day:nightDay,title:nightTitle});
+      nightTitle=nightDay='';await load();
+      notice=action==='share'?'Shared in both BopBop briefs.':'Shared plan removed.';
+    })
+  }
+  function panel(dest:'settings'|'tv'|'brief'){
+    if(dest==='brief')weekly=!!profile?.brief?.monday;
+    tab=dest;error=notice='';if(!sheet)return;if(!sheet.open)sheet.showModal();sheet.scrollTop=0;
     if(dest==='tv')command('status');
     else void run(load);
   }
@@ -97,7 +157,7 @@
     if(!draft.trim()||thinking||working||!session)return;
     const current=session.csrf;
     const message=draft.trim();
-    const history=JSON.stringify(turns.slice(-4)).slice(-6000);
+    const history=JSON.stringify(turns.filter(t=>!t.plain).slice(-4)).slice(-6000);
     draft='';error=notice='';thinking=true;pose='thinking';
     turns=[...turns.slice(-29),{user:message,reply:''}];
     await tick();if(transcript)transcript.scrollTop=transcript.scrollHeight;
@@ -105,6 +165,7 @@
       const data=await api('chat',{message,history});
       if(session?.csrf!==current)return;
       pose='happy';
+      if(data.plain){turns[turns.length-1].plain=true;turns[turns.length-1].reply=data.reply;return}
       const strip=new EmoteStripper(name=>pose=name);
       turns[turns.length-1].reply=strip.feed(data.reply)+strip.flush();
     }catch(e){
@@ -113,7 +174,7 @@
       thinking=false;await tick();if(transcript)transcript.scrollTop=transcript.scrollHeight;
     }
   }
-  function suggest(text:string){draft=text;prompt?.focus()}
+
   function readable(summary:string){
     return summary.replace(/\d{4}-\d{2}-\d{2}/g,date=>new Date(date+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}).replaceAll(' ',' '));
   }
@@ -128,7 +189,8 @@
 {/snippet}
 {#snippet brand()}<strong class="mark">BopBop<span>.</span></strong>{/snippet}
 <div class={['home',{typing:frame.keyboard,chatting:turns.length}]} style:height={frame.height?frame.height+'px':'100dvh'} style:top={frame.top+'px'}>
-  {#if checking}<div class="center" role="status">Opening BopBop…</div>
+  {#if signingOut}<div class="center" role="status">Signing out…</div>
+  {:else if checking}<div class="center" role="status">Opening BopBop…</div>
   {:else if !session}
     <main class="welcome">
       <div class="scene"><div class="mascot"><Character emote={working?'thinking':pose}/></div>{@render brand()}</div>
@@ -150,7 +212,7 @@
     <header>{@render brand()}<nav>
       {#if turns.length}<button disabled={thinking} onclick={()=>{turns=[];pose='happy';draft=''}}>{@render icon('M12 5v14M5 12h14')} New chat</button>{/if}
       {#if tvOn}<button aria-label="Living room TV" onclick={()=>panel('tv')}>{@render icon(tvIcon)}<span>TV</span></button>{/if}
-      <button aria-label="Settings" onclick={()=>panel('settings')}>{@render icon('M3 7h5m5 0h8M3 17h9m5 0h4M8 4h5v6H8zM12 14h5v6h-5z')}<span>Settings</span></button>
+      <button aria-label="Settings"  onclick={()=>panel('settings')}>{@render icon('M3 7h5m5 0h8M3 17h9m5 0h4M8 4h5v6H8zM12 14h5v6h-5z')}<span>Settings</span></button>
     </nav></header>
     <main class="workspace">
       <section class="conversation" aria-label="Chat">
@@ -158,13 +220,18 @@
         <div class="log" bind:this={transcript} aria-live="polite">
           {#if !turns.length}
             <div class="intro"><h1>Hi, {displayName}.</h1><p>What’s on your mind?</p>
-              <div class="suggestions"><button onclick={()=>suggest('Help me plan my day based on my connected apps.')}>Plan my day ↗</button>
-              <button onclick={()=>suggest('What’s new in my connected apps?')}>Catch me up ↗</button></div>
+              {#if profile?.brief}
+                <button class="brief-button" onclick={()=>panel('brief')}>
+                  <strong>{profile.brief.monday?'Monday brief':'Today’s brief'} <span>↗</span></strong>
+                  <span>{profile.brief.day[0]}</span>
+                  <span>{profile.brief.night}</span>
+                </button>
+              {/if}
             </div>
           {/if}
           {#each turns as turn}
             <div class="question">{turn.user}</div>
-            {#if turn.reply}<article>{@html renderMarkdown(turn.reply)}</article>{:else}<p>Thinking…</p>{/if}
+            {#if turn.reply}<article>{#if turn.plain}<div class="literal">{turn.reply}</div>{:else}{@html renderMarkdown(turn.reply)}{/if}</article>{:else}<p>Thinking…</p>{/if}
           {/each}
         </div>
         {#if !sheet?.open}{@render feedback()}{/if}
@@ -181,9 +248,11 @@
           {#each services as item}
 
             {#if ['connected','unavailable'].includes(profile.services[item.key].state)}
-              <a href={item.url} target="_blank" rel="noreferrer">
-                <i class={item.key}>{@render icon(item.icon)}</i><div><b>{item.title}</b><p>{readable(profile.services[item.key].summary)||'Summary unavailable'}</p></div>↗
-              </a>
+              {#snippet itemDetails(detail:string)}
+                <i class={item.key}>{@render icon(item.icon)}</i><div><b>{item.title}</b><p>{readable(detail)||'Summary unavailable'}</p></div>
+              {/snippet}
+              {#if item.url||profile.services[item.key].url}<a href={item.url||profile.services[item.key].url} target="_blank" rel="noreferrer">{@render itemDetails(profile.services[item.key].summary)}↗</a>
+              {:else}<button onclick={()=>panel('settings')}>{@render itemDetails(profile.services[item.key].summary)}›</button>{/if}
             {/if}
           {/each}
           {#if tvOn}<button onclick={()=>panel('tv')}><i>{@render icon(tvIcon)}</i><div><b>Living room TV</b><p>{tv?tvText():'Power, apps and requests'}</p></div>›</button>{/if}
@@ -195,22 +264,66 @@
 </div>
 
 <dialog bind:this={sheet} aria-labelledby="sheet-title" style:max-height={frame.height?Math.max(frame.height-24,140)+'px':'94dvh'} onclose={()=>{notice=error=''}}>
-  <div class="sheet-head"><h2 id="sheet-title">{tab==='tv'?'Living room TV':'Settings'}</h2><button aria-label="Close" onclick={()=>sheet?.close()}>{@render icon('M6 6l12 12M18 6 6 18')}</button></div>
+  <div class="sheet-head"><h2 id="sheet-title">{tab==='tv'?'Living room TV':tab==='brief'?'Morning brief':'Settings'}</h2><button aria-label="Close" onclick={()=>sheet?.close()}>{@render icon('M6 6l12 12M18 6 6 18')}</button></div>
   {@render feedback()}
-  {#if profile && tab==='settings'}
-    <div class="row"><b>{displayName}</b><button disabled={working} onclick={logout}>Sign out</button></div>
+  {#if profile && tab==='brief'}
+    <div class="controls">
+      <button class={{primary:!weekly}} aria-pressed={!weekly} onclick={()=>weekly=false}>Today</button>
+      <button class={{primary:weekly}} aria-pressed={weekly} onclick={()=>weekly=true}>This week</button>
+    </div>
+    <h3>{readable(profile.brief.date)} · Central time</h3>
+    {#if weekly}
+      <h3>Week ahead</h3>
+      {#each profile.brief.week as line}<p class="entry">{line}</p>{/each}
+    {/if}
+    <h3>Today</h3>
+    {#each profile.brief.day as line}<p class="entry">{line}</p>{/each}
+    <h3>Date night</h3><p class="entry">{profile.brief.night}</p>
+    {#if profile.brief.shared===undefined}
+      <details><summary>Plan an evening together</summary>
+        <form onsubmit={e=>{e.preventDefault();night('share')}}>
+          <label>Evening this week<input type="date" min={profile.brief.date} max={profile.brief.until} required bind:value={nightDay}/></label>
+          <label>Plan to share<input bind:value={nightTitle} maxlength="90" placeholder="Dinner and a walk" required/></label>
+          <p>Both accounts will see this through Sunday. No calendar edits or reservations.</p>
+          <button class="primary" disabled={working||!nightDay||!nightTitle.trim()}>Share in both briefs</button>
+        </form>
+      </details>
+    {:else if profile.brief.shared}<button class="link" disabled={working} onclick={()=>night('remove')}>Remove shared plan</button>{/if}
+    {#if profile.services.bopthere.state==='connected'}<a class="more" href="https://bopthere.com" target="_blank" rel="noreferrer">Open BopThere ↗</a>{/if}
+    <button class="link" onclick={()=>panel('settings')}>Manage connections</button>
+  {:else if profile && tab==='settings'}
+    <div class="row"><b>{displayName}</b><button disabled={signingOut} onclick={logout}>{signingOut?'Signing out…':'Sign out'}</button></div>
+    <h3>Gmail &amp; Google Calendar</h3>
+    <p>Show your unread inbox count and primary calendar in your daily brief. Mondays include the week ahead. BopBop looks back 90 days for date nights.</p>
+    <div class="controls">
+      {#if profile.brief.google.linked}<b>{profile.brief.google.account}</b><button onclick={()=>google('disconnect')} disabled={working}>Disconnect</button>{/if}
+      {#if !profile.brief.google.linked || profile.brief.google.issue}<button class="primary" disabled={working||!profile.brief.google.ready} onclick={()=>google('start')}>{profile.brief.google.linked?'Reconnect Google':'Connect Google'}</button>{/if}
+    </div>
+    {#if profile.brief.google.issue}<p class="entry">{profile.brief.google.issue}</p>{/if}
+    <small>Read-only. No email bodies or calendar edits. While in Google testing, reconnect weekly. Linking takes you to Google and clears this chat.</small>
     <h3>Connected apps</h3>
     <p>Enabled summaries are included in local chat. Switching a connection or model starts a fresh chat.</p>
     {#each services as item}
-
+      {#if profile.services[item.key].state!=='unlinked'||item.key==='quizly'}
       <div class="row"><i class={item.key}>{@render icon(item.icon)}</i><div><b>{item.title}</b><p>{profile.services[item.key].state==='unlinked'?'No linked account':profile.services[item.key].state==='off'?'Disconnected':readable(profile.services[item.key].summary)||'Summary unavailable'}</p>{#if profile.services[item.key].state==='off'}<small>{item.about}</small>{/if}</div>
       {#if profile.services[item.key].state!=='unlinked'}<button role="switch" aria-label={item.title} aria-checked={profile.services[item.key].state!=='off'} disabled={working||thinking} onclick={()=>change({service:item.key,enabled:profile?.services[item.key].state==='off'})}>{profile.services[item.key].state==='off'?'Off':'On'}</button>{/if}</div>
+      {/if}
     {/each}
     {#if profile.asof}<small>Last sync {new Date(profile.asof*1000).toLocaleTimeString()}</small>{/if}
     <div class="row"><i>{@render icon(tvIcon)}</i><div><b>Sony TV</b><p>Shared remote and app requests</p></div><button role="switch" aria-label="TV connection" aria-checked={tvOn} disabled={working||thinking} onclick={()=>change({service:'tv',enabled:!tvOn})}>{tvOn?'On':'Off'}</button></div>
     <label>Local chat model<select value={profile.model} disabled={working||thinking} onchange={e=>change({service:'model',model:e.currentTarget.value})}>
       <option value="qwen3:4b">Qwen 3 · 4B</option><option value="gemma3:12b">Gemma 3 · 12B</option></select></label>
-    <p>Chat runs on the home computer. Desktop tools, private files and Signal are separate.</p>
+    <h3>Chat &amp; privacy</h3>
+    <p>Chats stay in this tab until you reload, sign out or start fresh. Local chat sees enabled summaries. Google brief details stay out of model prompts unless you type them.</p>
+    <p>For monthly reviews, Ice keeps 35 days of route, model, timing, token and response statistics without names or message text. The previous month’s aggregate is replaced monthly.</p>
+    <details><summary>Share an example for review</summary>
+      <form onsubmit={e=>{e.preventDefault();submitExample()}}>
+        <p>Optional. Only the text you type below is saved for the owner to review on Ice for up to 35 days. Leave out personal details and passwords.</p>
+        <label>Question and expected result<textarea class="sample" rows="3" bind:value={exampleText} required minlength="5" maxlength="500"></textarea></label>
+        <button class="primary" disabled={working||exampleText.trim().length<5}>Save example for review</button>
+      </form>
+    </details>
+    {#if profile.services.signal.state!=='unlinked'}<p>Private app links require your home network or Tailscale. Signal shows connection health and activity dates only.</p>{/if}
   {:else if tab==='tv'}
     <p role="status">{working?'Contacting the Sony…':tv?tvText():'Check the TV connection.'}</p>
     <div class="controls">

@@ -26,7 +26,36 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await click('Save and sign in');
     await expect(p.getByText('My apps')).toBeVisible();
     await fits();
+    const shot = async id => {
+      if(process.env.BOP_FIXTURE_DIR)await p.screenshot({path:process.env.BOP_FIXTURE_DIR+'/'+name+id+'.png'});
+    };
+    await shot('home');
+    await p.locator('.brief-button').click();
+    await click('This week');
+    await expect(p.getByRole('heading',{name:'Week ahead'})).toBeVisible();
+    await shot('brief');
+    if(name==='alpha'){
+      await p.getByText('Plan an evening together').click();
+      const day=p.getByLabel('Evening this week');
+      await day.fill(await day.getAttribute('min'));
+      await p.getByLabel('Plan to share').fill('Shared walk');
+      await click('Share in both briefs');
+      await expect(p.getByRole('button',{name:'Remove shared plan'})).toBeVisible();
+    }else{
+      await expect(p.getByRole('button',{name:'Remove shared plan'})).toHaveCount(0);
+    }
+    await expect(p.getByRole('dialog').getByText(/Shared plan · .*Shared walk/)).toBeVisible();
+    await click('Close');
     await click('Settings');
+    await expect(p.getByRole('switch',{name:'Memos'})).toHaveCount(name==='alpha'?1:0);
+    await expect(p.getByRole('button',{name:'Connect Google',exact:true})).toBeEnabled();
+    await shot('settings');
+    await click('Close');
+    await p.goto(origin+'/?code=fixture&state=test-state');
+    await expect(p.getByText(name+'@example.com')).toBeVisible();
+    expect(p.url()).toBe(origin+'/');
+    await click('Disconnect');
+    await expect(p.getByRole('button',{name:'Connect Google',exact:true})).toBeVisible();
     await expect(p.getByRole('switch', { name: 'Quizly' })).toHaveCount(name === 'alpha' ? 1 : 0);
     const workouts = p.getByRole('switch', { name: 'Shredly' });
     await workouts.click();
@@ -46,6 +75,9 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await p.getByLabel('Message', { exact: true }).fill('Hello');
     await click('Send message');
     await expect(p.locator('article')).toHaveText('Local answer');
+    await p.getByLabel('Message',{exact:true}).fill('whats our latest movie added to jellyfin?');
+    await click('Send message');
+    await expect(p.locator('article').last()).toContainText(name==='alpha'?'Sample Movie':'unavailable');
     await click('Settings');
     await click('Sign out');
     await expect(p.getByLabel('Username')).toBeVisible();

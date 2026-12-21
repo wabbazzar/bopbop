@@ -11,9 +11,20 @@ import threading
 import time
 from collections import defaultdict, deque
 from contextlib import closing
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
+
+if __package__:
+    from .daily import APPS, direct
+    from .daily import digest as brief
+    from .review import record, save_example
+else:
+    from daily import APPS, direct
+    from daily import digest as brief
+    from review import record, save_example
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from flask import Flask, abort, g, jsonify, request, send_from_directory
@@ -28,7 +39,7 @@ COOKIE = "__Host-bop"
 TTL = 12 * 3600
 HASH = PasswordHasher(memory_cost=65536, time_cost=3, parallelism=2)
 DUMMY = HASH.hash(secrets.token_hex(32))
-APPS = ("shredly", "bopthere", "quizly", "tv")
+
 INDEX = (PUBLIC / "index.html").read_bytes()
 
 
@@ -60,6 +71,7 @@ def initialize():
         db.executescript("""
         CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, password TEXT, setup_until INTEGER,
            disabled TEXT NOT NULL DEFAULT '[]',model TEXT NOT NULL DEFAULT 'qwen3:4b',pins TEXT NOT NULL DEFAULT '[]');
+        CREATE TABLE IF NOT EXISTS nights(week TEXT PRIMARY KEY,day TEXT,title TEXT,owner TEXT);
         CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, name TEXT, expires INTEGER, csrf TEXT);
         CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY, name TEXT, title TEXT, created INTEGER,
             UNIQUE(name,title));
@@ -236,11 +248,49 @@ def logout():
     g.db.commit()
     r = jsonify(ok=True)
     r.delete_cookie(COOKIE, secure=True, httponly=True, samesite="Strict")
-    r.headers["Clear-Site-Data"] = '"cache", "storage"'
+    # Only the static shell is cached. Revoking this session leaves other tabs usable.
     return r
 
 
-def profile():
+def google_request(action, **args):
+    sock = os.environ.get("GOOGLE_SOCKET")
+    if not sock:
+        return {"ready": False}
+    try:
+        with httpx.Client(
+            transport=httpx.HTTPTransport(uds=sock), timeout=32
+        ) as client:
+            r = client.post(
+                "http://localhost/google",
+                json={
+                    "action": action,
+                    "session": g.token,
+                    "name": g.user["name"],
+                    **args,
+                },
+            )
+            return r.json()
+    except (httpx.HTTPError, OSError, ValueError):
+        return {"error": "Google is offline. Retry from Settings."}
+
+
+@app.post("/api/google")
+def google_action():
+    limit(("google", g.user["name"]), 12)
+    action = value("action")
+    if action not in ("start", "finish", "disconnect"):
+        abort(400)
+    data = google_request(action, code=value("code", 2048), state=value("state"))
+    if not (data.get("url") or data.get("ok")):
+        return {
+            "error": data.get("error")
+            or data.get("issue")
+            or "Google setup is pending."
+        }, 400
+    return data
+
+
+def profile(include_brief=False):
     u = g.user
     disabled = json.loads(u["disabled"])
     try:
@@ -251,7 +301,12 @@ def profile():
         asof, summaries = 0, {}
     data = {}
     for app_id in APPS[:-1]:
-        fact = summaries.get(app_id, False)
+        fact = summaries.get(
+            app_id,
+            None
+            if app_id in ("immich", "folio", "signal", "memos", "jellyfin")
+            else False,
+        )
         state = (
             "unlinked"
             if fact is None
@@ -262,7 +317,9 @@ def profile():
             else "connected"
         )
         data[app_id] = {"state": state, "summary": fact if state == "connected" else ""}
-    return {
+        if state == "connected" and app_id in ("memos", "jellyfin", "folio", "immich"):
+            data[app_id]["url"] = os.environ.get(app_id.upper() + "_URL", "")
+    result = {
         "services": data,
         "asof": asof,
         "model": u["model"],
@@ -270,10 +327,60 @@ def profile():
         "pins": json.loads(u["pins"]) if "tv" not in disabled else [],
     }
 
+    if include_brief:
+        outing = (
+            (summaries.get("outing") or {})
+            if data["bopthere"]["state"] == "connected"
+            else {}
+        )
+        google = google_request("status")
+        if "error" in google:
+            google = {"issue": google["error"]}
+        result["brief"] = brief(result, outing, google)
+        plan = g.db.execute(
+            "SELECT day,title,owner FROM nights WHERE week=?",
+            (result["brief"]["until"],),
+        ).fetchone()
+        if plan:
+            result["brief"]["shared"] = plan["owner"] == u["name"]
+            result["brief"]["night"] = f"Shared plan · {plan['day']} · {plan['title']}"
+
+    return result
+
+
+@app.post("/api/night")
+def share_night():
+    today = datetime.now(ZoneInfo("America/Chicago")).date()
+    until = today + timedelta(days=6 - today.weekday())
+    owner = g.user["name"]
+    g.db.execute("DELETE FROM nights WHERE week<?", (str(today),))
+    if value("action") == "remove":
+        if not g.db.execute(
+            "DELETE FROM nights WHERE week=? AND owner=?", (str(until), owner)
+        ).rowcount:
+            abort(403)
+    elif value("action") == "share":
+        title = " ".join(value("title", 90).split())
+        try:
+            day = date.fromisoformat(value("day", 10))
+        except ValueError:
+            abort(400)
+        if not title or not today <= day <= until:
+            abort(400)
+        if not g.db.execute(
+            "INSERT OR IGNORE INTO nights VALUES(?,?,?,?)",
+            (str(until), str(day), title, owner),
+        ).rowcount:
+            return {"error": "A plan already exists. Reopen your brief to see it."}, 409
+    else:
+        abort(400)
+    g.db.commit()
+    return {"ok": True}
+
 
 @app.get("/api/profile")
 def read():
-    return profile()
+    return profile(True)
 
 
 @app.post("/api/settings")
@@ -313,13 +420,29 @@ def bridge(route, body):
         }, 503
 
 
+@app.post("/api/example")
+def example():
+    limit(("example", g.user["name"]), 5, 3600)
+    text = value("example", 500).strip()
+    if len(text) < 5 or request.get_json().get("submit") is not True:
+        abort(400)
+    save_example(text)
+    return {"ok": True}
+
+
 @app.post("/api/chat")
 def chat():
     limit(("chat", g.user["name"]), 10)
     question = value("message", 3000).strip()
     if not question:
         abort(400)
-    p = profile()
+    started = time.monotonic()
+    p = profile(True)
+    match = direct(question, p)
+    if match:
+        route, answer = match
+        record(route, "rules", started, True, {})
+        return {"reply": answer, "plain": True}
     facts = {k: v["summary"] for k, v in p["services"].items() if v["summary"]}
     prompt = json.dumps(
         {
@@ -330,7 +453,9 @@ def chat():
         },
         ensure_ascii=False,
     )
-    return bridge("chat", {"model": p["model"], "prompt": prompt})
+    data, status = bridge("chat", {"model": p["model"], "prompt": prompt})
+    record("chat", p["model"], started, status == 200, data.pop("usage", {}))
+    return data, status
 
 
 @app.post("/api/tv")

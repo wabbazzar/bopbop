@@ -22,7 +22,8 @@ env = {
 }
 (base / "index.html").write_text("<html></html>")
 spec = importlib.util.spec_from_file_location(
-    "test_household_web", Path(__file__).with_name("web.py")
+    (__package__ + "." if __package__ else "") + "test_household_web",
+    Path(__file__).with_name("web.py"),
 )
 web = importlib.util.module_from_spec(spec)
 with patch.dict(os.environ, env):
@@ -37,7 +38,7 @@ class Home(unittest.TestCase):
         self.assertEqual(web.STATE, base)
         web.limits.clear()
         with closing(web.connect()) as db:
-            for table in ["sessions", "users", "requests"]:
+            for table in ["sessions", "users", "requests", "nights"]:
                 db.execute("DELETE FROM " + table)
             db.commit()
         for name in ("alpha", "beta"):
@@ -146,3 +147,50 @@ class Home(unittest.TestCase):
                 401,
             )
         self.assertEqual(self.call("login", {}).status_code, 429)
+
+    def test_shared_night(self):
+        self.login()
+        day = self.call("profile").json["brief"]["date"]
+        self.assertEqual(
+            self.call(
+                "night", {"action": "share", "day": "2000-01-01", "title": "Expired"}
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.call(
+                "night", {"action": "share", "day": day, "title": "Walk together"}
+            ).status_code,
+            200,
+        )
+        self.assertTrue(self.call("profile").json["brief"]["shared"])
+        self.login("beta")
+        other = self.call("profile").json["brief"]
+        self.assertFalse(other["shared"])
+        self.assertIn("Walk together", other["night"])
+        self.assertEqual(self.call("night", {"action": "remove"}).status_code, 403)
+        self.assertEqual(
+            self.call(
+                "night", {"action": "share", "day": day, "title": "Clash"}
+            ).status_code,
+            409,
+        )
+
+    def test_example_is_explicit(self):
+        self.login()
+        self.assertEqual(
+            self.call("example", {"example": "Never save this"}).status_code, 400
+        )
+        self.assertEqual(
+            self.call(
+                "example", {"example": "Edited test prompt", "submit": True}
+            ).status_code,
+            200,
+        )
+        import sqlite3
+
+        with closing(sqlite3.connect(base / "review.db")) as conn:
+            self.assertEqual(
+                conn.execute("select example from examples").fetchall(),
+                [("Edited test prompt",)],
+            )

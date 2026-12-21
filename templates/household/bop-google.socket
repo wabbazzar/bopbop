@@ -1,0 +1,10 @@
+[Unit]
+Description=BopBop Google private socket
+[Socket]
+ListenStream=/run/bop-google.sock
+SocketUser=root
+SocketGroup=bop-web
+SocketMode=0660
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target

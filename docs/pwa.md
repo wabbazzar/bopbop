@@ -22,7 +22,7 @@ HOUSEHOLD=1 npm run check
 HOUSEHOLD=1 npm run build
 python3 -m venv /tmp/bop-test-env
 /tmp/bop-test-env/bin/python -m pip install -r server/household/requirements.txt
-/tmp/bop-test-env/bin/python -m unittest server.household.test_home
+/tmp/bop-test-env/bin/python -m unittest server.household.test_home server.household.test_daily
 npx playwright install chromium webkit
 /tmp/bop-test-env/bin/python server/household/browser_fixture.py
 ```
@@ -32,12 +32,12 @@ app summaries and remote responses. Check real devices separately.
 
 - Install the public bundle at `/opt/bop-home/build`, the pinned Python
   environment at `/opt/bop-home/venv`, and web, bridge, snapshot and enroll
-  modules under `/opt/bop-home/server`. The code and build are root-owned.
+  modules plus daily, review, indicators and google_link under `/opt/bop-home/server`. The code and build are root-owned.
   Restart the web worker after every build to refresh its script hashes.
 - Use the system units and Caddy fragment in `templates/household/`. Supply
   the public hostname, source root, source owner and TV address locally.
   The root-only site file supplies `ORIGIN=https://house.example.com`.
-  Use dedicated web and bridge accounts and the two restricted sockets.
+  Use dedicated web, bridge and Google accounts with restricted sockets.
   Never proxy the private gateway on this origin.
 - Start the web service to initialize the database. Run `enroll.py DB USER FILE`
   as the web identity with a new private file. Deliver each code separately.
@@ -54,6 +54,31 @@ app summaries and remote responses. Check real devices separately.
   accepts configured packages only. Pins are personal. Requests are shared.
   Find on TV opens the Play Store for on-screen approval. Chat has no remote
   control tools. The two local models are selected per account.
+
+### Personal summaries and the morning brief
+
+Use the summary timer for per-member BopThere outings, the movie library,
+the reader catalog and progress, Memos counts and Signal activity.
+Assign single-owner sources only in that user's mapping. The indicators
+timer reads aggregate Immich data and local Signal health on a fixed
+schedule. Restrict this job to a trusted host with Docker access. The
+public worker receives a one-way summary of the approved fields.
+
+Set a Google Web client redirect to the origin with a trailing slash.
+Enable Calendar and Gmail APIs. Request the exact scopes listed in
+`server/household/google_link.py`. Keep the web client file and a Fernet
+key in root-only files under `/etc/bop-home` as defined by the service
+unit. The Google worker stores encrypted grants. Account linking uses a
+ten-minute session-bound state, PKCE, verified email and unique Google
+subject. Do not log callback parameters. Test with two independent accounts.
+
+The brief shows today and the week in Central time. Date-night plans are
+explicitly shared through Sunday. The lookup routes use local facts and
+return plain text. A missed match falls back to the selected local model.
+The public site does not retain transcripts. The daily review timer clears
+expired sessions, weekly plans, and route metrics and submitted examples
+older than the 35-day window. It saves a single previous-month aggregate.
+Keep review data, grants, sessions and weekly plans out of backups.
 
 ## Private assistant build
 

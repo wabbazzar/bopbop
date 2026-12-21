@@ -31,10 +31,46 @@ def main():
         import web
 
         web.bridge = bridge
+        # Exercise callback state without using real OAuth, TV or chat credentials.
+        linked = set()
+
+        def fake(action, **args):
+            name = web.g.user["name"]
+            if (
+                action == "finish"
+                and args.get("state") == "test-state"
+                and args.get("code") == "fixture"
+            ):
+                linked.add(name)
+                return {"ok": True}
+            if action == "disconnect":
+                linked.discard(name)
+                return {"ok": True}
+            if name in linked:
+                return {
+                    "ready": True,
+                    "linked": True,
+                    "account": name + "@example.com",
+                    "mail": 3,
+                    "calendar": [],
+                }
+            return {"ready": True}
+
+        web.google_request = fake
         profiles = {}
         for name in ("alpha", "beta"):
             enroll(dest / "accounts.db", name, dest / name)
             profiles[name] = {
+                "jellyfin": "123 movies · Latest addition: Sample Movie (2026), added 2026-12-20"
+                if name == "alpha"
+                else None,
+                "immich": "111 photos · 3 videos" if name == "alpha" else None,
+                "memos": "25 active memos · 1 pinned" if name == "alpha" else None,
+                "signal": "Signal bridge online" if name == "alpha" else None,
+                "folio": "42 books · Last opened: Sample Novel (5%)"
+                if name == "alpha"
+                else None,
+                "outing": {"idea": "Dinner at the garden"} if name == "alpha" else {},
                 "shredly": "Workout",
                 "bopthere": "Travel",
                 "quizly": None if name == "beta" else "Study",

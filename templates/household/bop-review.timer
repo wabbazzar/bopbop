@@ -1,0 +1,7 @@
+[Unit]
+Description=Daily BopBop retention and monthly route statistics
+[Timer]
+OnCalendar=*-*-* 00:01:00
+Persistent=yes
+[Install]
+WantedBy=timers.target

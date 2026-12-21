@@ -5,7 +5,11 @@ import os
 import sqlite3
 import time
 from contextlib import closing
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ZONE = ZoneInfo("America/Chicago")
 
 
 def read(path, query, *params):
@@ -33,6 +37,88 @@ def summary(service, key, sources):
     if not key:
         return None
     path = sources[service]
+    if service == "jellyfin":
+        name, year, stamp, amount = read(
+            path,
+            """SELECT Name, ProductionYear, DateCreated,
+            count(*) over () FROM BaseItems WHERE Type='MediaBrowser.Controller.Entities.Movies.Movie'
+            AND Path LIKE '/media/movies/%' AND IsVirtualItem=0 ORDER BY DateCreated DESC,Id DESC LIMIT 1""",
+        )
+        added = datetime.fromisoformat(stamp).replace(tzinfo=UTC).astimezone(ZONE)
+        return (
+            f"{amount} movies · Latest addition: {name} ({year}), added {added.date()}"
+        )
+    if service == "folio":
+        books = json.loads(Path(sources["catalog"]).read_text())["Books"]
+        latest = read(
+            path,
+            """SELECT key,json_extract(value,'$.pct') FROM entries
+                   WHERE key LIKE 'pos:%' AND json_extract(value,'$.time') IS NOT NULL
+                   ORDER BY json_extract(value,'$.time') DESC LIMIT 1""",
+        )
+        if latest:
+            title = next(
+                (b["Title"] for b in books if b["Work ID"] == latest[0].split(":")[1]),
+                None,
+            )
+            if title:
+                return f"{len(books)} books · Last opened: {title} ({latest[1]}%)"
+        return f"{len(books)} books"
+    if service == "memos":
+        amount, pins, stamp = read(
+            path,
+            """SELECT count(*),sum(pinned),max(updated_ts)
+         FROM memo WHERE creator_id=? AND row_status='NORMAL'""",
+            key,
+        )
+        return f"{amount} active memos · {pins or 0} pinned" + (
+            f" · Last edit {datetime.fromtimestamp(stamp, ZONE).date()}"
+            if stamp
+            else ""
+        )
+    if service in ("signal", "immich"):
+        data = json.loads(Path(sources["indicators"]).read_text())
+        if time.time() - data["asof"] > 420 or not data.get(service):
+            return False
+        if service == "immich":
+            return data[service]
+        (stamp,) = read(
+            path,
+            """SELECT max(m.created_at) FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE c.channel='signal'""",
+        )
+        return "Signal bridge online" + (
+            f" · Last BopBop activity {datetime.fromtimestamp(stamp, ZONE).date()}"
+            if stamp
+            else ""
+        )
+    if service == "outing":
+        start = datetime.now(ZONE).date()
+        monday = start - timedelta(days=start.weekday())
+        saved = read(
+            path,
+            """SELECT substr(json_extract(entry_json,'$.name'),1,80),date(json_extract(entry_json,'$.startDate')) FROM trip_meta t JOIN trip_members m ON m.trip_id=t.trip_id
+        WHERE m.username=? AND t.deleted=0 AND json_extract(entry_json,'$.kind')='outing'
+        AND coalesce(json_extract(entry_json,'$.status'),'') NOT IN ('draft','cancelled','canceled')
+        AND date(json_extract(entry_json,'$.startDate')) BETWEEN ? AND ?
+        ORDER BY 2 LIMIT 1""",
+            key,
+            str(monday),
+            str(monday + timedelta(days=6)),
+        )
+        idea = read(
+            path,
+            """SELECT substr(title,1,80) FROM outing_ideas WHERE username=? AND saved_trip_id IS NULL
+            AND trim(title)<>'' ORDER BY created_at DESC,idea_id LIMIT 1 OFFSET ?""",
+            key,
+            monday.isocalendar().week % 4,
+        )
+        if not idea:
+            idea = read(
+                path,
+                "SELECT substr(title,1,80) FROM outing_ideas WHERE username=? AND saved_trip_id IS NULL ORDER BY created_at DESC LIMIT 1",
+                key,
+            )
+        return {"outing": saved, "idea": idea[0] if idea else None}
     if service == "shredly":
         days, last = read(
             path,
@@ -80,7 +166,14 @@ def export(config, dest):
         for service, key in mappings.items():
             try:
                 profiles[profile][service] = summary(service, key, config["sources"])
-            except (sqlite3.Error, TypeError, ValueError, OSError):
+            except (
+                sqlite3.Error,
+                TypeError,
+                ValueError,
+                OSError,
+                KeyError,
+                IndexError,
+            ):
                 profiles[profile][service] = False
                 print("Unavailable:", service, flush=True)
     tmp = dest.with_suffix(".new")

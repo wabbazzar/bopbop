@@ -22,6 +22,12 @@
 			wrap json
 			fields {
 				request>headers>X-Session delete
+				request>uri query {
+					delete code
+					delete state
+					delete scope
+					delete authuser
+				}
 			}
 		}
 	}

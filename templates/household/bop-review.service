@@ -1,0 +1,16 @@
+[Unit]
+Description=Expire BopBop metrics and produce last month's local route report
+[Service]
+Type=oneshot
+User=bop-web
+Group=bop-web
+StateDirectory=bop-web
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -IB /opt/bop-home/server/review.py
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateNetwork=yes
+PrivateTmp=yes
+CapabilityBoundingSet=

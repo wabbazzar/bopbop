@@ -1,0 +1,22 @@
+[Unit]
+Description=Read local photo totals and Signal health
+After=docker.service
+[Service]
+Type=oneshot
+User=@OWNER@
+Group=bop-web
+SupplementaryGroups=docker
+ExecStart=/usr/bin/python3 -IB /opt/bop-home/server/indicators.py
+BindReadOnlyPaths=/etc/bop-home/photo-owner:/run/bop-photo-owner
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/bop-indicators
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1
+UMask=0027
+TimeoutStartSec=20s

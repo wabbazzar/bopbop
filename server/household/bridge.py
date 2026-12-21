@@ -189,7 +189,13 @@ def chat():
             or "<think" in output["answer"].lower()
         ):
             raise ValueError("Bad reply")
-        return {"reply": f"<emote>{output['mood']}</emote>" + output["answer"][:8000]}
+        return {
+            "usage": {
+                "in": r.json().get("prompt_eval_count"),
+                "out": r.json().get("eval_count"),
+            },
+            "reply": f"<emote>{output['mood']}</emote>" + output["answer"][:8000],
+        }
     except (httpx.HTTPError, ValueError, LookupError, TypeError, AttributeError) as exc:
         app.logger.warning("Local chat unavailable: %s", type(exc).__name__)
         return {"error": "Local chat is unavailable. Try again in a moment."}, 503

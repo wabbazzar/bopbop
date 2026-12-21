@@ -78,3 +78,14 @@ select{margin-bottom:10px}.controls{margin-top:14px;flex-wrap:wrap}.controls inp
 @media(prefers-reduced-motion:reduce){button{transition:none}}
 
 @media(max-width:360px){.controls{gap:5px}.controls button{padding:9px}.row button{padding:8px}.row .link{font-size:13px}}
+.brief-button{display:grid;gap:4px;text-align:left;margin:16px auto 4px;width:min(100%,470px);padding:15px 19px;border-radius:19px}
+.brief-button strong{color:var(--accent-link);font-size:16px;display:flex;justify-content:space-between;gap:12px}
+.brief-button>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0;font-size:14px;font-weight:450}
+.literal{white-space:pre-wrap}.entry{padding:10px 0;border-bottom:1px solid var(--line);color:var(--ink)}
+dialog{overflow-wrap:anywhere}dialog .controls{margin-bottom:10px}dialog small{color:var(--muted)}
+.more{display:inline-block;color:var(--accent-link);padding:14px 0}
+@media(max-width:760px){.brief-button{max-width:calc(100vw - 44px);padding:12px 14px;margin-top:10px}}
+@media(max-height:545px){.brief-button{margin:6px auto;padding:8px}.brief-button>span{display:none}}
+dialog summary{color:var(--accent-link);font-weight:600;cursor:pointer;padding:12px 0}
+dialog details p{margin:10px 0}dialog input[type=date]{appearance:none;min-width:0}
+dialog textarea.sample{display:block;width:100%;padding:10px;min-height:100px;border:1px solid var(--line);margin-bottom:10px;flex:auto}
