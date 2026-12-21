@@ -1,0 +1,45 @@
+[Unit]
+Description=BopBop household web
+Requires=bop-web.socket
+After=bop-web.socket
+[Service]
+User=bop-web
+Group=bop-web
+WorkingDirectory=/opt/bop-home/server
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/bop-home/venv/bin/python -m gunicorn --no-control-socket --workers 1 --threads 6 --timeout 100 --limit-request-line 2048 --limit-request-fields 45 web:app
+Restart=on-failure
+UMask=0077
+StateDirectory=bop-web
+StateDirectoryMode=0700
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+EnvironmentFile=/etc/bop-home/site
+Environment=WEB_ROOT=/opt/bop-home/build FEED=/var/lib/bop-summary/current.json BRIDGE=/run/bop-bridge.sock
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+NoNewPrivileges=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+InaccessiblePaths=-/run/docker.sock -/run/containerd -/run/dbus -/run/user -/run/systemd/private -/var/backups -/etc/ice-security -/etc/bop-home
+TasksMax=40
+MemoryMax=480M
+CPUQuota=150%

@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh BopBop connected summaries
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=90s
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

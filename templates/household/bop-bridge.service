@@ -1,0 +1,45 @@
+[Unit]
+Description=BopBop household bridge
+Requires=bop-bridge.socket
+After=bop-bridge.socket
+[Service]
+User=bop-bridge
+Group=bop-bridge
+WorkingDirectory=/opt/bop-home/server
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/bop-home/venv/bin/python -m gunicorn --no-control-socket --workers 1 --threads 6 --timeout 100 --limit-request-line 2048 --limit-request-fields 45 bridge:app
+Restart=on-failure
+UMask=0077
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1 @TV@
+Environment=TV_HOST=@TV@
+LoadCredential=tv.key:/etc/bop-home/tv.key
+LoadCredential=tv.crt:/etc/bop-home/tv.crt
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+NoNewPrivileges=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+InaccessiblePaths=-/run/docker.sock -/run/containerd -/run/dbus -/run/user -/run/systemd/private -/var/backups -/etc/ice-security -/etc/bop-home
+TasksMax=40
+MemoryMax=480M
+CPUQuota=150%

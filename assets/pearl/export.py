@@ -27,13 +27,15 @@ for animation in scene.findall(".//LinearAnimation"):
             f"translate({v.get('x', 0)}px,{v.get('y', 0)}px) "
             f"rotate({v.get('rotation', 0)}rad) scale({v.get('scaleX', 1)},{v.get('scaleY', 1)})"
         )
-        keys.append(dict(offset=frame / length, transform=transform, easing=v["ease"]))
-    tracks.append(
-        dict(
-            name=node.get("name"),
-            duration=length * 1000 / 60,
-            alternate=animation.get("loopValue") == "pingPong",
-            keys=keys,
+        keys.append(
+            {"offset": frame / length, "transform": transform, "easing": v["ease"]}
         )
+    tracks.append(
+        {
+            "name": node.get("name"),
+            "duration": length * 1000 / 60,
+            "alternate": animation.get("loopValue") == "pingPong",
+            "keys": keys,
+        }
     )
 Path(__file__).with_name("motion.json").write_text(json.dumps(tracks, indent=2) + "\n")

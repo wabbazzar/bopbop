@@ -1,0 +1,28 @@
+@HOST@ {
+	import deny_probes
+	encode gzip zstd
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	request_body {
+		max_size 24KB
+	}
+	handle {
+		reverse_proxy unix//run/bop-web.sock {
+			header_up X-Real-IP {remote_host}
+			header_up -Authorization
+		}
+	}
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers>X-Session delete
+			}
+		}
+	}
+}

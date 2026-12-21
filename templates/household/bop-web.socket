@@ -1,0 +1,10 @@
+[Unit]
+Description=BopBop web private socket
+[Socket]
+ListenStream=/run/bop-web.sock
+SocketUser=root
+SocketGroup=caddy
+SocketMode=0660
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target

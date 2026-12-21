@@ -1,0 +1,10 @@
+[Unit]
+Description=BopBop bridge private socket
+[Socket]
+ListenStream=/run/bop-bridge.sock
+SocketUser=root
+SocketGroup=bop-web
+SocketMode=0660
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target

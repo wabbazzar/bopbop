@@ -1,14 +1,61 @@
 # BopBop PWA
 
-The original private BopBoo frontend is restored here as a portable, optional
-Svelte 5 browser app. It uses the same `/api/chat` gateway, selected harness,
-context directory, packs, and SQLite session routing as the other channels.
-Browser and Signal conversations have separate sessions; their configured tools
-and context are shared. This pass implements text chat, expressions, telemetry,
-persistence, and an installable offline shell. Voice, image attachments, Rive,
-a multi-conversation picker, and browsing Signal history are future work.
+The private assistant and household app use separate builds. Both write to
+`build/`. Save each output before building the other. Only the private build
+uses the gateway, harness, tools and shared context described below.
 
-## Build and run
+## Household app
+
+The public sign-in screen opens a personal chat and a short list of connected
+apps. Pearl floats above the composer and shrinks when messages need space.
+On desktop, account summaries sit beside chat. On mobile they move below it,
+then give way to the keyboard and thread. The header retains Settings and TV.
+Controls use the system font, a 16px input size and 44px touch targets.
+Sky #e0f2ff frames the character. Sheets use #f9faff with #202644 text,
+#4d5978 secondary labels, #5142b5 actions and #09644f status text.
+A fixed surface covers the iOS status bar sampling area in both themes.
+Check narrow screens, large text and an installed iPhone app after OS changes.
+
+```sh
+npm ci
+HOUSEHOLD=1 npm run check
+HOUSEHOLD=1 npm run build
+python3 -m venv /tmp/bop-test-env
+/tmp/bop-test-env/bin/python -m pip install -r server/household/requirements.txt
+/tmp/bop-test-env/bin/python -m unittest server.household.test_home
+npx playwright install chromium webkit
+/tmp/bop-test-env/bin/python server/household/browser_fixture.py
+```
+
+The browser check starts a disposable loopback TLS server with fake accounts,
+app summaries and remote responses. Check real devices separately.
+
+- Install the public bundle at `/opt/bop-home/build`, the pinned Python
+  environment at `/opt/bop-home/venv`, and web, bridge, snapshot and enroll
+  modules under `/opt/bop-home/server`. The code and build are root-owned.
+  Restart the web worker after every build to refresh its script hashes.
+- Use the system units and Caddy fragment in `templates/household/`. Supply
+  the public hostname, source root, source owner and TV address locally.
+  The root-only site file supplies `ORIGIN=https://house.example.com`.
+  Use dedicated web and bridge accounts and the two restricted sockets.
+  Never proxy the private gateway on this origin.
+- Start the web service to initialize the database. Run `enroll.py DB USER FILE`
+  as the web identity with a new private file. Deliver each code separately.
+  A code expires in seven days and is consumed when a password is set.
+  Sessions expire after 12 hours. Keep the browser open to retain the current
+  chat. Signing out, reloading or switching connections clears the conversation.
+- The summary timer reads an operator-owned mapping with `sources` for
+  shredly, quizly, bopthere and members, and `profiles` keyed by login.
+  Map Shredly and Quizly by user ID and BopThere by membership username.
+  A null entry leaves the service unlinked. Only the mapped aggregates reach
+  the web worker. They expire after five minutes. Settings controls which
+  summaries reach the browser and local model. Linked sites keep their own logins.
+- The paired Sony remote uses Android TV Remote credentials. Quick launch
+  accepts configured packages only. Pins are personal. Requests are shared.
+  Find on TV opens the Play Store for on-screen approval. Chat has no remote
+  control tools. The two local models are selected per account.
+
+## Private assistant build
 
 Node.js 22+ and npm are optional build/development dependencies. A running Python
 server needs only the generated `build/` files. Generated files are ignored;
@@ -26,7 +73,7 @@ systemctl --user restart bopbop.service
 `0` for a Python/Signal/CLI-only install. Enabling it without a build shows the
 setup placeholder; API routes remain available. Rebuild after frontend changes.
 The build script supplies one version to every SvelteKit build process; do not
-replace it with a timestamp recalculated inside `svelte.config.js`.
+replace it with a timestamp recalculated inside `vite.config.js`.
 
 `bopbop web dev` binds Vite to loopback and proxies `/api` to the server on 8090.
 `npm run preview` previews static output only; use the Python server for the API.
@@ -45,14 +92,13 @@ URLs, build output, or offline cache. Re-enter it in another tab/device.
 
 ## Interface and data
 
-- Sky blue/lavender palette and indigo dark mode. The character uses the same
-  clipped Pearl body as `assets/cli/pearl.svg`, with the CLI's laughing/wink face
-  sources and alignment. All 17 expressions place face overlays on this shared
-  body, replacing rectangular expression cards. The body JPEG is extracted
-  unchanged from the SVG; other face sources retain the original expression
-  artwork. `Character.svelte` owns the clip and feathered masks, while
-  `static/character/` holds shared rasters. `<emote>NAME</emote>` is parsed across
-  streamed chunk boundaries.
+- Both builds use Pearl's vector body and 17 expressions. Edit
+  `assets/pearl/scene.rml` for the six motion tracks. From that directory run
+  `rive . --verify` and `python3 export.py` to regenerate `motion.json`.
+  The browser plays these tracks with Web Animations. The vector overlays
+  in `Character.svelte` handle eye direction, taps and expressions.
+  Reduced motion disables continuous animation and pointer tracking.
+  The private stream parses `<emote>NAME</emote>` across chunk boundaries.
 - Pearl shrinks during conversations to give answers more space. Starter buttons
   fill a draft, the composer expands for multiline text, and a Latest reply
   button appears while reading older messages. Primary phone controls have

@@ -1,0 +1,25 @@
+[Unit]
+Description=Publish approved BopBop household counts
+[Service]
+Type=oneshot
+User=@OWNER@
+Group=bop-web
+ExecStart=/usr/bin/python3 -I -B /opt/bop-home/server/snapshot.py
+Environment=MAP_FILE=/run/bop-mapping.json FEED=/var/lib/bop-summary/current.json
+BindReadOnlyPaths=/etc/bop-home/mapping.json:/run/bop-mapping.json
+BindReadOnlyPaths=@ROOT@/shredly/data:/run/bop-source/s
+BindReadOnlyPaths=@ROOT@/quizly/server/data:/run/bop-source/q
+BindReadOnlyPaths=@ROOT@/bopthere/server/data:/run/bop-source/b
+ProtectHome=tmpfs
+ProtectSystem=strict
+ReadWritePaths=/var/lib/bop-summary
+PrivateNetwork=yes
+PrivateDevices=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=-/run/docker.sock -/run/containerd -/run/dbus -/run/user -/etc/ice-security
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+UMask=0027
