@@ -35,6 +35,7 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     const shot = async id => {
       if(process.env.BOP_FIXTURE_DIR)await p.screenshot({path:process.env.BOP_FIXTURE_DIR+'/'+name+id+'.png'});
     };
+    await expect(p.getByRole('button',{name:'Terminal',exact:true})).toHaveCount(name==='alpha'?1:0);
     await shot('home');
     await p.locator('.brief-button').click();
     await click('This week');
@@ -155,6 +156,11 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await p.reload();
     await expect(p.getByText('My apps')).toBeVisible();
     await expect(p.locator('article, .previous')).toHaveCount(0);
+    await p.locator('input[type=file]').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:await p.screenshot()});
+    await expect(p.getByText('Gemma 3 · Image used once')).toBeVisible();
+    await click('Send message');
+    await expect(p.locator('article')).toHaveText('Local answer');
+    await expect(p.locator('.question')).toContainText('📷');
     console.log(engine.name(), 'household checks passed');
   } finally {
     await browser.close();

@@ -1,0 +1,90 @@
+# Household terminal
+
+The household header offers the operator a Terminal shortcut. This is a separate
+private web app. Anyone operating it has a real shell with the desktop user's
+privileges. Its service must stay off the public origin.
+
+## Operation
+
+Open the shortcut within the owner account on a connected Tailscale device.
+On first use choose Unlock with passkey and register the owner passkey within
+90 seconds of launch. Reopen the shortcut if the first launch expired.
+A synced passkey can be used on another device. Terminal Lock revokes all
+terminal browser sessions. Signing out of the owner account on the public
+site sends a revocation through a file timestamp. Sessions expire in 12 hours
+or when the terminal daemon restarts.
+
+- Select a pane or create a named session for Claude, Codex, an installed
+  Ollama model or the shell. Projects are direct subdirectories of the code
+  directory or Home. The launcher uses the installed CLI's normal permissions.
+- Tap the terminal to type directly. The message field stages text and one
+  image at a time. Review the target, tap Insert, then Enter. In a regular
+  shell, multiline pastes can execute commands and require confirmation.
+  The keyboard strip scrolls horizontally. Use Prefix then a tmux command
+  or Scroll for copy mode. Swipe the title bar to move among pins.
+- A shared desktop remains at its own resolution. Pan to see the full window.
+  Choosing another active window or pane can also change the desktop view.
+  Detach closes only the browser client. The menu offers rename and a
+  separate End session action with exact session-name confirmation.
+- The last pane ID and pins are local preferences. Reload, return to foreground
+  and network recovery trigger a fresh PTY and redraw. One BopBop writer per
+  pane is permitted. A second device must confirm a takeover. Input is never
+  replayed. If delivery was uncertain, check the last command.
+- The terminal re-encodes uploaded images as PNG with a random name in the
+  operator's private state directory. A sweep every five minutes removes files
+  older than 24 hours while the service runs. The selected CLI receives a file
+  path. Claude and Codex get an instruction to read it. Their own policies and
+  provider retention apply once submitted. Gemma 3 supports images locally.
+  A shell receives the path as text. Other models may lack vision.
+- Regular household chat separately supports paste and file selection. It sends
+  an authentication-checked JPEG to the local Gemma 3 model for one turn.
+  The text and response enter ordinary history. No image file is created by
+  the household app. Caddy and Flask raise the body limit only for /api/vision.
+
+## Deployment
+
+1. In server/terminal install requirements.txt in the operator's dedicated
+   virtual environment, run npm ci and npm run build. The main project
+   supplies Playwright. Run fixture.py using that environment. It starts a
+   temporary loopback TLS site, a separate tmux server and a virtual passkey.
+   Keep the test fixture out of service units.
+2. Install the user unit from templates/household/bop-terminal.service.
+   Set TERM_LOGIN to the exact permitted Tailscale user login, TERM_ORIGIN
+   to the HTTPS Serve origin including port, and PATH to the operator's tmux,
+   agent CLI and system directories in the private site file. Adjust paths in
+   the unit to the installation. Use a root-owned tailscaled Serve proxy
+   forwarding directly to the private UNIX socket. Verify the forwarded host
+   and identity. Restrict tailnet reachability separately where appropriate.
+3. Install the tmpfiles template terminal-run.conf with the operator group.
+   Run systemd-tmpfiles to create the launch directory. Install terminal-web.conf
+   as a drop-in for the public web service. Its environment file contains
+   TERM_OWNER (household account), TERM_ORIGIN and TERM_GRANTS. Only the
+   public worker writes launch markers. The private worker checks their stat
+   information. A launch URL uses a fragment and no reusable session token.
+4. Install the household Python dependencies including Pillow. Update both
+   web and bridge and the Caddy fragment together. Restart the public workers,
+   validate and reload Caddy. Enable the private user unit after installing
+   its environment and verifying the intended tmux socket.
+5. For lost-passkey recovery, the desktop operator stops the private service,
+   moves the passkey record out of the state directory and restarts. Enroll
+   again from the household owner account. The record contains the credential
+   ID, public key and signature counter. No private passkey material is kept.
+
+## Design review
+
+For a phone switching among projects, keep the active destination and live
+status directly above an uninterrupted terminal, with insertion and execution
+under separate fingers. A terminal prompt mark identifies the private
+surface. The system font carries the 19px section headings and 14–16px
+controls. Monospace carries the PTY and keys, with a 9–24px terminal range.
+Midnight #101225 is the work surface, slate #1b1e37 groups controls,
+snow #f2f2ff is primary text, lavender #b6adff marks actions, mint #74e4bc
+shows a live connection and amber #ffc781 marks intervention. Controls use
+a 44px minimum height and 12px radius. No animated transitions are needed.
+
+The desktop sidebar becomes a separate session view below 741px. Browser
+checks covered 1350 × 850, 390 × 844 and 320 × 568. The narrowest view
+revealed wrapping in the message hint, which was shortened. The fixture
+exercises Chromium WebAuthn and reuses the temporary session in WebKit for
+input and reload. Real phone passkey enrollment, keyboard behavior and
+Wi-Fi to cellular transitions require device testing.

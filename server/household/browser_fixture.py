@@ -24,6 +24,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         dest = Path(tmp)
         os.environ.update(
+            TERM_OWNER="alpha",
+            TERM_ORIGIN="https://terminal.example.com",
+            TERM_GRANTS=tmp,
             STATE_DIRECTORY=tmp,
             WEB_ROOT=str(root / "build"),
             ORIGIN="https://localhost",

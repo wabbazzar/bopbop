@@ -18,12 +18,13 @@
   ];
   const tvIcon='M3 5h18v13H3zM8 21h8m-4-3v3';
   type Brief={until:string,shared?:boolean,monday:boolean,date:string,day:string[],week:string[],night:string,google:{ready:boolean,linked:boolean,account:string,issue:string,mail:number|null}};
-  type Profile = {brief:Brief,services:Record<string,{state:string;summary:string;url?:string}>,model:string,asof:number,disabled:string[],pins:string[]};
+  type Profile = {terminal:boolean,brief:Brief,services:Record<string,{state:string;summary:string;url?:string}>,model:string,asof:number,disabled:string[],pins:string[]};
   type TV = {app:string,power:boolean|null,apps:string[],requests:{name:string,title:string}[]};
   type Turn={user:string,reply:string,plain?:boolean,thread:number,stamp:number};
   type HistoryState={revision:number,thread:number,turns:Turn[]};
   let revision=$state(-1),thread=$state(0),expanded=$state(false);
   const clock=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  let photo=$state(''),decoding=$state(false),picker=$state<HTMLInputElement>();
   let session = $state<{name:string,csrf:string}|null>(null);
   let profile = $state<Profile|null>(null), tv = $state<TV|null>(null);
   let username=$state(''),password=$state(''),next=$state(''),setup=$state(false);
@@ -47,7 +48,7 @@
   let tvOn=$derived(!profile?.disabled.includes('tv'));
   let displayName=$derived(session?.name ? session.name[0].toUpperCase()+session.name.slice(1) : '');
   function clear(){
-    revision=-1;thread=0;expanded=false;session=null;profile=null;tv=null;turns=[];draft=title=password=username=next=nightTitle=nightDay=exampleText='';setup=false;
+    photo='';revision=-1;thread=0;expanded=false;session=null;profile=null;tv=null;turns=[];draft=title=password=username=next=nightTitle=nightDay=exampleText='';setup=false;
     working=thinking=false;sheet?.close();pose='happy';notice=error='';
   }
   async function api(path:string,body?:object){
@@ -60,7 +61,7 @@
     if(token!==session?.csrf) throw new Error('Session changed.');
     if(!r.ok||data.error){
       if(r.status===401 && session)clear();
-      if(r.status===409 && (path==='chat'||path==='history'))await syncHistory(true);
+      if(r.status===409 && (path==='chat'||path==='vision'||path==='history'))await syncHistory(true);
       throw new Error(data.error||'Could not connect.');
     }
     return data;
@@ -95,7 +96,7 @@
     if(action==='delete'&&!confirm('Permanently delete all saved chats for your account on every device?'))return;
     void run(async()=>{
       await syncHistory(true,await api('history',{action,revision}));
-      draft='';expanded=false;
+      draft=photo='';expanded=false;
       if(action==='delete'){notice='Chat history deleted.';sheet?.scrollTo(0,0)}
     });
   }
@@ -148,6 +149,13 @@
       password=next='';setup=false;session=data;broadcast();pose='winking';await loadHome();pose=active?'smiling':'happy';
     });
   }
+  function terminal(){
+    void run(async()=>{
+      const url=new URL((await api('terminal',{})).url);
+      if(url.protocol!=='https:'||!url.hostname.endsWith('.ts.net'))throw new Error('Check the private terminal address.');
+      location.assign(url.href);
+    });
+  }
   async function logout(){
     if(signingOut)return;
     signingOut=true;
@@ -162,7 +170,7 @@
     finally{signingOut=false}
   }
   function change(body:object){void run(async()=>{
-    await api('settings',body);await loadHome();tv=null;notice='Saved. Started a fresh chat.';pose='happy';
+    await api('settings',body);await loadHome();tv=null;notice='service' in body&&body.service==='terminal'?'Shortcut updated.':'Saved. Started a fresh chat.';pose='happy';
   })}
   function submitExample(){
     void run(async()=>{
@@ -191,16 +199,36 @@
       if(action==='store')notice='Check the Play Store on the TV to finish installing.';
     })
   }
+  async function attachImage(file?:File){
+    if(!file||!session||decoding||thinking)return;
+    const token=session.csrf;
+    const src=URL.createObjectURL(file);
+    decoding=true;error='';
+    try{
+      if(file.size>20*1024*1024)throw new Error();
+      const img=new Image();img.src=src;await img.decode();
+      if(session?.csrf!==token)return;
+      const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')!;
+      const scale=Math.min(1,1440/Math.max(img.width,img.height));
+      canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+      ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      const encoded=canvas.toDataURL('image/jpeg',.88);
+      photo=encoded.length<1650000?encoded:canvas.toDataURL('image/jpeg',.66);
+      if(photo.length>1650000){photo='';throw new Error()}
+    }catch{if(session?.csrf===token)error='Choose a smaller image in a supported format.'}
+    finally{decoding=false;URL.revokeObjectURL(src)}
+  }
   async function send(){
-    if(!draft.trim()||thinking||working||!session)return;
+    if((!draft.trim()&&!photo)||decoding||thinking||working||!session)return;
     const current=session.csrf;
-    const message=draft.trim();
+    const image=photo;photo='';
+    const message=draft.trim()||'Describe this image.';
     const previous=turns;
     draft='';error=notice='';thinking=true;pose='thinking';
-    expanded=false;turns=[...turns.slice(-29),{user:message,reply:'',thread,stamp:Date.now()/1000}];
+    expanded=false;turns=[...turns.slice(-29),{user:(image?'📷 ':'')+message,reply:'',thread,stamp:Date.now()/1000}];
     await tick();if(transcript)transcript.scrollTop=transcript.scrollHeight;
     try{
-      const data=await api('chat',{message,revision});
+      const data=await api(image?'vision':'chat',{message,revision,image:image?image.split(',')[1]:undefined});
       if(session?.csrf!==current)return;
       revision=data.revision;turns[turns.length-1].stamp=data.stamp;
       pose='smiling';
@@ -212,7 +240,7 @@
     }catch(e){
       if(session?.csrf===current){
         if(turns.at(-1)?.reply==='')turns=previous;
-        draft ||= message;failure(e)
+        draft ||= message;photo ||= image;failure(e)
       }
     }finally{
       thinking=false;await tick();if(transcript)transcript.scrollTop=transcript.scrollHeight;
@@ -256,6 +284,7 @@
   {:else}
     <header>{@render brand()}<nav>
       {#if active}<button aria-label="New chat" disabled={thinking||working} onclick={()=>resetChat('new')}>{@render icon('M12 5v14M5 12h14')}<span class="new-label">New chat</span></button>{/if}
+      {#if profile?.terminal && !profile.disabled.includes('terminal')}<button aria-label="Terminal" title="Terminal · Tailscale" disabled={working||thinking} onclick={terminal}>{@render icon('M3 4h18v16H3zM6 8l4 4-4 4m7 0h5')}<span>Terminal</span></button>{/if}
       {#if tvOn}<button aria-label="Living room TV" onclick={()=>panel('tv')}>{@render icon(tvIcon)}<span>TV</span></button>{/if}
       <button aria-label="Settings"  onclick={()=>panel('settings')}>{@render icon('M3 7h5m5 0h8M3 17h9m5 0h4M8 4h5v6H8zM12 14h5v6h-5z')}<span>Settings</span></button>
     </nav></header>
@@ -286,10 +315,13 @@
           {/each}
         </div>
         {#if !panelOpen}{@render feedback()}{/if}
+        {#if photo}<div class="photo"><img src={photo} alt="Attachment preview"><small>Gemma 3 · Image used once</small><button aria-label="Remove image" onclick={()=>photo=''}>×</button></div>{/if}
+        <input hidden type="file" accept="image/*" bind:this={picker} onchange={e=>{void attachImage(e.currentTarget.files?.[0]);e.currentTarget.value=''}}/>
         <form class="compose" onsubmit={e=>{e.preventDefault();void send()}}>
-          <textarea bind:this={prompt} rows="1" placeholder="Ask BopBop…" aria-label="Message" maxlength="3000" bind:value={draft}
+          <button type="button" class="link" aria-label="Attach image" disabled={thinking||decoding} onclick={()=>picker?.click()}>{@render icon('M3 5h18v14H3zM3 16l5-5 5 5 3-3 5 5M16 8h.01')}</button>
+          <textarea onpaste={e=>{const file=e.clipboardData?.files[0];if(file?.type.startsWith('image/')){e.preventDefault();void attachImage(file)}}} bind:this={prompt} rows="1" placeholder="Ask BopBop…" aria-label="Message" maxlength="3000" bind:value={draft}
             onkeydown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(!matchMedia('(pointer:coarse)').matches||e.ctrlKey||e.metaKey)){e.preventDefault();void send()}}}></textarea>
-          <button class="primary" disabled={thinking||working||!draft.trim()} aria-label="Send message" onpointerdown={e=>e.preventDefault()}>{@render icon('M12 20V4M5 11l7-7 7 7')}</button>
+          <button class="primary" disabled={decoding||thinking||working||(!draft.trim()&&!photo)} aria-label="Send message" onpointerdown={e=>e.preventDefault()}>{@render icon('M12 20V4M5 11l7-7 7 7')}</button>
         </form>
         <small>{#if visibleTurns.length && profile?.brief}<button class="link brief-link" onclick={()=>panel('brief')}>Morning brief ↗</button>{/if}Up to 30 exchanges · 35 days</small>
       </section>
@@ -365,13 +397,19 @@
       </section>
       <section class="connections" aria-label="Connections">
         <h3>Connected apps</h3>
-        <p>Choose which summaries to include in local chat.</p>
+        <p>Manage chat summaries and app shortcuts.</p>
         {#each services as item}
           {#if profile.services[item.key].state!=='unlinked'||item.key==='quizly'}
           <div class="row"><i class={item.key}>{@render icon(item.icon)}</i><div><b>{item.title}</b><p>{profile.services[item.key].state==='unlinked'?'No linked account':profile.services[item.key].state==='unavailable'?'Summary unavailable':item.about}</p></div>
           {#if profile.services[item.key].state!=='unlinked'}<button role="switch" aria-label={item.title} aria-checked={profile.services[item.key].state!=='off'} disabled={working||thinking} onclick={()=>change({service:item.key,enabled:profile?.services[item.key].state==='off'})}></button>{/if}</div>
           {/if}
         {/each}
+        {#if profile.terminal}
+          <div class="row"><i>{@render icon('M3 4h18v16H3zM6 8l4 4-4 4m7 0h5')}</i>
+            <div><b>Terminal</b><p>Show shortcut · Tailscale and passkey</p></div>
+            <button role="switch" aria-label="Terminal shortcut" aria-checked={!profile.disabled.includes('terminal')} disabled={working||thinking} onclick={()=>change({service:'terminal',enabled:profile?.disabled.includes('terminal')})}></button>
+          </div>
+        {/if}
         <div class="row"><i>{@render icon(tvIcon)}</i><div><b>Sony TV</b><p>Shared remote and app requests</p></div><button role="switch" aria-label="TV connection" aria-checked={tvOn} disabled={working||thinking} onclick={()=>change({service:'tv',enabled:!tvOn})}></button></div>
         {#if profile.asof}<small class="sync">Last sync {new Date(profile.asof*1000).toLocaleTimeString()}</small>{/if}
       </section>

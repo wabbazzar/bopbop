@@ -6,6 +6,9 @@ uses the gateway, harness, tools and shared context described below.
 
 ## Household app
 
+See [household terminal and image handling](household-terminal.md) for the
+private terminal, passkey, vision requests and deployment dependencies.
+
 The public sign-in screen opens a personal chat and a short list of connected
 apps. Pearl floats above the composer and shrinks when messages need space.
 On desktop, account summaries sit beside chat. On mobile they move below it,

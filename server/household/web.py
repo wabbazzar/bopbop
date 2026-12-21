@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import io
 import json
 import os
 import re
@@ -16,6 +17,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import httpx
+from PIL import Image
 
 if __package__:
     from . import transcript
@@ -65,7 +67,7 @@ CSP = (
     "default-src 'none'; script-src 'self' "
     + scripts
     + "; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; "
+    "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; "
     "manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
 )
 
@@ -125,7 +127,7 @@ def protect():
             or request.headers.get("X-BopBop") != "1"
         ):
             abort(403)
-        if not isinstance(request.get_json(), dict):
+        if request.endpoint != "vision" and not isinstance(request.get_json(), dict):
             abort(400)
     if not request.path.startswith("/api/"):
         return
@@ -256,8 +258,30 @@ def login():
         auth_slots.release()
 
 
+def terminal_owner():
+    return bool(
+        os.environ.get("TERM_ORIGIN") and g.user["name"] == os.environ.get("TERM_OWNER")
+    )
+
+
+@app.post("/api/terminal")
+def launch_terminal():
+    if not terminal_owner() or "terminal" in json.loads(g.user["disabled"]):
+        abort(403)
+    limit(("terminal", g.user["name"]), 12)
+    grants = Path(os.environ["TERM_GRANTS"])
+    for marker in grants.glob("?" * 64):
+        if marker.stat().st_mtime < time.time() - 90:
+            marker.unlink(missing_ok=True)
+    launch = secrets.token_urlsafe(32)
+    (grants / digest(launch)).touch(mode=0o600)
+    return {"url": os.environ["TERM_ORIGIN"] + "/#" + launch}
+
+
 @app.post("/api/logout")
 def logout():
+    if terminal_owner():
+        (Path(os.environ["TERM_GRANTS"]) / "locked").touch(mode=0o600)
     g.db.execute("DELETE FROM sessions WHERE id=?", (g.token,))
     g.db.commit()
     r = jsonify(ok=True)
@@ -337,6 +361,7 @@ def profile(include_brief=False):
         if state == "connected" and app_id in ("memos", "jellyfin", "folio", "immich"):
             data[app_id]["url"] = os.environ.get(app_id.upper() + "_URL", "")
     result = {
+        "terminal": terminal_owner(),
         "services": data,
         "asof": asof,
         "model": u["model"],
@@ -410,9 +435,14 @@ def settings():
         g.db.execute("UPDATE users SET model=? WHERE name=?", (model, g.user["name"]))
     else:
         enabled = request.get_json().get("enabled")
-        if key not in APPS or type(enabled) != bool:
+        shortcut = key == "terminal" and terminal_owner()
+        if (key not in APPS and not shortcut) or type(enabled) != bool:
             abort(400)
-        if key != "tv" and profile()["services"][key]["state"] == "unlinked":
+        if (
+            not shortcut
+            and key != "tv"
+            and profile()["services"][key]["state"] == "unlinked"
+        ):
             abort(403)
         disabled = set(json.loads(g.user["disabled"]))
         (disabled.discard if enabled else disabled.add)(key)
@@ -420,7 +450,8 @@ def settings():
             "UPDATE users SET disabled=? WHERE name=?",
             (json.dumps(sorted(disabled)), g.user["name"]),
         )
-    transcript.advance("new")
+    if key != "terminal":
+        transcript.advance("new")
     g.db.commit()
     return {"ok": True}
 
@@ -464,8 +495,29 @@ def reset_history():
     return transcript.snapshot()
 
 
+@app.post("/api/vision")
+def vision():
+    # Authenticate and throttle before reading a larger image payload.
+    limit(("vision", g.user["name"]), 4)
+    request.max_content_length = 1800000
+    if not isinstance(request.get_json(), dict):
+        abort(400)
+    try:
+        raw = base64.b64decode(value("image", 1650000), validate=True)
+        with Image.open(io.BytesIO(raw), formats=("JPEG",)) as source:
+            if max(source.size) > 1600:
+                abort(400)
+            clean = source.convert("RGB")
+            clean.info.clear()
+            out = io.BytesIO()
+            clean.save(out, format="JPEG", quality=87)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        abort(400)
+    return chat(base64.b64encode(out.getvalue()).decode("ascii"))
+
+
 @app.post("/api/chat")
-def chat():
+def chat(image=None):
     limit(("chat", g.user["name"]), 10)
     question = value("message", 3000).strip()
     if not question:
@@ -477,8 +529,8 @@ def chat():
     if revision != state["revision"]:
         abort(409)
     started = time.monotonic()
-    p = profile(True)
-    match = direct(question, p)
+    p = profile(not image)
+    match = None if image else direct(question, p)
     if match:
         route, answer = match
         record(route, "rules", started, True, {})
@@ -486,9 +538,21 @@ def chat():
             state, question, {"reply": answer, "plain": True}, brief="brief" in route
         )
     facts = {k: v["summary"] for k, v in p["services"].items() if v["summary"]}
+    if image:
+        question = "📷 " + question
     prompt = transcript.prompt(state, facts, question)
-    data, status = bridge("chat", {"model": p["model"], "prompt": prompt})
-    record("chat", p["model"], started, status == 200, data.pop("usage", {}))
+    model = "gemma3:12b" if image else p["model"]
+    payload = {"model": model, "prompt": prompt}
+    if image:
+        payload["image"] = image
+    data, status = bridge("chat", payload)
+    record(
+        "vision" if image else "chat",
+        model,
+        started,
+        status == 200,
+        data.pop("usage", {}),
+    )
     if status == 200 and data.get("reply"):
         return transcript.save(state, question, data)
     return data, status

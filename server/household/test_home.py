@@ -301,3 +301,22 @@ class Home(unittest.TestCase):
             self.assertEqual(
                 db.execute("SELECT count(*) FROM chat.turns").fetchone()[0], 0
             )
+
+    def test_terminal_entry_and_lock(self):
+        with patch.dict(
+            os.environ,
+            {
+                "TERM_OWNER": "alpha",
+                "TERM_ORIGIN": "https://terminal.example.com",
+                "TERM_GRANTS": str(base),
+            },
+        ):
+            self.login()
+            self.assertTrue(self.call("profile").json["terminal"])
+            launch = self.call("terminal", {}).json["url"].split("#")[1]
+            self.assertTrue((base / web.digest(launch)).exists())
+            self.call("logout", {})
+            self.assertTrue((base / "locked").exists())
+            self.login("beta")
+            self.assertFalse(self.call("profile").json["terminal"])
+            self.assertEqual(self.call("terminal", {"name": "alpha"}).status_code, 403)
