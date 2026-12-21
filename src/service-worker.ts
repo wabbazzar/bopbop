@@ -2,11 +2,12 @@
 /// <reference no-default-lib="true" />
 /// <reference lib="esnext" />
 /// <reference lib="webworker" />
-import { build, files, version } from '$service-worker';
+import { assets, immutable } from '$app/manifest';
+import { version } from '$app/env';
 const sw = self as unknown as ServiceWorkerGlobalScope;
 const PREFIX = 'bopbop-shell-';
 const CACHE = `${PREFIX}${version}`;
-const ASSETS = new Set([...build, ...files]);
+const ASSETS = new Set([...immutable, ...assets].map(file => '/' + file.path).filter(path => !path.startsWith('/character/')));
 
 sw.addEventListener('install', event => {
   event.waitUntil((async () => {

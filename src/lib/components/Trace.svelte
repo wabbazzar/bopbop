@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Turn } from '$lib/history';
+  import type { Turn } from '../history';
   let { turn, elapsedMs }: { turn: Turn; elapsedMs: number } = $props();
   const done = $derived(turn.events.findLast(e => e.kind === 'done'));
   const usage = $derived(done?.kind === 'done' ? done.usage : undefined);
@@ -53,7 +53,7 @@
       {#if event.kind === 'tool'}
         <div class="trace-event"><b>→ {event.name}</b><pre>{JSON.stringify(event.args, null, 2)}</pre></div>
       {:else if event.kind === 'tool_result'}
-        <div class="trace-event" class:failed={!event.ok}>
+        <div class={["trace-event",{failed:!event.ok}]}>
           <b>← {resultName(index, event.name, event.id)}</b>
           <span>{event.ok ? 'ok' : 'failed'}{event.state ? ` · ${event.state}` : ''}{event.duration_ms !== undefined ? ` · ${ms(event.duration_ms)}` : ''}</span>
           {#if event.preview}<pre>{event.preview}</pre>{/if}

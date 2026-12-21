@@ -255,7 +255,7 @@ test('visual: server settings sheet at iPhone dimensions', async ({ page }) => {
   await expect(page).toHaveScreenshot('settings-light.png', { animations: 'disabled', maxDiffPixelRatio: .003 });
 });
 
-test('visual: all expressions use the CLI character body and load their face overlays', async ({ page }) => {
+test('visual: all expressions share the animated vector body', async ({ page }) => {
   const missing: string[] = [];
   const poses: { name: string; svg: string }[] = [];
   page.on('response', response => { if (response.url().includes('/character/') && !response.ok()) missing.push(response.url()); });
@@ -264,15 +264,16 @@ test('visual: all expressions use the CLI character body and load their face ove
     await send(page, `expression ${emote}`);
     const portrait = page.getByRole('img', { name: `BopBop ${emote}`, exact: true });
     await expect(portrait).toBeVisible();
-    await expect(portrait.locator('image').first()).toHaveAttribute('href', '/character/body.jpg');
+    await expect(portrait.locator('#pearl-breathe')).toHaveCount(1);
     if (emote !== 'happy' && emote !== 'idling') {
-      await expect(portrait.locator('image').last()).toHaveAttribute('href', `/character/expressions/${emote}.png`);
+      await expect(portrait.locator('#pearl-face')).toHaveAttribute('data-expression', emote);
+      await expect(portrait.locator('image')).toHaveCount(0);
     }
     poses.push({ name: emote, svg: await portrait.evaluate(el => el.outerHTML) });
   }
   expect(missing).toEqual([]);
   // Review the actual rendered character markup at a readable size. Unique
-  // mask IDs prevent one expression's masks from affecting another portrait.
+  // gradient IDs prevent one expression's fills from affecting another portrait.
   const review = await page.context().newPage();
   await review.setViewportSize({ width: 960, height: 1020 });
   await review.setContent(`<base href="${page.url()}"><style>

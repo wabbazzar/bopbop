@@ -14,21 +14,18 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.64.0",
-    "@sveltejs/adapter-static": "^3.0.10",
-    "@sveltejs/kit": "^2.49.4",
-    "@sveltejs/vite-plugin-svelte": "^5.1.1",
+    "@sveltejs/adapter-static": "^4.0.1",
+    "@sveltejs/kit": "^3.5.3",
+    "@sveltejs/vite-plugin-svelte": "^7.0.0",
     "@types/node": "^26.6.4",
-    "svelte": "^5.0.0",
+    "svelte": "^5.57.1",
     "svelte-check": "^4.0.0",
     "tsx": "^4.23.15",
-    "typescript": "^5.5.3",
-    "vite": "^6.0.0"
+    "typescript": "^6.0.0",
+    "vite": "^8.0.12"
   },
   "dependencies": {
     "dompurify": "^3.4.16",
     "marked": "^18.0.2"
-  },
-  "overrides": {
-    "cookie": "^0.7.2"
   }
 }

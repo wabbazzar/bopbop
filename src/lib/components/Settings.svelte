@@ -87,7 +87,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} class:keyboard aria-labelledby="settings-title" onfocusin={() => { void tick().then(revealField); }} onclose={() => { requestId++; }}>
+<dialog bind:this={dialog} class={{keyboard}} aria-labelledby="settings-title" onfocusin={() => { void tick().then(revealField); }} onclose={() => { requestId++; }}>
   <div class="sheet">
     <header><div><span class="eyebrow">BopBop</span><h2 id="settings-title">Settings</h2></div><button class="close" aria-label="Close settings" onclick={() => dialog.close()}>×</button></header>
     <div class="sheet-body">

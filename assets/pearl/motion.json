@@ -1,0 +1,139 @@
+[
+  {
+    "name": "pearl-breathe",
+    "duration": 1883.3333333333333,
+    "alternate": true,
+    "keys": [
+      {
+        "offset": 0.0,
+        "transform": "translate(200px,300px) rotate(0rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      },
+      {
+        "offset": 1.0,
+        "transform": "translate(200px,300px) rotate(0rad) scale(0.987,1.022)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      }
+    ]
+  },
+  {
+    "name": "pearl-float",
+    "duration": 2283.3333333333335,
+    "alternate": true,
+    "keys": [
+      {
+        "offset": 0.0,
+        "transform": "translate(0px,-130px) rotate(-0.022rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      },
+      {
+        "offset": 1.0,
+        "transform": "translate(0px,-139px) rotate(0.022rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      }
+    ]
+  },
+  {
+    "name": "pearl-shadow",
+    "duration": 2283.3333333333335,
+    "alternate": true,
+    "keys": [
+      {
+        "offset": 0.0,
+        "transform": "translate(200px,306px) rotate(0rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      },
+      {
+        "offset": 1.0,
+        "transform": "translate(200px,306px) rotate(0rad) scale(0.91,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      }
+    ]
+  },
+  {
+    "name": "pearl-glint",
+    "duration": 2883.3333333333335,
+    "alternate": true,
+    "keys": [
+      {
+        "offset": 0.0,
+        "transform": "translate(-57px,-91px) rotate(0rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      },
+      {
+        "offset": 1.0,
+        "transform": "translate(-47px,-91px) rotate(0rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      }
+    ]
+  },
+  {
+    "name": "pearl-star",
+    "duration": 1383.3333333333333,
+    "alternate": true,
+    "keys": [
+      {
+        "offset": 0.0,
+        "transform": "translate(329px,66px) rotate(-0.12rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      },
+      {
+        "offset": 1.0,
+        "transform": "translate(329px,66px) rotate(0.22rad) scale(0.68,0.68)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      }
+    ]
+  },
+  {
+    "name": "pearl-eyes",
+    "duration": 4716.666666666667,
+    "alternate": false,
+    "keys": [
+      {
+        "offset": 0.0,
+        "transform": "translate(0px,-6px) rotate(0rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      },
+      {
+        "offset": 0.3462897526501767,
+        "transform": "translate(0px,-6px) rotate(0rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      },
+      {
+        "offset": 0.36042402826855124,
+        "transform": "translate(0px,-6px) rotate(0rad) scale(1,0.055)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      },
+      {
+        "offset": 0.38162544169611307,
+        "transform": "translate(0px,-6px) rotate(0rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      },
+      {
+        "offset": 0.4134275618374558,
+        "transform": "translate(0px,-6px) rotate(0rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      },
+      {
+        "offset": 0.7879858657243817,
+        "transform": "translate(0px,-6px) rotate(0rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      },
+      {
+        "offset": 0.8021201413427562,
+        "transform": "translate(0px,-6px) rotate(0rad) scale(1,0.055)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      },
+      {
+        "offset": 0.8268551236749117,
+        "transform": "translate(0px,-6px) rotate(0rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      },
+      {
+        "offset": 1.0,
+        "transform": "translate(0px,-6px) rotate(0rad) scale(1,1)",
+        "easing": "cubic-bezier(0.42,0,0.58,1)"
+      }
+    ]
+  }
+]

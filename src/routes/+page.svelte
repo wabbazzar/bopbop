@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { streamChat } from '$lib/stream';
-  import { EmoteStripper, type EmoteName } from '$lib/emote';
-  import { renderMarkdown } from '$lib/markdown';
-  import { STORAGE_KEY, restoreHistory, encodeHistory, boundedTrace, type Turn } from '$lib/history';
-  import Trace from '$lib/components/Trace.svelte';
-  import Character from '$lib/components/Character.svelte';
-  import Settings from '$lib/components/Settings.svelte';
-  import { watchViewport } from '$lib/viewport';
+  import { streamChat } from '../lib/stream';
+  import { EmoteStripper, type EmoteName } from '../lib/emote';
+  import { renderMarkdown } from '../lib/markdown';
+  import { STORAGE_KEY, restoreHistory, encodeHistory, boundedTrace, type Turn } from '../lib/history';
+  import Trace from '../lib/components/Trace.svelte';
+  import Character from '../lib/components/Character.svelte';
+  import Settings from '../lib/components/Settings.svelte';
+  import { watchViewport } from '../lib/viewport';
 
   let draft = $state('');
   let conversationId = $state<string | null>(null);
@@ -162,9 +162,9 @@
 <svelte:head><title>BopBop</title><meta name="description" content="Chat with your personal agent and see its tools at work." /></svelte:head>
 
 <div class="viewport">
-  <main class:conversation={turns.length > 0} class:keyboard>
+  <main class={{conversation:turns.length > 0, keyboard}}>
     <header>
-      <div class="identity"><span class="brand">BopBop<span class="brand-dot">.</span></span><span class="connection" class:disconnected={!connected} title={model || harness}><i></i>{!online ? 'Offline' : connected ? (model || harness || 'Connected') : checking ? 'Connecting' : 'Server unavailable'}</span></div>
+      <div class="identity"><span class="brand">BopBop<span class="brand-dot">.</span></span><span class={["connection",{disconnected:!connected}]} title={model || harness}><i></i>{!online ? 'Offline' : connected ? (model || harness || 'Connected') : checking ? 'Connecting' : 'Server unavailable'}</span></div>
       <div class="header-actions">
         {#if keyboard}<button class="quiet keyboard-dismiss" aria-label="Hide keyboard" title="Hide keyboard" onpointerdown={e => e.preventDefault()} onclick={hideKeyboard}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="11" rx="2"/><path d="M7 7h.01M11 7h.01M15 7h.01M7 10h10M8 18l4 3 4-3"/></svg></button>{/if}
         <button class="quiet" onclick={newChat} disabled={busy || !turns.length} title="Start a fresh conversation; clears this device’s transcript"><span aria-hidden="true">＋</span> New chat</button>

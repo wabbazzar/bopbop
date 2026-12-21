@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="344" viewBox="0 0 400 344">
+<defs>
+ <linearGradient id="pearl-rim" x1="0" y1="0" x2=".86" y2="1"><stop stop-color="#faf6ff"/><stop offset=".45" stop-color="#ad9ce3"/><stop offset=".7" stop-color="#9187d2"/><stop offset="1" stop-color="#d4a8dd"/></linearGradient>
+ <linearGradient id="pearl-opal" x1=".25" y1="0" x2=".68" y2="1"><stop stop-color="#fffdf6"/><stop offset=".23" stop-color="#c8f6fe"/><stop offset=".51" stop-color="#e2d7ff"/><stop offset=".72" stop-color="#ffdcf1"/><stop offset=".9" stop-color="#acc4ff"/><stop offset="1" stop-color="#f1e7ff"/></linearGradient>
+ <radialGradient id="pearl-mint"><stop stop-color="#abffea"/><stop offset="1" stop-color="#a5fbff" stop-opacity="0"/></radialGradient>
+ <radialGradient id="pearl-pink"><stop stop-color="#ffb6d9"/><stop offset="1" stop-color="#ffacec" stop-opacity="0"/></radialGradient>
+ <radialGradient id="pearl-shade"><stop stop-color="#614ea0" stop-opacity=".36"/><stop offset="1" stop-color="#6365b7" stop-opacity="0"/></radialGradient>
+ <linearGradient id="pearl-glass" x1="0" y1="0" x2=".1" y2="1"><stop stop-color="#ffffff" stop-opacity=".92"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
+</defs>
+<g id="pearl-shadow" transform="translate(200 306)"><g transform="scale(1 .15)"><circle r="148" fill="url(#pearl-shade)"/></g></g>
+<g id="pearl-breathe" transform="translate(200 300)">
+ <g id="pearl-float" transform="translate(0 -130)">
+ <path fill="url(#pearl-rim)" d="M0 -138 C-66 -138 -103 -90 -139 -22 C-180 59 -142 112 -76 125 Q-4 140 76 125 C159 109 173 49 141 -19 C111 -87 69 -138 0 -138Z"/>
+ <path fill="url(#pearl-opal)" d="M0 -134 C-64 -134 -100 -86 -135 -20 C-174 58 -137 107 -75 119 Q-4 134 75 119 C154 104 167 49 137 -17 C107 -84 67 -134 0 -134Z"/>
+ <g transform="translate(66 36)"><circle r="86" fill="url(#pearl-mint)"/></g>
+ <g transform="translate(-67 19)"><circle r="80" fill="url(#pearl-pink)" opacity=".65"/></g>
+ <path d="M-123 -23 C-77 -125 -19 -146 49 -119 Q92 -101 115 -47 Q72 -79 -18 -34 Q-115 24 -123 -23" fill="url(#pearl-glass)"/>
+ <path fill="#997ace" opacity=".22" d="M-136 61 C-67 114 59 121 134 62 Q115 111 39 115 Q-110 128 -136 61"/>
+ <path d="M-135 27 C-104 110 72 127 127 50 C93 123 -121 115 -135 27" fill="#fff" opacity=".56"/>
+ <path d="M72 -91 Q143 -14 136 35 Q158 -14 72 -91" fill="#fff" opacity=".74"/>
+ <g id="pearl-glint" transform="translate(-57 -91)">
+ <ellipse transform="rotate(-33)" rx="24" ry="9" fill="#fff"/><circle cx="33" cy="-13" r="6" fill="#fff"/>
+ </g>
+ <g id="pearl-face" transform="translate(0 0)">
+ <ellipse cx="-74" cy="19" rx="16" ry="8" fill="#ff819e" opacity=".75"/><ellipse cx="74" cy="19" rx="16" ry="8" fill="#ff819e" opacity=".75"/>
+ <g id="pearl-eyes" transform="translate(0 -6)">
+ <g id="pearl-open"><ellipse cx="-47" rx="12" ry="14" fill="#402043"/><ellipse cx="47" rx="12" ry="14" fill="#402043"/><circle cx="-51" cy="-5" r="4" fill="#fff"/><circle cx="43" cy="-5" r="4" fill="#fff"/></g>
+ </g>
+ <path id="pearl-mouth" d="M-18 18 Q0 36 18 18" fill="none" stroke="#402043" stroke-width="6" stroke-linecap="round"/>
+ </g></g></g>
+<g id="pearl-star" transform="translate(329 66)"><path fill="#ffb950" d="M0 -24 Q3 -3 19 0 Q3 3 0 24 Q-3 3 -19 0 Q-3 -3 0 -24"/></g>
+<path fill="#a097f2" d="M47 82 Q49 96 58 98 Q49 100 47 113 Q45 100 35 98 Q45 96 47 82"/>
+</svg>
