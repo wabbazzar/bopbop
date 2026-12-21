@@ -32,7 +32,10 @@ app summaries and remote responses. Check real devices separately.
 
 - Install the public bundle at `/opt/bop-home/build`, the pinned Python
   environment at `/opt/bop-home/venv`, and web, bridge, snapshot and enroll
-  modules plus daily, review, indicators and google_link under `/opt/bop-home/server`. The code and build are root-owned.
+  modules plus daily, review, indicators and google_link under
+  `/opt/bop-home/server`. Include `server/household/templates/info.html`
+  at `/opt/bop-home/server/templates/info.html` for the public `/about` and
+  `/privacy` pages. The code and build are root-owned.
   Restart the web worker after every build to refresh its script hashes.
 - Use the system units and Caddy fragment in `templates/household/`. Supply
   the public hostname, source root, source owner and TV address locally.

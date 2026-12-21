@@ -206,6 +206,7 @@
         {/if}
         {@render feedback()}
         <button class="primary" disabled={working}>{working?'Checking…':setup?'Save and sign in':'Sign in'} {@render icon('M5 12h14m-6-6 6 6-6 6')}</button>
+        <div class="info-links"><a href="/about" data-sveltekit-reload>About BopBop</a><a href="/privacy" data-sveltekit-reload>Privacy</a></div>
       </form>
     </main>
   {:else}
@@ -300,7 +301,7 @@
       {#if !profile.brief.google.linked || profile.brief.google.issue}<button class="primary" disabled={working||!profile.brief.google.ready} onclick={()=>google('start')}>{profile.brief.google.linked?'Reconnect Google':'Connect Google'}</button>{/if}
     </div>
     {#if profile.brief.google.issue}<p class="entry">{profile.brief.google.issue}</p>{/if}
-    <small>Read-only. No email bodies or calendar edits. While in Google testing, reconnect weekly. Linking takes you to Google and clears this chat.</small>
+    <small>Read-only. No email bodies or calendar edits. Linking takes you to Google and clears this chat. <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a></small>
     <h3>Connected apps</h3>
     <p>Enabled summaries are included in local chat. Switching a connection or model starts a fresh chat.</p>
     {#each services as item}

@@ -27,7 +27,15 @@ else:
     from review import record, save_example
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from flask import Flask, abort, g, jsonify, request, send_from_directory
+from flask import (
+    Flask,
+    abort,
+    g,
+    jsonify,
+    render_template,
+    request,
+    send_from_directory,
+)
 from werkzeug.exceptions import HTTPException
 
 app = Flask(__name__, static_folder=None)
@@ -513,6 +521,12 @@ def tv():
     if status != 200 and action in ("pin", "cancel", "request", "status"):
         data, status = {"power": None, "app": "", "apps": []}, 200
     return dict(data, requests=queue), status
+
+
+@app.get("/about")
+@app.get("/privacy")
+def information():
+    return render_template("info.html", privacy=request.path == "/privacy")
 
 
 @app.get("/")

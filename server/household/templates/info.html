@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ 'Privacy · ' if privacy else '' }}BopBop Home</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:clamp(18px,5vw,64px);min-height:100vh;background:linear-gradient(#e0f2ff,#f7effe);font:17px/1.58 system-ui,sans-serif;color:#202644}
+main{max-width:680px;margin:auto;padding:clamp(22px,5vw,52px);border-radius:26px;background:#ffffffea;box-shadow:0 14px 44px #3b437d16}
+a{color:#5142b5;text-underline-offset:.18em}
+header{font-size:24px;font-weight:780;letter-spacing:-.05em}header span{color:#6655cc}
+h1{font-size:clamp(32px,6vw,46px);line-height:1.13;letter-spacing:-.045em;margin:28px 0}
+h2{font-size:21px;margin:1.6em 0 .25em}p{margin:.5em 0 1em}
+nav{display:flex;align-items:center;gap:22px;flex-wrap:wrap;margin-top:30px}
+nav a:first-child{background:#5142b5;color:white;padding:10px 22px;text-decoration:none;border-radius:14px}
+</style>
+</head>
+<body><main>
+<header>BopBop<span>.</span> Home</header>
+{% if privacy %}
+<h1>Privacy at home</h1>
+<p>BopBop Home is a private household assistant. Connecting a Google account is optional. Each person authorizes their own account.</p>
+<h2>What Google shares</h2>
+<p>We use your Google account identifier and verified email address to identify the account you connected. Gmail metadata access lets us fetch your unread inbox count. We do not request message bodies, attachments, subjects or senders.</p>
+<p>Read-only Calendar access lets us show the week’s schedule and suggest date nights. We read titles, dates, times, event status and attendance responses on your primary calendar, including up to 90 days before this week. Declined and cancelled events are excluded. BopBop cannot send email or change events through these permissions.</p>
+<h2>Who sees your information</h2>
+<p>Your brief is personal. Only a plan you explicitly share appears in both household briefs. Shared plans expire after Sunday. Google results are displayed directly and are excluded from model prompts. Anything you type into chat may be processed by a local model on the household server. We do not sell Google data, use it for advertising or train models with it.</p>
+<h2>Storage and deletion</h2>
+<p>The household server stores your Google identifier, email and refresh token together in an encrypted file. Brief results are cached in memory and refreshed on demand after five minutes. The account backup excludes Google credentials and brief results.</p>
+<p>Choose Settings → Disconnect under Google to remove your saved Google connection and clear its cached results. You can also revoke access in <a href="https://myaccount.google.com/connections" rel="noreferrer">Google Account connections</a>. Reload any open tabs to clear displayed data.</p>
+<p>Chat stays in tab memory until reload, sign-out or a new chat. We keep usage statistics without message text for 35 days and a monthly aggregate until the next report. If you explicitly submit an example, the household owner can read that text for up to 35 days. Avoid including personal information.</p>
+<p>For questions or deletion requests, contact the household owner using the support email on the Google consent screen.</p>
+{% else %}
+<h1>Your day at a glance</h1>
+<p>BopBop Home brings a household’s schedule, outing ideas and connected apps into a personal morning brief. Members can chat with a local assistant, plan a date night together and control their living room TV.</p>
+<h2>Optional Google connection</h2>
+<p>Connect Google in Settings for the unread count in your Gmail inbox and this week’s events from your primary calendar. Past calendar entries help you revisit date-night ideas. BopBop uses read-only access and you can disconnect at any time.</p>
+<p>Access is limited to existing household members. Sign in with your BopBop account first.</p>
+{% endif %}
+<nav><a href="/">Open BopBop</a><a href="{{ '/about' if privacy else '/privacy' }}">{{ 'About BopBop' if privacy else 'Privacy policy' }}</a></nav>
+</main></body>
+</html>

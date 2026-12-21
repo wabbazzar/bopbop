@@ -18,6 +18,11 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
       document.querySelector('.status-bar-fill').getBoundingClientRect().height === 11
     )).toBe(true);
     await p.goto(origin);
+    for (const path of ["/about", "/privacy"]) {
+      const info = await p.request.get(origin + path);
+      expect(info.status()).toBe(200);
+      expect(await info.text()).toContain("BopBop Home");
+    }
     await p.getByLabel('Username').fill(name);
     await fits();
     await p.getByLabel('Password or setup code').fill(readFileSync(dir + '/' + name, 'utf8').trim());

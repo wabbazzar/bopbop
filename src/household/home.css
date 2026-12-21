@@ -89,3 +89,7 @@ dialog{overflow-wrap:anywhere}dialog .controls{margin-bottom:10px}dialog small{c
 dialog summary{color:var(--accent-link);font-weight:600;cursor:pointer;padding:12px 0}
 dialog details p{margin:10px 0}dialog input[type=date]{appearance:none;min-width:0}
 dialog textarea.sample{display:block;width:100%;padding:10px;min-height:100px;border:1px solid var(--line);margin-bottom:10px;flex:auto}
+
+.info-links{display:flex;justify-content:center;gap:22px;margin-top:12px}
+.info-links a,dialog small a{color:var(--accent-link);font-size:14px;text-underline-offset:3px}
+.info-links a{display:inline-flex;align-items:center;min-height:44px}
