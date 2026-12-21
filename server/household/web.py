@@ -18,10 +18,12 @@ from zoneinfo import ZoneInfo
 import httpx
 
 if __package__:
+    from . import transcript
     from .daily import APPS, direct
     from .daily import digest as brief
     from .review import record, save_example
 else:
+    import transcript
     from daily import APPS, direct
     from daily import digest as brief
     from review import record, save_example
@@ -71,11 +73,14 @@ CSP = (
 def connect():
     db = sqlite3.connect(STATE / "accounts.db", timeout=4)
     db.row_factory = sqlite3.Row
+    db.execute("ATTACH DATABASE ? AS chat", (str(STATE / "chat.db"),))
+    db.execute("PRAGMA chat.secure_delete=ON")
     return db
 
 
 def initialize():
     with closing(connect()) as db:
+        transcript.initialize(db)
         db.executescript("""
         CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, password TEXT, setup_until INTEGER,
            disabled TEXT NOT NULL DEFAULT '[]',model TEXT NOT NULL DEFAULT 'qwen3:4b',pins TEXT NOT NULL DEFAULT '[]');
@@ -172,6 +177,7 @@ def failure(exc):
         "error": {
             401: "Sign in again.",
             403: "Reload this page to continue.",
+            409: "Chat changed on another device. Check the latest messages and try again.",
             429: "Too many attempts. Please wait and try again.",
             404: "Page not found.",
         }.get(exc.code, "Check your request and try again.")
@@ -295,6 +301,9 @@ def google_action():
             or data.get("issue")
             or "Google setup is pending."
         }, 400
+    if action != "start":
+        transcript.advance("google")
+        g.db.commit()
     return data
 
 
@@ -411,6 +420,7 @@ def settings():
             "UPDATE users SET disabled=? WHERE name=?",
             (json.dumps(sorted(disabled)), g.user["name"]),
         )
+    transcript.advance("new")
     g.db.commit()
     return {"ok": True}
 
@@ -438,31 +448,49 @@ def example():
     return {"ok": True}
 
 
+@app.get("/api/history")
+def history():
+    return transcript.snapshot()
+
+
+@app.post("/api/history")
+def reset_history():
+    action = value("action")
+    revision = request.get_json().get("revision")
+    if action not in ("new", "delete") or type(revision) is not int:
+        abort(400)
+    transcript.advance(action, revision)
+    g.db.commit()
+    return transcript.snapshot()
+
+
 @app.post("/api/chat")
 def chat():
     limit(("chat", g.user["name"]), 10)
     question = value("message", 3000).strip()
     if not question:
         abort(400)
+    state = transcript.snapshot()
+    revision = request.get_json().get("revision")
+    if type(revision) is not int:
+        return {"error": "Reload BopBop to start using saved chats."}, 400
+    if revision != state["revision"]:
+        abort(409)
     started = time.monotonic()
     p = profile(True)
     match = direct(question, p)
     if match:
         route, answer = match
         record(route, "rules", started, True, {})
-        return {"reply": answer, "plain": True}
+        return transcript.save(
+            state, question, {"reply": answer, "plain": True}, brief="brief" in route
+        )
     facts = {k: v["summary"] for k, v in p["services"].items() if v["summary"]}
-    prompt = json.dumps(
-        {
-            "name": g.user["name"],
-            "connected_summaries": facts,
-            "prior_chat": value("history", 6000),
-            "message": question,
-        },
-        ensure_ascii=False,
-    )
+    prompt = transcript.prompt(state, facts, question)
     data, status = bridge("chat", {"model": p["model"], "prompt": prompt})
     record("chat", p["model"], started, status == 200, data.pop("usage", {}))
+    if status == 200 and data.get("reply"):
+        return transcript.save(state, question, data)
     return data, status
 
 

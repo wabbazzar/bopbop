@@ -131,3 +131,9 @@ dialog textarea.sample{display:block;width:100%;padding:10px;min-height:100px;bo
 @media(max-width:480px){.account .avatar{display:none}.sheet-head .account{gap:2px;margin-right:4px;font-size:14px}.account b{max-width:22vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 .settings .sheet-head h2,.account button{flex:none;white-space:nowrap}
 @media(max-width:370px){.account b{display:none}.sheet-head .account{margin-right:0}.account button{padding:0 4px}}
+.chat-date{text-align:center;color:var(--muted);font-size:13px;margin:18px 0 6px}
+.chat-date:first-child{margin-top:4px}
+.previous{display:flex;margin:auto;padding:4px 12px}
+.brief-link{font-size:13px;padding:0;margin-right:12px}
+.delete-history{color:var(--error);padding:0 2px}
+@media(min-width:375px){nav .new-label{display:inline}}

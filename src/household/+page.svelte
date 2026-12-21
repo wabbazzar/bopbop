@@ -20,18 +20,25 @@
   type Brief={until:string,shared?:boolean,monday:boolean,date:string,day:string[],week:string[],night:string,google:{ready:boolean,linked:boolean,account:string,issue:string,mail:number|null}};
   type Profile = {brief:Brief,services:Record<string,{state:string;summary:string;url?:string}>,model:string,asof:number,disabled:string[],pins:string[]};
   type TV = {app:string,power:boolean|null,apps:string[],requests:{name:string,title:string}[]};
-  type Turn={user:string,reply:string,plain?:boolean};
+  type Turn={user:string,reply:string,plain?:boolean,thread:number,stamp:number};
+  type HistoryState={revision:number,thread:number,turns:Turn[]};
+  let revision=$state(-1),thread=$state(0),expanded=$state(false);
+  const clock=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
   let session = $state<{name:string,csrf:string}|null>(null);
   let profile = $state<Profile|null>(null), tv = $state<TV|null>(null);
   let username=$state(''),password=$state(''),next=$state(''),setup=$state(false);
   let checking=$state(true),working=$state(false),thinking=$state(false),error=$state(''),notice=$state('');
   let turns=$state<Turn[]>([]),draft=$state(''),title=$state(''),pose=$state<EmoteName|'smiling'>('happy');
+  let earlier=$derived(turns.some(t=>t.thread!==thread));
+  let active=$derived(turns.some(t=>t.thread===thread));
+  let visibleTurns=$derived(expanded?turns:turns.filter(t=>t.thread===thread));
   // Keep playful reactions brief. A new question cancels the previous timer.
   $effect(()=>{
-    if(!turns.length || thinking || pose==='smiling' || error)return;
+    if(!visibleTurns.length || thinking || pose==='smiling' || error)return;
     const settle=setTimeout(()=>pose='smiling',1400);
     return ()=>clearTimeout(settle);
   });
+  let panelOpen=$state(false);
   let sheet = $state<HTMLDialogElement>(), transcript = $state<HTMLDivElement>(), prompt = $state<HTMLTextAreaElement>();
   let exampleText=$state('');
   let nightTitle=$state(''),nightDay=$state('');
@@ -40,18 +47,20 @@
   let tvOn=$derived(!profile?.disabled.includes('tv'));
   let displayName=$derived(session?.name ? session.name[0].toUpperCase()+session.name.slice(1) : '');
   function clear(){
-    session=null;profile=null;tv=null;turns=[];draft=title=password=username=next=nightTitle=nightDay=exampleText='';setup=false;
+    revision=-1;thread=0;expanded=false;session=null;profile=null;tv=null;turns=[];draft=title=password=username=next=nightTitle=nightDay=exampleText='';setup=false;
     working=thinking=false;sheet?.close();pose='happy';notice=error='';
   }
   async function api(path:string,body?:object){
     const token=session?.csrf;
     const r=await fetch('/api/'+path,{method:body?'POST':'GET',cache:'no-store',
+      keepalive:!!body && (path==='chat'||path==='history'),
       headers:{'Content-Type':'application/json','X-BopBop':'1','X-Session':token??''},
       body:body?JSON.stringify(body):undefined, signal:AbortSignal.timeout(90000)});
     const data=await r.json();
     if(token!==session?.csrf) throw new Error('Session changed.');
     if(!r.ok||data.error){
       if(r.status===401 && session)clear();
+      if(r.status===409 && (path==='chat'||path==='history'))await syncHistory(true);
       throw new Error(data.error||'Could not connect.');
     }
     return data;
@@ -64,9 +73,32 @@
   async function run(fn:()=>Promise<void>){
     if(working)return;
     working=true;error=notice='';
-    try{await fn()}catch(e){failure(e)}finally{working=false;checking=false}
+    try{await fn()}catch(e){failure(e)}finally{
+      const opening=checking;
+      working=false;checking=false;
+      if(opening){await tick();if(transcript)transcript.scrollTop=transcript.scrollHeight}
+    }
   }
   async function load(){profile=await api('profile')}
+  async function syncHistory(force=false,saved?:HistoryState){
+    const data:HistoryState=saved??await api('history');
+    if(data.revision<revision)return;
+    if(!force && data.revision===revision && data.turns.length===turns.length)return;
+    if(data.thread!==thread||!data.turns.length)expanded=false;
+    revision=data.revision;thread=data.thread;turns=data.turns;
+    pose=visibleTurns.length?'smiling':'happy';
+    await tick();if(transcript)transcript.scrollTop=transcript.scrollHeight;
+  }
+  async function loadHome(){await Promise.all([syncHistory(),load()])}
+  function resetChat(action:'new'|'delete'){
+    if(thinking||working)return;
+    if(action==='delete'&&!confirm('Permanently delete all saved chats for your account on every device?'))return;
+    void run(async()=>{
+      await syncHistory(true,await api('history',{action,revision}));
+      draft='';expanded=false;
+      if(action==='delete'){notice='Chat history deleted.';sheet?.scrollTo(0,0)}
+    });
+  }
   async function initial(){
     const params=new URLSearchParams(location.search);
     if(!params.has('state'))return restore();
@@ -78,7 +110,7 @@
       if(!params.has('code'))throw new Error('Google connection cancelled.');
       await api('google',{action:'finish',code:params.get('code'),state:params.get('state')});
       notice='Google connected.';
-    }finally{await load();tab='settings';sheet?.showModal()}
+    }finally{await loadHome();tab='settings';sheet?.showModal();panelOpen=true}
   }
   function google(action:'start'|'disconnect'){
     void run(async()=>{
@@ -88,14 +120,14 @@
         if(url.origin!=='https://accounts.google.com')throw new Error('Invalid sign-in address.');
         location.assign(url.href);return
       }
-      turns=[];await load();notice='Google disconnected. You can also remove BopBop in your Google Account.'
+      await loadHome();notice='Google disconnected. You can also remove BopBop in your Google Account.'
     })
   }
   async function restore(){
     const data=await api('session');
     if(!data.signedIn){clear();return}
     if(session?.csrf!==data.csrf){clear();session=data}
-    await load();
+    await loadHome();
   }
   let channel:BroadcastChannel;
   onMount(()=>{
@@ -113,7 +145,7 @@
     await run(async()=>{
       const data=await api('login',{name:username,password,new:next});
       if(data.setup){setup=true;return}
-      password=next='';setup=false;session=data;broadcast();pose='winking';await load();pose='happy';
+      password=next='';setup=false;session=data;broadcast();pose='winking';await loadHome();pose=active?'smiling':'happy';
     });
   }
   async function logout(){
@@ -130,7 +162,7 @@
     finally{signingOut=false}
   }
   function change(body:object){void run(async()=>{
-    await api('settings',body);await load();tv=null;turns=[];notice='Saved. Started a fresh chat.';pose='happy';
+    await api('settings',body);await loadHome();tv=null;notice='Saved. Started a fresh chat.';pose='happy';
   })}
   function submitExample(){
     void run(async()=>{
@@ -147,7 +179,7 @@
   }
   function panel(dest:'settings'|'tv'|'brief'){
     if(dest==='brief')weekly=!!profile?.brief?.monday;
-    tab=dest;error=notice='';if(!sheet)return;if(!sheet.open)sheet.showModal();sheet.scrollTop=0;
+    tab=dest;error=notice='';if(!sheet)return;if(!sheet.open)sheet.showModal();panelOpen=true;sheet.scrollTop=0;
     if(dest==='tv')command('status');
     else void run(load);
   }
@@ -163,13 +195,14 @@
     if(!draft.trim()||thinking||working||!session)return;
     const current=session.csrf;
     const message=draft.trim();
-    const history=JSON.stringify(turns.filter(t=>!t.plain).slice(-4)).slice(-6000);
+    const previous=turns;
     draft='';error=notice='';thinking=true;pose='thinking';
-    turns=[...turns.slice(-29),{user:message,reply:''}];
+    expanded=false;turns=[...turns.slice(-29),{user:message,reply:'',thread,stamp:Date.now()/1000}];
     await tick();if(transcript)transcript.scrollTop=transcript.scrollHeight;
     try{
-      const data=await api('chat',{message,history});
+      const data=await api('chat',{message,revision});
       if(session?.csrf!==current)return;
+      revision=data.revision;turns[turns.length-1].stamp=data.stamp;
       pose='smiling';
       if(data.plain){turns[turns.length-1].plain=true;turns[turns.length-1].reply=data.reply;return}
       const strip=new EmoteStripper(name=>{
@@ -177,7 +210,10 @@
       });
       turns[turns.length-1].reply=strip.feed(data.reply)+strip.flush();
     }catch(e){
-      if(session?.csrf===current){turns=turns.slice(0,-1);draft ||= message;failure(e)}
+      if(session?.csrf===current){
+        if(turns.at(-1)?.reply==='')turns=previous;
+        draft ||= message;failure(e)
+      }
     }finally{
       thinking=false;await tick();if(transcript)transcript.scrollTop=transcript.scrollHeight;
     }
@@ -196,7 +232,7 @@
   {#if error}<p role="alert">{error}</p>{:else if notice}<p role="status">{notice}</p>{/if}
 {/snippet}
 {#snippet brand()}<strong class="mark">BopBop<span>.</span></strong>{/snippet}
-<div class={['home',{typing:frame.keyboard,chatting:turns.length}]} style:height={frame.height?frame.height+'px':'100dvh'} style:top={frame.top+'px'}>
+<div class={['home',{typing:frame.keyboard,chatting:visibleTurns.length}]} style:height={frame.height?frame.height+'px':'100dvh'} style:top={frame.top+'px'}>
   {#if signingOut}<div class="center" role="status">Signing out…</div>
   {:else if checking}<div class="center" role="status">Opening BopBop…</div>
   {:else if !session}
@@ -219,7 +255,7 @@
     </main>
   {:else}
     <header>{@render brand()}<nav>
-      {#if turns.length}<button disabled={thinking} onclick={()=>{turns=[];pose='happy';draft=''}}>{@render icon('M12 5v14M5 12h14')} New chat</button>{/if}
+      {#if active}<button aria-label="New chat" disabled={thinking||working} onclick={()=>resetChat('new')}>{@render icon('M12 5v14M5 12h14')}<span class="new-label">New chat</span></button>{/if}
       {#if tvOn}<button aria-label="Living room TV" onclick={()=>panel('tv')}>{@render icon(tvIcon)}<span>TV</span></button>{/if}
       <button aria-label="Settings"  onclick={()=>panel('settings')}>{@render icon('M3 7h5m5 0h8M3 17h9m5 0h4M8 4h5v6H8zM12 14h5v6h-5z')}<span>Settings</span></button>
     </nav></header>
@@ -227,7 +263,10 @@
       <section class="conversation" aria-label="Chat">
         <div class="portrait"><Character emote={pose}/></div>
         <div class="log" bind:this={transcript} aria-live="polite">
-          {#if !turns.length}
+          {#if earlier}
+            <button class="link previous" aria-expanded={expanded} onclick={()=>expanded=!expanded}>{expanded?'Hide earlier chats':'Show earlier chats'}</button>
+          {/if}
+          {#if !visibleTurns.length}
             <div class="intro"><h1>Hi, {displayName}.</h1><p>What’s on your mind?</p>
               {#if profile?.brief}
                 <button class="brief-button" onclick={()=>panel('brief')}>
@@ -238,18 +277,21 @@
               {/if}
             </div>
           {/if}
-          {#each turns as turn}
+          {#each visibleTurns as turn,i}
+            {#if i===0||turn.thread!==visibleTurns[i-1].thread||new Date(turn.stamp*1000).toDateString()!==new Date(visibleTurns[i-1].stamp*1000).toDateString()}
+              <div class="chat-date">{turn.thread===thread?'Current chat':'Earlier chat'} · {clock.format(turn.stamp*1000)}</div>
+            {/if}
             <div class="question">{turn.user}</div>
             {#if turn.reply}<article>{#if turn.plain}<div class="literal">{turn.reply}</div>{:else}{@html renderMarkdown(turn.reply)}{/if}</article>{:else}<p>Thinking…</p>{/if}
           {/each}
         </div>
-        {#if !sheet?.open}{@render feedback()}{/if}
+        {#if !panelOpen}{@render feedback()}{/if}
         <form class="compose" onsubmit={e=>{e.preventDefault();void send()}}>
           <textarea bind:this={prompt} rows="1" placeholder="Ask BopBop…" aria-label="Message" maxlength="3000" bind:value={draft}
             onkeydown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(!matchMedia('(pointer:coarse)').matches||e.ctrlKey||e.metaKey)){e.preventDefault();void send()}}}></textarea>
           <button class="primary" disabled={thinking||working||!draft.trim()} aria-label="Send message" onpointerdown={e=>e.preventDefault()}>{@render icon('M12 20V4M5 11l7-7 7 7')}</button>
         </form>
-        <small>Local chat · Messages clear when you reload</small>
+        <small>{#if visibleTurns.length && profile?.brief}<button class="link brief-link" onclick={()=>panel('brief')}>Morning brief ↗</button>{/if}Up to 30 exchanges · 35 days</small>
       </section>
       <aside>
         <h2>My apps</h2>
@@ -272,7 +314,7 @@
   {/if}
 </div>
 
-<dialog class={{settings:tab==='settings'}} bind:this={sheet} aria-labelledby="sheet-title" style:max-height={frame.height?Math.max(frame.height-24,140)+'px':'94dvh'} onclose={()=>{notice=error=''}}>
+<dialog class={{settings:tab==='settings'}} bind:this={sheet} aria-labelledby="sheet-title" style:max-height={frame.height?Math.max(frame.height-24,140)+'px':'94dvh'} onclose={()=>{panelOpen=false;notice=error=''}}>
   <div class="sheet-head"><h2 id="sheet-title">{tab==='tv'?'Living room TV':tab==='brief'?'Morning brief':'Settings'}</h2>
     <button class="dismiss" aria-label="Close" onclick={()=>sheet?.close()}>{@render icon('M6 6l12 12M18 6 6 18')}</button>
     {#if tab==='settings' && session}
@@ -315,11 +357,11 @@
         <h3>Gmail &amp; Google Calendar</h3>
         <p>Your morning brief includes unread mail counts and events. BopBop checks the past 90 days for date-night ideas.</p>
         <div class="controls google-controls">
-          {#if profile.brief.google.linked}<b>{profile.brief.google.account}</b><button onclick={()=>google('disconnect')} disabled={working}>Disconnect</button>{/if}
-          {#if !profile.brief.google.linked || profile.brief.google.issue}<button class="primary" disabled={working||!profile.brief.google.ready} onclick={()=>google('start')}>{profile.brief.google.linked?'Reconnect Google':'Connect Google'}</button>{/if}
+          {#if profile.brief.google.linked}<b>{profile.brief.google.account}</b><button onclick={()=>google('disconnect')} disabled={working||thinking}>Disconnect</button>{/if}
+          {#if !profile.brief.google.linked || profile.brief.google.issue}<button class="primary" disabled={working||thinking||!profile.brief.google.ready} onclick={()=>google('start')}>{profile.brief.google.linked?'Reconnect Google':'Connect Google'}</button>{/if}
         </div>
         {#if profile.brief.google.issue}<p class="entry">{profile.brief.google.issue}</p>{/if}
-        <small>Read-only. Email bodies stay in Gmail. {#if !profile.brief.google.linked || profile.brief.google.issue}Linking clears this chat. {/if} <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a></small>
+        <small>Read-only. Email bodies stay in Gmail. {#if !profile.brief.google.linked || profile.brief.google.issue}Linking starts a new chat. {/if} <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a></small>
       </section>
       <section class="connections" aria-label="Connections">
         <h3>Connected apps</h3>
@@ -338,8 +380,9 @@
           <option value="qwen3:4b">Qwen 3 · 4B</option><option value="gemma3:12b">Gemma 3 · 12B</option></select></label>
         <small>Changing your model or connections starts a new chat.</small>
         <h3>Chat &amp; privacy</h3>
-        <p>Chats clear on reload, sign-out or a new chat. Google brief details stay out of model prompts unless you type them.</p>
-        <p>Ice keeps 35 days of usage statistics without names or chat text. Each monthly report replaces the previous one.</p>
+        <p>Ice saves your last 30 exchanges for up to 35 days. New chat keeps earlier messages out of context. The model sees up to four previous exchanges in this chat, excluding direct lookups.</p>
+        <p>Monthly reviews include activity totals and examples you share. Linking or disconnecting Google removes saved brief lookups.</p>
+        {#if turns.length}<button class="link delete-history" disabled={thinking||working} onclick={()=>resetChat('delete')}>Delete chat history</button>{/if}
         <details><summary>Share an example for review</summary>
           <form onsubmit={e=>{e.preventDefault();submitExample()}}>
             <p>Optional. Only the text you type below is saved for the owner to review on Ice for up to 35 days. Leave out personal details and passwords.</p>

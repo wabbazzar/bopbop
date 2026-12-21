@@ -35,7 +35,7 @@ app summaries and remote responses. Check real devices separately.
 
 - Install the public bundle at `/opt/bop-home/build`, the pinned Python
   environment at `/opt/bop-home/venv`, and web, bridge, snapshot and enroll
-  modules plus daily, review, indicators and google_link under
+  modules plus transcript, daily, review, indicators and google_link under
   `/opt/bop-home/server`. Include `server/household/templates/info.html`
   at `/opt/bop-home/server/templates/info.html` for the public `/about` and
   `/privacy` pages. The code and build are root-owned.
@@ -48,8 +48,10 @@ app summaries and remote responses. Check real devices separately.
 - Start the web service to initialize the database. Run `enroll.py DB USER FILE`
   as the web identity with a new private file. Deliver each code separately.
   A code expires in seven days and is consumed when a password is set.
-  Sessions expire after 12 hours. Keep the browser open to retain the current
-  chat. Signing out, reloading or switching connections clears the conversation.
+  Sessions expire after 12 hours. Signing in restores the current chat.
+  New chat and changes to models or connections start a fresh context.
+  Show earlier chats reveals previous messages. Delete chat history in
+  Settings removes all of the signed-in member’s saved exchanges.
 - The summary timer reads an operator-owned mapping with `sources` for
   shredly, quizly, bopthere and members, and `profiles` keyed by login.
   Map Shredly and Quizly by user ID and BopThere by membership username.
@@ -81,7 +83,15 @@ subject. Do not log callback parameters. Test with two independent accounts.
 The brief shows today and the week in Central time. Date-night plans are
 explicitly shared through Sunday. The lookup routes use local facts and
 return plain text. A missed match falls back to the selected local model.
-The public site does not retain transcripts. The daily review timer clears
+The household worker saves 30 completed exchanges per member for up to 35
+Central calendar days in a separate chat.db. Each append or reset checks
+the member’s current revision. Stale submissions receive 409 and refresh
+the view. Google link changes remove direct brief and Gmail lookups.
+The model receives up to four prior complete non-lookup turns in the active
+chat, newest first for selection, in chronological order in the prompt.
+Allow 6,000 serialized characters for history and 14,000 for the whole
+payload. Keep chat.db out of backups, usage reports and review examples.
+The daily review timer purges expired turns and clears
 expired sessions, weekly plans, and route metrics and submitted examples
 older than the 35-day window. It saves a single previous-month aggregate.
 Keep review data, grants, sessions and weekly plans out of backups.

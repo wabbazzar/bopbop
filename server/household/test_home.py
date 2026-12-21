@@ -38,7 +38,14 @@ class Home(unittest.TestCase):
         self.assertEqual(web.STATE, base)
         web.limits.clear()
         with closing(web.connect()) as db:
-            for table in ["sessions", "users", "requests", "nights"]:
+            for table in [
+                "sessions",
+                "users",
+                "requests",
+                "nights",
+                "chat.turns",
+                "chat.head",
+            ]:
                 db.execute("DELETE FROM " + table)
             db.commit()
         for name in ("alpha", "beta"):
@@ -68,6 +75,8 @@ class Home(unittest.TestCase):
         self.headers = {"Origin": origin, "X-BopBop": "1"}
 
     def call(self, path, body=None):
+        if path == "chat" and body and "revision" not in body:
+            body = dict(body, revision=self.call("history").json["revision"])
         return self.client.open(
             "/api/" + path,
             base_url=origin,
@@ -193,4 +202,102 @@ class Home(unittest.TestCase):
             self.assertEqual(
                 conn.execute("select example from examples").fetchall(),
                 [("Edited test prompt",)],
+            )
+
+    def test_personal_history_and_context(self):
+        self.assertEqual(self.call("history").status_code, 401)
+        self.login()
+        with patch.object(
+            web, "bridge", return_value=({"reply": "<emote>happy</emote>ok"}, 200)
+        ) as send:
+            for i in range(5):
+                self.call("chat", {"message": f"test-{i}"})
+            self.call("chat", {"message": "How many unread in Gmail?"})
+            self.call("chat", {"message": "last", "history": "forged context"})
+            prompt = web.json.loads(send.call_args.args[1]["prompt"])
+            self.assertEqual(
+                prompt["prior_chat"],
+                [{"user": f"test-{i}", "reply": "ok"} for i in range(1, 5)],
+            )
+            history = self.call("history").json
+            self.assertEqual(len(history["turns"]), 7)
+            self.assertTrue(history["turns"][-2]["plain"])
+            self.assertEqual(
+                self.call("history", {"action": "delete", "revision": 1}).status_code,
+                409,
+            )
+            new = self.call("history", {"action": "new", "revision": 7}).json
+            self.assertEqual(new["turns"], history["turns"])
+            self.assertEqual(
+                self.call("chat", {"message": "old", "revision": 7}).status_code, 409
+            )
+            self.call("chat", {"message": "fresh"})
+            self.assertEqual(
+                web.json.loads(send.call_args.args[1]["prompt"])["prior_chat"], []
+            )
+            self.call("settings", {"service": "model", "model": "gemma3:12b"})
+            self.call("chat", {"message": "fresh model"})
+            self.assertEqual(
+                web.json.loads(send.call_args.args[1]["prompt"])["prior_chat"], []
+            )
+        with patch.object(web, "google_request", return_value={"ok": True}):
+            self.assertEqual(
+                self.call("google", {"action": "disconnect"}).status_code, 200
+            )
+        self.assertFalse(any(t["plain"] for t in self.call("history").json["turns"]))
+        self.login("beta")
+        self.assertEqual(self.call("history?name=alpha").json["turns"], [])
+        self.call("history", {"name": "alpha", "action": "delete", "revision": 0})
+        with closing(web.connect()) as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT count(*) FROM chat.turns WHERE owner='alpha'"
+                ).fetchone()[0],
+                8,
+            )
+
+    def test_delete_during_inference(self):
+        self.login()
+
+        def slow(route, body):
+            with closing(web.connect()) as db:
+                db.execute("INSERT INTO chat.head VALUES('alpha',1,1)")
+                db.commit()
+            return {"reply": "late"}, 200
+
+        with patch.object(web, "bridge", side_effect=slow):
+            self.assertEqual(self.call("chat", {"message": "test"}).status_code, 409)
+        self.assertEqual(self.call("history").json["turns"], [])
+        with patch.object(web, "bridge", return_value=({"error": "offline"}, 503)):
+            self.assertEqual(self.call("chat", {"message": "test"}).status_code, 503)
+        self.assertEqual(self.call("history").json["turns"], [])
+
+    def test_bounded_history(self):
+        self.login()
+        with patch.object(
+            web, "bridge", return_value=({"reply": "x" * 6001}, 200)
+        ) as send:
+            for i in range(31):
+                web.limits.clear()
+                self.assertEqual(
+                    self.call("chat", {"message": str(i)}).status_code, 200
+                )
+            self.assertEqual(
+                web.json.loads(send.call_args.args[1]["prompt"])["prior_chat"], []
+            )
+        history = self.call("history").json["turns"]
+        self.assertEqual(len(history), 30)
+        self.assertEqual(history[0]["user"], "1")
+        with closing(web.connect()) as db:
+            db.execute("UPDATE chat.turns SET stamp=0")
+            db.commit()
+        self.assertEqual(self.call("history").json["turns"], [])
+        if __package__:
+            from .review import expire_chats
+        else:
+            from review import expire_chats
+        expire_chats(web.date.today())
+        with closing(web.connect()) as db:
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM chat.turns").fetchone()[0], 0
             )

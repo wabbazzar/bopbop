@@ -48,6 +48,17 @@ def record(route, model, started, ok, counts):
         db.commit()
 
 
+def expire_chats(today):
+    path = Path(os.environ["STATE_DIRECTORY"]) / "chat.db"
+    if path.exists():
+        first = today - timedelta(days=34)
+        start = datetime.combine(first, datetime.min.time(), ZONE).timestamp()
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("DELETE FROM turns WHERE stamp<?", (start,))
+            db.commit()
+
+
 def report(today):
     first = today.replace(day=1)
     start = (first - timedelta(days=1)).replace(day=1)
@@ -91,6 +102,7 @@ if __name__ == "__main__":
             db.execute("DELETE FROM nights WHERE week<?", (str(today),))
             db.execute("DELETE FROM sessions WHERE expires<=?", (time.time(),))
             db.commit()
+    expire_chats(today)
     data = report(today)
     out = Path(os.environ["STATE_DIRECTORY"]) / "last-month.json"
     if (

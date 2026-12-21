@@ -192,4 +192,6 @@ def direct(q, p):
         return None
     if (" and " in text or "?" in text[:-1]) and len(parts) == 1:
         return None
+    if len(parts) > len(keys):
+        keys.append("brief")
     return ("+".join(keys) or "brief", "\n".join(dict.fromkeys(parts)))

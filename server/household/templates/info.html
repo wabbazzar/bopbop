@@ -29,7 +29,9 @@ nav a:first-child{background:#5142b5;color:white;padding:10px 22px;text-decorati
 <h2>Storage and deletion</h2>
 <p>The household server stores your Google identifier, email and refresh token together in an encrypted file. Brief results are cached in memory and refreshed on demand after five minutes. The account backup excludes Google credentials and brief results.</p>
 <p>Choose Settings → Disconnect under Google to remove your saved Google connection and clear its cached results. You can also revoke access in <a href="https://myaccount.google.com/connections" rel="noreferrer">Google Account connections</a>. Reload any open tabs to clear displayed data.</p>
-<p>Chat stays in tab memory until reload, sign-out or a new chat. We keep usage statistics without message text for 35 days and a monthly aggregate until the next report. If you explicitly submit an example, the household owner can read that text for up to 35 days. Avoid including personal information.</p>
+<p>The household server saves the most recent 30 completed exchanges per account for up to 35 calendar days, including answers to direct lookups. They are excluded from account backups. Signing out hides your history. Use Settings → Delete chat history to erase it. Connecting or disconnecting Google removes saved brief, date-night and Gmail lookups. Reload other devices to refresh their displays.</p>
+<p>New chat, model changes and connection changes reset the conversation context. The local model can use up to four earlier exchanges from your current chat and enabled app summaries. Direct lookups, including Google results, stay out of this context.</p>
+<p>We keep usage statistics without message text for 35 days and a monthly aggregate until the next report. If you explicitly submit an example, the household owner can read that text for up to 35 days. Avoid including personal information.</p>
 <p>For questions or deletion requests, contact the household owner using the support email on the Google consent screen.</p>
 {% else %}
 <h1>Your day at a glance</h1>
