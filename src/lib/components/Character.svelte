@@ -4,13 +4,15 @@
   import art from '../../../assets/pearl/art/pearl.svg?raw';
   import tracks from '../../../assets/pearl/motion.json';
 
-  let { emote = 'happy' }: { emote?: EmoteName } = $props();
+  type Pose = EmoteName | 'smiling';
+  let { emote = 'happy' }: { emote?: Pose } = $props();
   let stage: HTMLDivElement;
   let wink = $state(false);
   let reduced = $state(false);
   let pose = $derived(wink ? 'winking' : emote);
   let timer: ReturnType<typeof setTimeout>;
-  const mouths: Partial<Record<EmoteName, string>> = {
+  const mouths: Partial<Record<Pose, string>> = {
+    smiling:'M-15 16 Q0 34 15 16',
     laughing:'M-22 15 Q0 21 22 15 C18 49 -18 49 -22 15Z', angry:'M-15 30 Q0 10 15 30',
     scared:'M-10 24 A10 14 0 1 0 10 24 A10 14 0 1 0 -10 24', sleepy:'M-10 23 Q0 26 10 23',
     pouting:'M-9 20 Q10 21 0 26 Q12 32 -8 32', thinking:'M-13 22 q8 5 19 0',
@@ -18,10 +20,11 @@
     puzzled:'M-15 26 q6 -10 14 -4 t15 -4', alert:'M-7 23 a7 9 0 1 0 14 0 a7 9 0 1 0 -14 0',
     inspired:'M-15 18 Q0 21 15 18 Q0 50 -15 18Z', idling:'M-13 20 Q0 31 13 20'
   };
-  function eye(side: number, name: EmoteName) {
+  function eye(side: number, name: Pose) {
     const shape = (d:string) => '<path stroke="#402043" fill="none" stroke-width="6" stroke-linecap="round" d="'+d+'"/>';
     if (name === 'lovesick') return '<path fill="#df3979" d="M0 16 C-39 -8 -12 -25 0 -12 C12 -25 39 -8 0 16"/>';
     const lid = (d:string) => '<g transform="translate('+side*47+' 0)">'+shape(d)+'</g>';
+    if (name === 'smiling') return lid('M-14 4 C-10 -10 10 -10 14 4');
     if (name === 'laughing' || (name==='winking' && side===1)) return lid('M-14 4 Q0 -16 14 4');
     if (name === 'sleepy') return lid('M-14 0 Q0 14 14 0');
     const brow = name==='angry'||name==='motivated'||name==='concentrating' ? shape('M-15 -14 L14 -24')

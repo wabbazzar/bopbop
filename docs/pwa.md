@@ -10,6 +10,9 @@ The public sign-in screen opens a personal chat and a short list of connected
 apps. Pearl floats above the composer and shrinks when messages need space.
 On desktop, account summaries sit beside chat. On mobile they move below it,
 then give way to the keyboard and thread. The header retains Settings and TV.
+After replies, Pearl settles into a smile with crescent eyes. Settings puts
+connected apps beside Google and chat controls at widths of 820px and up.
+On smaller screens the sections stack in a single scrollable sheet.
 Controls use the system font, a 16px input size and 44px touch targets.
 Sky #e0f2ff frames the character. Sheets use #f9faff with #202644 text,
 #4d5978 secondary labels, #5142b5 actions and #09644f status text.

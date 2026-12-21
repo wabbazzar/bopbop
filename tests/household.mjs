@@ -54,11 +54,38 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await click('Settings');
     await expect(p.getByRole('switch',{name:'Memos'})).toHaveCount(name==='alpha'?1:0);
     await expect(p.getByRole('button',{name:'Connect Google',exact:true})).toBeEnabled();
+    const settingsSize = async () => {
+      await expect.poll(()=>p.getByRole('dialog').evaluate(d=>d.getBoundingClientRect().height<=innerHeight-23)).toBe(true);
+      const size = await p.getByRole('dialog').evaluate(dialog => ({
+        width: dialog.offsetWidth, height: dialog.offsetHeight,
+        headingLines: dialog.querySelector('h2').offsetHeight / parseFloat(getComputedStyle(dialog.querySelector('h2')).lineHeight),
+        horizontal: dialog.scrollWidth > dialog.clientWidth,
+        columns: getComputedStyle(dialog.querySelector('.settings-grid')).gridTemplateColumns.split(' ').length
+      }));
+      console.log('settings dimensions', size);
+      expect(size.headingLines).toBeCloseTo(1, 1);
+      expect(size.horizontal).toBe(false);
+      expect(size.columns).toBe(width >= 820 ? 2 : 1);
+      if (width >= 820) expect(size.width).toBeGreaterThan(size.height);
+    };
+    await settingsSize();
     await shot('settings');
     await click('Close');
     await p.goto(origin+'/?code=fixture&state=test-state');
     await expect(p.getByText(name+'@example.com')).toBeVisible();
     expect(p.url()).toBe(origin+'/');
+    await settingsSize();
+    await expect(p.getByRole('button',{name:'Close',exact:true})).toBeFocused();
+    await shot('linked');
+    const small=width>820 ? {width:1024,height:700} : {width:320,height:568};
+    await p.setViewportSize(small);
+    await expect(p.getByRole('dialog')).toBeVisible();
+    await settingsSize();
+    await shot('small');
+    await p.setViewportSize({width,height});
+    await p.emulateMedia({colorScheme:'dark'});
+    await shot('dark');
+    await p.emulateMedia({colorScheme:'light'});
     await click('Disconnect');
     await expect(p.getByRole('button',{name:'Connect Google',exact:true})).toBeVisible();
     await expect(p.getByRole('switch', { name: 'Quizly' })).toHaveCount(name === 'alpha' ? 1 : 0);
@@ -80,9 +107,18 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await p.getByLabel('Message', { exact: true }).fill('Hello');
     await click('Send message');
     await expect(p.locator('article')).toHaveText('Local answer');
+    const face = p.locator('.portrait #pearl-face');
+    await expect(face).toHaveAttribute('data-expression','smiling');
+    await expect(face.locator('#pearl-open ellipse')).toHaveCount(0);
+    await shot('response');
+    await p.getByLabel('Message',{exact:true}).fill('Wink');
+    await click('Send message');
+    await expect(face).toHaveAttribute('data-expression','winking');
+    await expect(face).toHaveAttribute('data-expression','smiling');
     await p.getByLabel('Message',{exact:true}).fill('whats our latest movie added to jellyfin?');
     await click('Send message');
     await expect(p.locator('article').last()).toContainText(name==='alpha'?'Sample Movie':'unavailable');
+    await expect(face).toHaveAttribute('data-expression','smiling');
     await click('Settings');
     await click('Sign out');
     await expect(p.getByLabel('Username')).toBeVisible();

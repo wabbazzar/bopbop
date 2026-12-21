@@ -46,8 +46,8 @@ article{padding:16px 20px;background:var(--card);border-radius:20px 20px 20px 4p
 article p{margin:.45em 0;color:inherit;font-size:16px}article a{color:var(--accent-link)}article pre{white-space:pre-wrap}article h1,article h2{font-size:19px}
 dialog{background:var(--solid);color:var(--ink);padding:0 22px 24px;width:min(500px,95vw);overscroll-behavior:contain;scroll-padding-top:78px;overflow:auto}
 dialog::backdrop{background:#17172f75}.sheet-head{position:sticky;top:0;background:var(--solid);justify-content:space-between;padding:14px 0 12px;z-index:2;border-bottom:1px solid var(--line)}
-.sheet-head button{padding:0;width:44px}.row,.app-line{padding:12px 0;border-bottom:1px solid var(--line);justify-content:space-between}
-.row button{padding:10px 12px}button[aria-checked=true]{background:var(--good);color:white}button[aria-checked=true]:hover:enabled{background:#095542}
+.sheet-head .dismiss{order:1;padding:0;width:44px;flex-shrink:0}.row,.app-line{padding:12px 0;border-bottom:1px solid var(--line);justify-content:space-between}
+.row button{padding:10px 12px}
 select{margin-bottom:10px}.controls{margin-top:14px;flex-wrap:wrap}.controls input{flex:1}.app-line{padding:5px 0}.app-line button:first-child{flex:1;justify-content:start;background:none;border:0}
 @media(max-width:760px){
   .welcome{display:flex;flex-direction:column;gap:18px;padding:20px 0;width:min(400px,100%)}
@@ -93,3 +93,41 @@ dialog textarea.sample{display:block;width:100%;padding:10px;min-height:100px;bo
 .info-links{display:flex;justify-content:center;gap:22px;margin-top:12px}
 .info-links a,dialog small a{color:var(--accent-link);font-size:14px;text-underline-offset:3px}
 .info-links a{display:inline-flex;align-items:center;min-height:44px}
+
+.sheet-head .account{display:flex;align-items:center;gap:8px;margin-left:auto;margin-right:12px;font-size:15px}
+.account .avatar{display:grid;place-items:center;border-radius:50%;width:32px;height:32px;color:#483f95;background:#e4dbff;font-weight:700}
+.account button{padding:0 9px}
+.settings-grid section{min-width:0;padding-top:20px}
+.settings-grid h3,.model{margin:0 0 6px;font-size:17px;font-weight:700;letter-spacing:-.02em}
+.settings-grid p{font-size:14px;line-height:1.45}
+.settings-grid p+p{margin-top:10px}
+.settings-grid h3:not(:first-child){margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
+.settings-grid select{margin:3px 0 0}
+.settings-grid small{display:block;line-height:1.45}
+.settings-grid .sync{margin-top:10px}
+.settings-grid .google-controls{margin:12px 0;gap:8px}
+.google-controls b{font-size:14px;min-width:0;flex:1 1 140px}
+.settings-grid .row{padding:4px 0;gap:11px;min-height:53px}
+.settings-grid .row div{line-height:1.25}
+.settings-grid .row b{font-size:15px}
+.settings-grid .row p{font-size:13px;margin-top:1px}
+.settings-grid .row i{width:36px;height:36px}
+.settings-grid .row:first-of-type{margin-top:7px}
+.settings-grid [role=switch]{flex:none;position:relative;width:51px;height:44px;border:0;padding:0;background:none;box-shadow:none}
+.settings-grid [role=switch]::before,.settings-grid [role=switch]::after{position:absolute;content:'';border-radius:18px}
+.settings-grid [role=switch]::before{width:43px;height:25px;background:#727c94}
+.settings-grid [role=switch]::after{width:19px;height:19px;background:white;transform:translateX(-9px);box-shadow:0 1px 3px #151d4644}
+.settings-grid [aria-checked=true]::before{background:var(--good)}
+.settings-grid [aria-checked=true]::after{transform:translateX(9px)}
+@media(prefers-reduced-motion:no-preference){.settings-grid [role=switch]::after{transition:transform .16s ease-out}}
+@media(min-width:820px){
+  dialog.settings{width:min(960px,94vw);padding:0 28px 20px}
+  .settings-grid{display:grid;grid-template-columns:1fr 1.15fr;grid-template-rows:auto 1fr;column-gap:28px}
+  .settings-grid .connections{grid-column:2;grid-row:1/3;border-left:1px solid var(--line);padding-left:28px}
+  .settings-grid section:last-child{border-top:1px solid var(--line);margin-top:18px}
+  .settings-grid summary{font-size:14px}
+}
+@media(max-width:819px){.settings-grid section+section{margin-top:10px;border-top:1px solid var(--line)}}
+@media(max-width:480px){.account .avatar{display:none}.sheet-head .account{gap:2px;margin-right:4px;font-size:14px}.account b{max-width:22vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+.settings .sheet-head h2,.account button{flex:none;white-space:nowrap}
+@media(max-width:370px){.account b{display:none}.sheet-head .account{margin-right:0}.account button{padding:0 4px}}

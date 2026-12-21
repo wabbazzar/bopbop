@@ -14,7 +14,8 @@ from werkzeug.serving import make_server
 
 def bridge(route, body):
     if route == "chat":
-        return {"reply": "<emote>happy</emote>Local answer"}, 200
+        mood = "winking" if json.loads(body["prompt"])["message"] == "Wink" else "alert"
+        return {"reply": f"<emote>{mood}</emote>Local answer"}, 200
     return {"apps": ["YouTube"], "app": "Home", "power": True}, 200
 
 

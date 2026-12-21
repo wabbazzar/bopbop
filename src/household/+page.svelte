@@ -13,8 +13,8 @@
     ,{key:'jellyfin',title:'Jellyfin',url:'',about:'Latest movie and library count',icon:'M12 3 2 20h20L12 3Zm0 8-3 5h6l-3-5Z'},
     {key:'immich',title:'Immich',url:'',about:'Photo and video counts · Tailscale',icon:'M3 5h18v14H3zM3 16l6-6 7 7 3-3 2 2M16 8a1 1 0 1 0 .1 0'},
     {key:'folio',title:'Folio',url:'',about:'Library and reading progress · Tailscale',icon:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'},
-    {key:'memos',title:'Memos',url:'',about:'Note totals and latest edit · Tailscale',icon:'M4 3h16v13l-5 5H4zM8 9h8M8 13h6M15 21v-5h5'},
-    {key:'signal',title:'Signal',url:'',about:'Bridge health and last BopBop activity',icon:'M5 17a9 9 0 1 1 4 3l-6 1 2-4Z'}
+    {key:'memos',title:'Memos',url:'',about:'Note counts and latest edit · Tailscale',icon:'M4 3h16v13l-5 5H4zM8 9h8M8 13h6M15 21v-5h5'},
+    {key:'signal',title:'Signal',url:'',about:'Bridge health and last activity date',icon:'M5 17a9 9 0 1 1 4 3l-6 1 2-4Z'}
   ];
   const tvIcon='M3 5h18v13H3zM8 21h8m-4-3v3';
   type Brief={until:string,shared?:boolean,monday:boolean,date:string,day:string[],week:string[],night:string,google:{ready:boolean,linked:boolean,account:string,issue:string,mail:number|null}};
@@ -25,7 +25,13 @@
   let profile = $state<Profile|null>(null), tv = $state<TV|null>(null);
   let username=$state(''),password=$state(''),next=$state(''),setup=$state(false);
   let checking=$state(true),working=$state(false),thinking=$state(false),error=$state(''),notice=$state('');
-  let turns=$state<Turn[]>([]),draft=$state(''),title=$state(''),pose=$state<EmoteName>('happy');
+  let turns=$state<Turn[]>([]),draft=$state(''),title=$state(''),pose=$state<EmoteName|'smiling'>('happy');
+  // Keep playful reactions brief. A new question cancels the previous timer.
+  $effect(()=>{
+    if(!turns.length || thinking || pose==='smiling' || error)return;
+    const settle=setTimeout(()=>pose='smiling',1400);
+    return ()=>clearTimeout(settle);
+  });
   let sheet = $state<HTMLDialogElement>(), transcript = $state<HTMLDivElement>(), prompt = $state<HTMLTextAreaElement>();
   let exampleText=$state('');
   let nightTitle=$state(''),nightDay=$state('');
@@ -164,9 +170,11 @@
     try{
       const data=await api('chat',{message,history});
       if(session?.csrf!==current)return;
-      pose='happy';
+      pose='smiling';
       if(data.plain){turns[turns.length-1].plain=true;turns[turns.length-1].reply=data.reply;return}
-      const strip=new EmoteStripper(name=>pose=name);
+      const strip=new EmoteStripper(name=>{
+        if(['winking','laughing','lovesick','puzzled','sleepy'].includes(name))pose=name;
+      });
       turns[turns.length-1].reply=strip.feed(data.reply)+strip.flush();
     }catch(e){
       if(session?.csrf===current){turns=turns.slice(0,-1);draft ||= message;failure(e)}
@@ -264,8 +272,17 @@
   {/if}
 </div>
 
-<dialog bind:this={sheet} aria-labelledby="sheet-title" style:max-height={frame.height?Math.max(frame.height-24,140)+'px':'94dvh'} onclose={()=>{notice=error=''}}>
-  <div class="sheet-head"><h2 id="sheet-title">{tab==='tv'?'Living room TV':tab==='brief'?'Morning brief':'Settings'}</h2><button aria-label="Close" onclick={()=>sheet?.close()}>{@render icon('M6 6l12 12M18 6 6 18')}</button></div>
+<dialog class={{settings:tab==='settings'}} bind:this={sheet} aria-labelledby="sheet-title" style:max-height={frame.height?Math.max(frame.height-24,140)+'px':'94dvh'} onclose={()=>{notice=error=''}}>
+  <div class="sheet-head"><h2 id="sheet-title">{tab==='tv'?'Living room TV':tab==='brief'?'Morning brief':'Settings'}</h2>
+    <button class="dismiss" aria-label="Close" onclick={()=>sheet?.close()}>{@render icon('M6 6l12 12M18 6 6 18')}</button>
+    {#if tab==='settings' && session}
+      <div class="account">
+        <span class="avatar" aria-hidden="true">{displayName.slice(0,1)}</span>
+        <b>{displayName}</b>
+        <button class="link" disabled={signingOut} onclick={logout}>{signingOut?'Signing out…':'Sign out'}</button>
+      </div>
+    {/if}
+  </div>
   {@render feedback()}
   {#if profile && tab==='brief'}
     <div class="controls">
@@ -293,38 +310,45 @@
     {#if profile.services.bopthere.state==='connected'}<a class="more" href="https://bopthere.com" target="_blank" rel="noreferrer">Open BopThere ↗</a>{/if}
     <button class="link" onclick={()=>panel('settings')}>Manage connections</button>
   {:else if profile && tab==='settings'}
-    <div class="row"><b>{displayName}</b><button disabled={signingOut} onclick={logout}>{signingOut?'Signing out…':'Sign out'}</button></div>
-    <h3>Gmail &amp; Google Calendar</h3>
-    <p>Show your unread inbox count and primary calendar in your daily brief. Mondays include the week ahead. BopBop looks back 90 days for date nights.</p>
-    <div class="controls">
-      {#if profile.brief.google.linked}<b>{profile.brief.google.account}</b><button onclick={()=>google('disconnect')} disabled={working}>Disconnect</button>{/if}
-      {#if !profile.brief.google.linked || profile.brief.google.issue}<button class="primary" disabled={working||!profile.brief.google.ready} onclick={()=>google('start')}>{profile.brief.google.linked?'Reconnect Google':'Connect Google'}</button>{/if}
+    <div class="settings-grid">
+      <section aria-label="Google account">
+        <h3>Gmail &amp; Google Calendar</h3>
+        <p>Your morning brief includes unread mail counts and events. BopBop checks the past 90 days for date-night ideas.</p>
+        <div class="controls google-controls">
+          {#if profile.brief.google.linked}<b>{profile.brief.google.account}</b><button onclick={()=>google('disconnect')} disabled={working}>Disconnect</button>{/if}
+          {#if !profile.brief.google.linked || profile.brief.google.issue}<button class="primary" disabled={working||!profile.brief.google.ready} onclick={()=>google('start')}>{profile.brief.google.linked?'Reconnect Google':'Connect Google'}</button>{/if}
+        </div>
+        {#if profile.brief.google.issue}<p class="entry">{profile.brief.google.issue}</p>{/if}
+        <small>Read-only. Email bodies stay in Gmail. {#if !profile.brief.google.linked || profile.brief.google.issue}Linking clears this chat. {/if} <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a></small>
+      </section>
+      <section class="connections" aria-label="Connections">
+        <h3>Connected apps</h3>
+        <p>Choose which summaries to include in local chat.</p>
+        {#each services as item}
+          {#if profile.services[item.key].state!=='unlinked'||item.key==='quizly'}
+          <div class="row"><i class={item.key}>{@render icon(item.icon)}</i><div><b>{item.title}</b><p>{profile.services[item.key].state==='unlinked'?'No linked account':profile.services[item.key].state==='unavailable'?'Summary unavailable':item.about}</p></div>
+          {#if profile.services[item.key].state!=='unlinked'}<button role="switch" aria-label={item.title} aria-checked={profile.services[item.key].state!=='off'} disabled={working||thinking} onclick={()=>change({service:item.key,enabled:profile?.services[item.key].state==='off'})}></button>{/if}</div>
+          {/if}
+        {/each}
+        <div class="row"><i>{@render icon(tvIcon)}</i><div><b>Sony TV</b><p>Shared remote and app requests</p></div><button role="switch" aria-label="TV connection" aria-checked={tvOn} disabled={working||thinking} onclick={()=>change({service:'tv',enabled:!tvOn})}></button></div>
+        {#if profile.asof}<small class="sync">Last sync {new Date(profile.asof*1000).toLocaleTimeString()}</small>{/if}
+      </section>
+      <section aria-label="Chat and privacy">
+        <label class="model">Local chat model<select value={profile.model} disabled={working||thinking} onchange={e=>change({service:'model',model:e.currentTarget.value})}>
+          <option value="qwen3:4b">Qwen 3 · 4B</option><option value="gemma3:12b">Gemma 3 · 12B</option></select></label>
+        <small>Changing your model or connections starts a new chat.</small>
+        <h3>Chat &amp; privacy</h3>
+        <p>Chats clear on reload, sign-out or a new chat. Google brief details stay out of model prompts unless you type them.</p>
+        <p>Ice keeps 35 days of usage statistics without names or chat text. Each monthly report replaces the previous one.</p>
+        <details><summary>Share an example for review</summary>
+          <form onsubmit={e=>{e.preventDefault();submitExample()}}>
+            <p>Optional. Only the text you type below is saved for the owner to review on Ice for up to 35 days. Leave out personal details and passwords.</p>
+            <label>Question and expected result<textarea class="sample" rows="3" bind:value={exampleText} required minlength="5" maxlength="500"></textarea></label>
+            <button class="primary" disabled={working||exampleText.trim().length<5}>Save example for review</button>
+          </form>
+        </details>
+      </section>
     </div>
-    {#if profile.brief.google.issue}<p class="entry">{profile.brief.google.issue}</p>{/if}
-    <small>Read-only. No email bodies or calendar edits. Linking takes you to Google and clears this chat. <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a></small>
-    <h3>Connected apps</h3>
-    <p>Enabled summaries are included in local chat. Switching a connection or model starts a fresh chat.</p>
-    {#each services as item}
-      {#if profile.services[item.key].state!=='unlinked'||item.key==='quizly'}
-      <div class="row"><i class={item.key}>{@render icon(item.icon)}</i><div><b>{item.title}</b><p>{profile.services[item.key].state==='unlinked'?'No linked account':profile.services[item.key].state==='off'?'Disconnected':readable(profile.services[item.key].summary)||'Summary unavailable'}</p>{#if profile.services[item.key].state==='off'}<small>{item.about}</small>{/if}</div>
-      {#if profile.services[item.key].state!=='unlinked'}<button role="switch" aria-label={item.title} aria-checked={profile.services[item.key].state!=='off'} disabled={working||thinking} onclick={()=>change({service:item.key,enabled:profile?.services[item.key].state==='off'})}>{profile.services[item.key].state==='off'?'Off':'On'}</button>{/if}</div>
-      {/if}
-    {/each}
-    {#if profile.asof}<small>Last sync {new Date(profile.asof*1000).toLocaleTimeString()}</small>{/if}
-    <div class="row"><i>{@render icon(tvIcon)}</i><div><b>Sony TV</b><p>Shared remote and app requests</p></div><button role="switch" aria-label="TV connection" aria-checked={tvOn} disabled={working||thinking} onclick={()=>change({service:'tv',enabled:!tvOn})}>{tvOn?'On':'Off'}</button></div>
-    <label>Local chat model<select value={profile.model} disabled={working||thinking} onchange={e=>change({service:'model',model:e.currentTarget.value})}>
-      <option value="qwen3:4b">Qwen 3 · 4B</option><option value="gemma3:12b">Gemma 3 · 12B</option></select></label>
-    <h3>Chat &amp; privacy</h3>
-    <p>Chats stay in this tab until you reload, sign out or start fresh. Local chat sees enabled summaries. Google brief details stay out of model prompts unless you type them.</p>
-    <p>For monthly reviews, Ice keeps 35 days of route, model, timing, token and response statistics without names or message text. The previous month’s aggregate is replaced monthly.</p>
-    <details><summary>Share an example for review</summary>
-      <form onsubmit={e=>{e.preventDefault();submitExample()}}>
-        <p>Optional. Only the text you type below is saved for the owner to review on Ice for up to 35 days. Leave out personal details and passwords.</p>
-        <label>Question and expected result<textarea class="sample" rows="3" bind:value={exampleText} required minlength="5" maxlength="500"></textarea></label>
-        <button class="primary" disabled={working||exampleText.trim().length<5}>Save example for review</button>
-      </form>
-    </details>
-    {#if profile.services.signal.state!=='unlinked'}<p>Private app links require your home network or Tailscale. Signal shows connection health and activity dates only.</p>{/if}
   {:else if tab==='tv'}
     <p role="status">{working?'Contacting the Sony…':tv?tvText():'Check the TV connection.'}</p>
     <div class="controls">
