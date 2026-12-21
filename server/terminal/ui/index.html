@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#101225" />
+    <title>BopBop Terminal</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/app.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <section id="gate">
+      <img alt="" src="/mark.svg" width="54" />
+      <p class="eyebrow">BopBop</p>
+      <h1>Terminal</h1>
+      <p id="guide" role="status">Checking your connection…</p>
+      <button id="auth" class="primary" hidden>Unlock with passkey</button>
+    </section>
+    <main hidden>
+      <aside>
+        <header>
+          <img alt="" src="/mark.svg" width="30" /><strong>BopBop</strong
+          ><button id="lock">Lock</button>
+        </header>
+        <div class="section">
+          <h2>Sessions</h2>
+          <button class="primary" id="new">＋ New</button>
+        </div>
+        <div id="list"></div>
+        <footer>
+          <span id="count"></span><button id="refresh">Refresh</button>
+        </footer>
+      </aside>
+      <section id="desk">
+        <header>
+          <button id="menu" aria-label="Sessions">☰</button>
+          <div class="target">
+            <strong id="title">Terminal</strong
+            ><small id="state" role="status"></small>
+          </div>
+          <button id="smaller" aria-label="Smaller text">A−</button
+          ><button id="larger" aria-label="Larger text">A+</button>
+          <button id="manage" aria-label="Manage session">•••</button
+          ><button id="detach" aria-label="Detach">×</button>
+        </header>
+        <div id="empty">
+          <img alt="" src="/mark.svg" width="46" />
+          <h2>Pick up a session</h2>
+          <p>Choose a running agent or start a new one.</p>
+          <button id="start" class="primary">New session</button>
+        </div>
+        <div id="screen" hidden><div id="terminal"></div></div>
+        <button id="jump" hidden>Jump to live ↓</button>
+        <div id="actions" hidden>
+          <div id="keys"></div>
+          <div class="input">
+            <button id="attach" aria-label="Attach image" title="Attach image">
+              ＋
+            </button>
+            <input type="file" id="file" accept="image/*" hidden />
+            <textarea
+              id="draft"
+              aria-label="Message"
+              placeholder="Type or paste…"
+              rows="1"
+              maxlength="10000"
+              autocapitalize="off"
+              spellcheck="false"
+            ></textarea>
+            <button id="insert" class="primary">Insert</button>
+          </div>
+          <div id="preview" hidden>
+            <img alt="Attachment" /><small id="caption"></small
+            ><button id="remove">Remove</button>
+          </div>
+        </div>
+      </section>
+    </main>
+    <dialog id="create">
+      <form>
+        <header>
+          <h2>New session</h2>
+          <button type="button" id="cancel" aria-label="Close">×</button>
+        </header>
+        <label
+          >Start with<select id="agent">
+            <option value="codex">Codex</option>
+            <option value="claude">Claude</option>
+            <option value="local">Local model</option>
+            <option value="shell">Shell</option>
+          </select></label
+        >
+        <label id="modelField" hidden
+          >Ollama model<select id="model"></select
+        ></label>
+        <label>Project<select id="project"></select></label>
+        <label
+          >Session name<input
+            id="name"
+            maxlength="36"
+            pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{0,35}"
+            required
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+        /></label>
+        <p id="problem" role="alert"></p>
+        <button class="primary">Start session</button>
+      </form>
+    </dialog>
+    <dialog id="manageBox">
+      <header>
+        <h2>Manage session</h2>
+        <button id="closeManage" aria-label="Close">×</button>
+      </header>
+      <p id="which"></p>
+      <button id="rename">Rename</button> <button id="end">End session</button>
+    </dialog>
+    <p id="toast" role="status" hidden></p>
+  </body>
+</html>
