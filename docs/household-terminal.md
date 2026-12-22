@@ -1,7 +1,8 @@
 # Household terminal
 
-The household header offers the operator a Terminal shortcut. This is a separate
-private web app. Anyone operating it has a real shell with the desktop user's
+The household header offers the operator a Terminal shortcut. The private web app
+opens in a full-height frame inside the household page. BopBop at the
+top returns to chat. The private origin owns all terminal data and input. Anyone operating it has a real shell with the desktop user's
 privileges. Its service must stay off the public origin.
 
 ## Operation
@@ -18,11 +19,14 @@ or when the terminal daemon restarts.
   Ollama model or the shell. Projects are direct subdirectories of the code
   directory or Home. The launcher uses the installed CLI's normal permissions.
 - Tap the terminal to type directly. The message field stages text and one
-  image at a time. Review the target, tap Insert, then Enter. In a regular
-  shell, multiline pastes can execute commands and require confirmation.
-  The keyboard strip scrolls horizontally. Use Prefix then a tmux command
-  or Scroll for copy mode. Swipe the title bar to move among pins.
-- A shared desktop remains at its own resolution. Pan to see the full window.
+  image at a time. Send and Enter submit the draft. Shift+Enter adds a
+  newline. Insert pastes without pressing Return. Multiline pastes require
+  confirmation because a shell can execute pasted lines. Swipe down on the
+  terminal to see earlier messages. History also scrolls up. Back to live
+  returns to current output. Swipe the title bar to move among pins.
+- The terminal requests a fresh grid on attach, rotation, keyboard and
+  text-size changes. With the default latest-client sizing policy the
+  desktop shares the phone grid until the phone disconnects.
   Choosing another active window or pane can also change the desktop view.
   Detach closes only the browser client. The menu offers rename and a
   separate End session action with exact session-name confirmation.
@@ -50,7 +54,8 @@ or when the terminal daemon restarts.
    Keep the test fixture out of service units.
 2. Install the user unit from templates/household/bop-terminal.service.
    Set TERM_LOGIN to the exact permitted Tailscale user login, TERM_ORIGIN
-   to the HTTPS Serve origin including port, and PATH to the operator's tmux,
+   to the HTTPS Serve origin including port, TERM_PARENT to the exact HTTPS
+   household origin without a trailing slash, and PATH to the operator's tmux,
    agent CLI and system directories in the private site file. Adjust paths in
    the unit to the installation. Use a root-owned tailscaled Serve proxy
    forwarding directly to the private UNIX socket. Verify the forwarded host
@@ -69,6 +74,20 @@ or when the terminal daemon restarts.
    moves the passkey record out of the state directory and restarts. Enroll
    again from the household owner account. The record contains the credential
    ID, public key and signature counter. No private passkey material is kept.
+
+## Embedded terminal
+
+Only /inside admits the configured parent under frame-ancestors. The root
+document denies framing. The household shell permits only the private
+origin in frame-src. The only message from the frame is a readiness signal
+whose source and origin the shell validates. The embedded passkey flow uses
+a Secure, HttpOnly, partitioned cookie and the existing device proof. A
+browser without embedded authentication can open the standalone terminal
+from the unlock screen. Allow access to the local network when prompted.
+
+The disposable fixture exercises a separate parent site, passkey unlock,
+shared 212-column client, WebKit text zoom and rotation, shell copy mode,
+and native wheel input for a mouse-aware alternate-screen program.
 
 ## Design review
 

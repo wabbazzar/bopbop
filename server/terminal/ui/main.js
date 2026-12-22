@@ -13,7 +13,12 @@ const $ = (s) => document.querySelector(s),
   draft = $("#draft");
 const phone = matchMedia("(max-width:740px)");
 const launch = location.hash.slice(1);
-history.replaceState(null, "", "/");
+const embedded = window.top !== window;
+if (embedded) {
+  document.documentElement.classList.add("embedded");
+  parent.postMessage("terminal-ready", "*");
+}
+history.replaceState(null, "", location.pathname);
 const view = (sessionStorage.view ||= crypto.randomUUID());
 let live = false,
   rows = [],
@@ -29,10 +34,7 @@ let lastSeen = 0,
   lastList = 0,
   busy = false,
   toastTimer,
-  staged,
-  shared = false,
-  width = 0,
-  height = 0;
+  staged;
 let pins = JSON.parse(localStorage.pins || "[]"),
   ctrl = false,
   alt = false;
@@ -62,6 +64,10 @@ function gate() {
   main.hidden = true;
   $("#gate").hidden = false;
   $("#auth").hidden = false;
+  if (embedded) {
+    $("#separate").href = "/#" + launch;
+    $("#separate").hidden = false;
+  }
   $("#guide").textContent = "Use your passkey to access the terminals on Ice.";
   $("#list").replaceChildren();
   rows = [];
@@ -70,17 +76,21 @@ function gate() {
   $("#title").textContent = "Terminal";
   $("#create").close();
   $("#manageBox").close();
+  $("#ask").close("cancel");
 }
 $("#auth").onclick = async () => {
   $("#auth").disabled = true;
   try {
-    const data = await api("options", { launch });
+    const data = await api("options", { launch, embedded });
     const method = data.register ? startRegistration : startAuthentication;
     const credential = await method({ optionsJSON: data.options });
     localStorage.proof = (
       await api("verify", { ref: data.ref, credential })
     ).proof;
     await open();
+    if (!$("#gate").hidden)
+      $("#guide").textContent =
+        "Unable to keep the private session here. Open Terminal separately to continue.";
   } catch (e) {
     $("#guide").textContent =
       e.status === 428
@@ -257,17 +267,44 @@ function clearDraft() {
   $("#preview img").removeAttribute("src");
   $("#preview").hidden = true;
 }
+// Browsers suppress native confirm/prompt inside a cross-origin frame.
+function ask(message, initial) {
+  if (!embedded)
+    return initial === undefined ? confirm(message) : prompt(message, initial);
+  const dialog = $("#ask"),
+    entry = $("#answer");
+  if (dialog.open) return false;
+  $("#question").textContent = message;
+  entry.hidden = initial === undefined;
+  entry.value = initial ?? "";
+  dialog.returnValue = "cancel";
+  dialog.showModal();
+  if (!entry.hidden) entry.focus();
+  return new Promise((resolve) =>
+    dialog.addEventListener(
+      "close",
+      () =>
+        resolve(
+          dialog.returnValue === "ok"
+            ? entry.hidden
+              ? true
+              : entry.value
+            : false,
+        ),
+      { once: true },
+    ),
+  );
+}
 function changeAllowed() {
   return (
-    !(draft.value || staged) ||
-    confirm("Discard the message you haven’t inserted?")
+    !(draft.value || staged) || ask("Discard the message you haven’t inserted?")
   );
 }
 function status(text, ready = false) {
   live = ready;
   $("#state").textContent = text;
   $("#state").className = ready ? "live" : "warning";
-  $("#insert").disabled = !ready;
+  $("#send").disabled = $("#insert").disabled = !ready || submitting;
 }
 function shutdown() {
   generation++;
@@ -287,6 +324,10 @@ function shutdown() {
   term = null;
   fit = null;
   $("#terminal").replaceChildren();
+  scrollSteps = queuedSteps = 0;
+  copying = false;
+  clearTimeout(scrollTimer);
+  scrollTimer = null;
   $("#jump").hidden = true;
 }
 function detach() {
@@ -301,8 +342,8 @@ function detach() {
   main.classList.remove("closed");
   render();
 }
-$("#detach").onclick = () => {
-  if (changeAllowed()) detach();
+$("#detach").onclick = async () => {
+  if (await changeAllowed()) detach();
 };
 const manager = $("#manageBox");
 $("#manage").onclick = () => {
@@ -313,7 +354,7 @@ $("#manage").onclick = () => {
   for (const action of ["rename", "end"]) {
     $("#" + action).onclick = async () => {
       manager.close();
-      const reply = prompt(
+      const reply = await ask(
         action === "rename"
           ? "Name this session"
           : "End every window and running process in “" +
@@ -344,17 +385,17 @@ $("#menu").onclick = () => {
   update();
   resize();
 };
-function select(id) {
+async function select(id) {
   const r = rows.find((r) => r.id === id);
   if (!r) return;
   if (id !== current) {
-    if (!changeAllowed()) return;
+    if (!(await changeAllowed())) return;
     if (
       !r.active &&
       r.attached &&
-      !confirm(
+      !(await ask(
         "Selecting this pane also changes the active view in attached tmux clients. Continue?",
-      )
+      ))
     )
       return;
     shutdown();
@@ -382,19 +423,15 @@ function retryLater() {
 }
 function size() {
   if (!fit || !screen.clientWidth) return;
-  $("#terminal").style.width = "100%";
-  $("#terminal").style.height = "100%";
+  // Size the actual PTY, including shared sessions, to the available screen.
+  // Using the desktop's grid here makes the cursor pan beyond the phone edge.
   const dims = fit.proposeDimensions();
-  if (!dims) return;
-  if (shared) {
-    const cell = term.element.querySelector(".xterm-screen");
-    const w = cell.offsetWidth / term.cols,
-      h = cell.offsetHeight / term.rows;
-    $("#terminal").style.width = Math.ceil(w * width + 16) + "px";
-    $("#terminal").style.height = Math.ceil(h * height) + "px";
-    term.resize(width, height);
-  } else term.resize(dims.cols, dims.rows);
-  if (live) sendJSON(shared ? { cols: width, rows: height } : dims);
+  if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows))
+    return;
+  dims.cols = Math.max(2, Math.min(420, dims.cols));
+  dims.rows = Math.max(2, Math.min(140, dims.rows));
+  term.resize(dims.cols, dims.rows);
+  if (live) sendJSON(dims);
   return dims;
 }
 let frame;
@@ -462,30 +499,12 @@ async function connect(takeover = false) {
         cursor: "#b6adff",
       },
     });
-    shared = false;
     fit = new FitAddon();
     term.loadAddon(fit);
     term.open($("#terminal"));
     term.onData(write);
     term.onScroll(() => {
-      $("#jump").hidden =
-        !term || term.buffer.active.viewportY === term.buffer.active.baseY;
-    });
-    term.onCursorMove(() => {
-      if (!shared || !term || !$("#jump").hidden || !live) return;
-      const a = term.buffer.active,
-        x = (a.cursorX * $("#terminal").clientWidth) / term.cols,
-        y = (a.cursorY * $("#terminal").clientHeight) / term.rows;
-      if (
-        x < screen.scrollLeft ||
-        x + 20 > screen.scrollLeft + screen.clientWidth
-      )
-        screen.scrollLeft = Math.max(0, x - screen.clientWidth * 0.6);
-      if (
-        y < screen.scrollTop ||
-        y + 26 > screen.scrollTop + screen.clientHeight
-      )
-        screen.scrollTop = Math.max(0, y - screen.clientHeight * 0.72);
+      updateJump();
     });
     const dims = size() || { cols: 80, rows: 24 };
     const socket = (ws = new WebSocket("wss://" + location.host + "/stream"));
@@ -505,14 +524,15 @@ async function connect(takeover = false) {
       if (msg.ready) {
         attempts = 0;
         status("Live", true);
+        resize();
         if (!phone.matches && !draft.value) term.focus();
       }
       if (msg.ack) pending = Math.max(0, pending - 1);
       if (msg.cols) {
-        width = msg.cols;
-        height = msg.rows + 1;
-        shared = msg.clients > 1;
-        status(shared ? "Live · shared " + width + "×" + height : "Live", live);
+        if (copying && !msg.copying) scrollSteps = 0;
+        copying = msg.copying;
+        updateJump();
+        status(msg.clients > 1 ? "Live · shared" : "Live", live);
         resize();
       }
     };
@@ -541,7 +561,7 @@ async function connect(takeover = false) {
       return;
     }
     if (e.status === 409) {
-      if (confirm("This pane is open in another BopBop view. Take over?"))
+      if (await ask("This pane is open in another BopBop view. Take over?"))
         connect(true);
       else detach();
     } else if (e.status === 410) {
@@ -551,7 +571,71 @@ async function connect(takeover = false) {
     } else retryLater();
   }
 }
-$("#jump").onclick = () => term?.scrollToBottom();
+let finger,
+  scrollSteps = 0,
+  queuedSteps = 0,
+  scrollTimer,
+  copying = false;
+function updateJump() {
+  $("#jump").hidden =
+    !term ||
+    !(
+      copying ||
+      scrollSteps ||
+      term.buffer.active.viewportY !== term.buffer.active.baseY
+    );
+}
+function scrollBySteps(steps) {
+  if (!live || !steps) return;
+  scrollSteps = Math.max(0, scrollSteps + steps);
+  queuedSteps += steps;
+  updateJump();
+  if (!scrollTimer)
+    scrollTimer = setTimeout(() => {
+      if (queuedSteps && live) sendJSON({ wheel: queuedSteps });
+      queuedSteps = 0;
+      scrollTimer = null;
+    }, 40);
+}
+screen.addEventListener(
+  "touchstart",
+  (e) => {
+    finger = e.touches.length === 1 ? e.touches[0].clientY : null;
+  },
+  { capture: true, passive: true },
+);
+screen.addEventListener(
+  "touchmove",
+  (e) => {
+    if (e.touches.length !== 1 || finger == null || !live) return;
+    // Keep terminal drags away from xterm's selection and arrow-key handlers.
+    e.preventDefault();
+    e.stopPropagation();
+    const distance = e.touches[0].clientY - finger;
+    const threshold = font() * 2;
+    const steps = Math.trunc(distance / threshold);
+    finger += steps * threshold;
+    scrollBySteps(steps);
+  },
+  { capture: true, passive: false },
+);
+$("#jump").onclick = () => {
+  clearTimeout(scrollTimer);
+  scrollTimer = null;
+  let remaining = Math.min(500, Math.max(0, scrollSteps - queuedSteps));
+  if (!copying)
+    while (remaining > 0) {
+      const n = Math.min(100, remaining);
+      sendJSON({ wheel: -n });
+      remaining -= n;
+    }
+  sendJSON({ wheel: 0 });
+  scrollSteps = queuedSteps = 0;
+  copying = false;
+  term?.scrollToBottom();
+  updateJump();
+};
+
 function resume() {
   if (document.hidden) {
     shutdown();
@@ -589,7 +673,7 @@ function keys() {
     ["Prefix", "\x02"],
     ["Copy"],
     ["Paste"],
-    ["Scroll", "\x02["],
+    ["History"],
   ];
   const bar = $("#keys"),
     left = bar.scrollLeft;
@@ -600,8 +684,16 @@ function keys() {
         b.ariaPressed = String(label === "Ctrl" ? ctrl : alt);
       b.onpointerdown = (e) => e.preventDefault();
       b.onclick = async () => {
+        if (label === "Enter") {
+          if (!submitting) submitDraft(true);
+          return;
+        }
         if (sequence) {
           write(sequence);
+          return;
+        }
+        if (label === "History") {
+          scrollBySteps(5);
           return;
         }
         if (label === "Copy") {
@@ -715,12 +807,26 @@ draft.oninput = () => {
   draft.style.height = "auto";
   draft.style.height = Math.min(100, draft.scrollHeight + 2) + "px";
 };
-$("#insert").onclick = async () => {
+let submitting = false;
+$("#insert").onclick = () => submitDraft(false);
+$("#send").onclick = () => submitDraft(true);
+draft.onkeydown = (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.repeat) {
+    e.preventDefault();
+    submitDraft(true);
+  }
+};
+async function submitDraft(send) {
   const selected = generation,
     img = staged,
     text = draft.value;
-  if (!live || (!img && !text)) return;
-  $("#insert").disabled = true;
+  if (!live || submitting) return;
+  if (!img && !text) {
+    if (send) write("\r");
+    return;
+  }
+  submitting = true;
+  $("#send").disabled = $("#insert").disabled = true;
   try {
     let input = text.replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "");
     if (img) {
@@ -737,11 +843,12 @@ $("#insert").onclick = async () => {
     if (!live || selected !== generation) return;
     if (
       input.includes("\n") &&
-      !confirm(
+      !(await ask(
         "Insert multiple lines into this terminal? A shell may execute pasted lines.",
-      )
+      ))
     )
       return;
+    if (selected !== generation || !live) return;
     // Respect bracketed-paste mode in the foreground application.
     ctrl = alt = false;
     keys();
@@ -749,16 +856,19 @@ $("#insert").onclick = async () => {
       toast("Connection busy. Try inserting again.");
       return;
     }
+    if (scrollSteps || copying) $("#jump").click();
     term.paste(input);
+    if (send) write("\r");
     clearDraft();
-    toast("Inserted. Press Enter to submit.");
+    if (!send) toast("Inserted. Press Enter to submit.");
   } catch (e) {
     if (e.status === 401) gate();
     else toast("Image transfer failed. Try again.");
   } finally {
-    $("#insert").disabled = !live;
+    submitting = false;
+    $("#send").disabled = $("#insert").disabled = !live;
   }
-};
+}
 let swipe;
 $("#desk header").ontouchstart = (e) => (swipe = e.touches[0].clientX);
 $("#desk header").ontouchend = (e) => {

@@ -40,6 +40,21 @@
     return ()=>clearTimeout(settle);
   });
   let panelOpen=$state(false);
+  let terminalUrl=$state(''),terminalReady=$state(false),terminalFrame=$state<HTMLIFrameElement>();
+  let terminalWait=$state(false);
+  $effect(()=>{
+    if(!terminalUrl)return;
+    const origin=new URL(terminalUrl).origin;
+    function ready(e:MessageEvent){
+      if(e.source===terminalFrame?.contentWindow && e.origin===origin && e.data==='terminal-ready')terminalReady=true;
+    }
+    window.addEventListener('message',ready);
+    const timer=setTimeout(()=>terminalWait=true,7000);
+    return ()=>{clearTimeout(timer);window.removeEventListener('message',ready)};
+  });
+  function closeTerminal(){
+    terminalUrl='';terminalReady=terminalWait=false;
+  }
   let sheet = $state<HTMLDialogElement>(), transcript = $state<HTMLDivElement>(), prompt = $state<HTMLTextAreaElement>();
   let exampleText=$state('');
   let nightTitle=$state(''),nightDay=$state('');
@@ -48,7 +63,7 @@
   let tvOn=$derived(!profile?.disabled.includes('tv'));
   let displayName=$derived(session?.name ? session.name[0].toUpperCase()+session.name.slice(1) : '');
   function clear(){
-    photo='';revision=-1;thread=0;expanded=false;session=null;profile=null;tv=null;turns=[];draft=title=password=username=next=nightTitle=nightDay=exampleText='';setup=false;
+    closeTerminal();photo='';revision=-1;thread=0;expanded=false;session=null;profile=null;tv=null;turns=[];draft=title=password=username=next=nightTitle=nightDay=exampleText='';setup=false;
     working=thinking=false;sheet?.close();pose='happy';notice=error='';
   }
   async function api(path:string,body?:object){
@@ -152,8 +167,10 @@
   function terminal(){
     void run(async()=>{
       const url=new URL((await api('terminal',{})).url);
-      if(url.protocol!=='https:'||!url.hostname.endsWith('.ts.net'))throw new Error('Check the private terminal address.');
-      location.assign(url.href);
+      if(url.protocol!=='https:'||url.username||url.password)throw new Error('Check the private terminal address.');
+      url.pathname='/inside';
+      terminalReady=terminalWait=false;
+      terminalUrl=url.href;
     });
   }
   async function logout(){
@@ -260,7 +277,7 @@
   {#if error}<p role="alert">{error}</p>{:else if notice}<p role="status">{notice}</p>{/if}
 {/snippet}
 {#snippet brand()}<strong class="mark">BopBop<span>.</span></strong>{/snippet}
-<div class={['home',{typing:frame.keyboard,chatting:visibleTurns.length}]} style:height={frame.height?frame.height+'px':'100dvh'} style:top={frame.top+'px'}>
+<div inert={!!terminalUrl} class={['home',{typing:frame.keyboard,chatting:visibleTurns.length}]} style:height={frame.height?frame.height+'px':'100dvh'} style:top={frame.top+'px'}>
   {#if signingOut}<div class="center" role="status">Signing out…</div>
   {:else if checking}<div class="center" role="status">Opening BopBop…</div>
   {:else if !session}
@@ -457,3 +474,24 @@
     {/each}
   {/if}
 </dialog>
+
+{#if terminalUrl}
+  <section class="private-console" aria-label="Private terminal" style:height={frame.height?frame.height+'px':'100dvh'} style:top={frame.top+'px'}>
+    <div class="console-nav">
+      <button onclick={closeTerminal}>{@render icon('M15 5l-7 7 7 7')} BopBop</button>
+      <span>Private terminal</span>
+    </div>
+    {#if !terminalReady}
+      <div class="console-message" role="status">
+        {#if terminalWait}
+          <p>Check Tailscale and allow local network access if your browser asks.</p>
+          <button disabled={working} onclick={terminal}>Retry</button>
+          <a href={terminalUrl.replace('/inside#','/#')} rel="noreferrer" target="_blank">Open separately</a>
+        {:else}<p>Opening Terminal…</p>{/if}
+      </div>
+    {/if}
+    <iframe bind:this={terminalFrame} class={{ready:terminalReady}} title="BopBop Terminal" src={terminalUrl}
+      allow="publickey-credentials-get; publickey-credentials-create; clipboard-read; clipboard-write; local-network; local-network-access"
+      referrerpolicy="no-referrer"></iframe>
+  </section>
+{/if}

@@ -25,6 +25,7 @@ upload_lock = asyncio.Lock()
 async def page(req):
     paths = {
         "/": "ui/index.html",
+        "/inside": "ui/index.html",
         "/app.js": "build/main.js",
         "/app.css": "build/main.css",
         "/mark.svg": "ui/mark.svg",
@@ -135,20 +136,34 @@ async def stream(req):
                 await asyncio.wait_for(ws.send_bytes(buf), 4)
 
         async def inputs():
+            pasted = 0
             async for msg in ws:
                 if not current():
                     return
                 if msg.type == WSMsgType.BINARY:
-                    await mux.target(ref, True)
+                    # Keep Return separate from the paste burst for agent TUIs.
+                    if msg.data == b"\r" and pasted:
+                        await asyncio.sleep(max(0, pasted + 0.18 - time.monotonic()))
+                    d = await mux.target(ref, True)
+                    if d["pane_mode"] == "copy-mode":
+                        await client.scroll(d, 0)
+                        d = await mux.target(ref, True)
+                        if d["pane_mode"]:
+                            raise web.HTTPGone()
                     if current():
                         await client.write(msg.data)
+                        pasted = time.monotonic() if len(msg.data) > 1 else 0
                         await ws.send_json({"ack": True})
                 elif msg.type == WSMsgType.TEXT:
                     data = msg.json()
                     if data.get("ping"):
                         await ws.send_json({"pong": True})
+                    elif type(data.get("wheel")) is int:
+                        d = await mux.target(ref, True)
+                        if current():
+                            await client.scroll(d, data["wheel"])
                     elif "cols" in data:
-                        mux.size(client.fd, data["cols"], data["rows"])
+                        client.resize(data["cols"], data["rows"])
 
         async def monitor():
             dims = None
@@ -159,11 +174,14 @@ async def stream(req):
                     int(d["window_width"]),
                     int(d["window_height"]),
                     int(d["session_attached"]),
+                    d["pane_mode"] == "copy-mode",
                 )
                 if value != dims:
                     dims = value
                     await ws.send_json(
-                        dict(cols=dims[0], rows=dims[1], clients=dims[2])
+                        dict(
+                            cols=dims[0], rows=dims[1], clients=dims[2], copying=dims[3]
+                        )
                     )
             await ws.close(code=4001)
 
@@ -210,7 +228,14 @@ def build():
     app.on_response_prepare.append(access.headers)
     app.cleanup_ctx.append(housekeeping)
     app.on_shutdown.append(stop)
-    for path in ["/", "/app.js", "/app.css", "/mark.svg", "/manifest.webmanifest"]:
+    for path in [
+        "/",
+        "/inside",
+        "/app.js",
+        "/app.css",
+        "/mark.svg",
+        "/manifest.webmanifest",
+    ]:
         app.router.add_get(path, page)
     app.router.add_get("/stream", stream)
     for path, handler in dict(

@@ -37,6 +37,21 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     };
     await expect(p.getByRole('button',{name:'Terminal',exact:true})).toHaveCount(name==='alpha'?1:0);
     await shot('home');
+    if(name==='alpha'){
+      await p.route("https://terminal.example.com/inside",route=>route.fulfill({
+        contentType:"text/html",body:"<script>parent.postMessage('terminal-ready','*')</script>Private test"
+      }));
+      await click('Terminal');
+      const embed=p.locator('iframe.ready');
+      await expect(embed).toBeVisible();
+      expect(p.url()).toBe(origin+'/');
+      await p.setViewportSize({width:390,height:844});
+      await expect.poll(()=>embed.evaluate(f=>f.clientHeight)).toBeLessThan(844);
+      expect(await embed.evaluate(f=>f.clientHeight)).toBeGreaterThan(740);
+      await click('BopBop');
+      await expect(p.locator('iframe')).toHaveCount(0);
+      await p.setViewportSize({width,height});
+    }
     await p.locator('.brief-button').click();
     await click('This week');
     await expect(p.getByRole('heading',{name:'Week ahead'})).toBeVisible();

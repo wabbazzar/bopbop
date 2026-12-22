@@ -63,8 +63,9 @@ scripts = " ".join(
     "'sha256-" + base64.b64encode(hashlib.sha256(v).digest()).decode() + "'"
     for v in re.findall(rb"<script[^>]*>(.*?)</script>", INDEX, re.DOTALL)
 )
+FRAME = os.environ.get("TERM_ORIGIN") or "'none'"
 CSP = (
-    "default-src 'none'; script-src 'self' "
+    f"default-src 'none'; frame-src {FRAME}; script-src 'self' "
     + scripts
     + "; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; "

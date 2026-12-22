@@ -20,6 +20,9 @@
       <h1>Terminal</h1>
       <p id="guide" role="status">Checking your connection…</p>
       <button id="auth" class="primary" hidden>Unlock with passkey</button>
+      <a id="separate" hidden target="_blank" rel="noopener noreferrer"
+        >Open Terminal separately</a
+      >
     </section>
     <main hidden>
       <aside>
@@ -55,7 +58,7 @@
           <button id="start" class="primary">New session</button>
         </div>
         <div id="screen" hidden><div id="terminal"></div></div>
-        <button id="jump" hidden>Jump to live ↓</button>
+        <button id="jump" hidden>Back to live ↓</button>
         <div id="actions" hidden>
           <div id="keys"></div>
           <div class="input">
@@ -72,7 +75,8 @@
               autocapitalize="off"
               spellcheck="false"
             ></textarea>
-            <button id="insert" class="primary">Insert</button>
+            <button id="insert">Insert</button
+            ><button id="send" class="primary">Send</button>
           </div>
           <div id="preview" hidden>
             <img alt="Attachment" /><small id="caption"></small
@@ -122,5 +126,19 @@
       <button id="rename">Rename</button> <button id="end">End session</button>
     </dialog>
     <p id="toast" role="status" hidden></p>
+    <dialog id="ask" aria-labelledby="question">
+      <form method="dialog">
+        <p id="question"></p>
+        <input
+          id="answer"
+          aria-labelledby="question"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+        />
+        <button value="cancel" autofocus>Cancel</button>
+        <button value="ok">Continue</button>
+      </form>
+    </dialog>
   </body>
 </html>

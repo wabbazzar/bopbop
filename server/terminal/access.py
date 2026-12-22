@@ -28,6 +28,7 @@ from webauthn.helpers.structs import (
 ORIGIN = os.environ["TERM_ORIGIN"]
 RP = urlsplit(ORIGIN).hostname
 OWNER = os.environ["TERM_LOGIN"]
+PARENT = os.environ.get("TERM_PARENT", "")
 RUN = Path(os.environ["TERM_GRANTS"])
 STATE = Path(os.environ["TERM_STATE"])
 STATE.mkdir(exist_ok=True, parents=True, mode=0o700)
@@ -96,19 +97,22 @@ async def protect(request, handler):
 
 
 async def headers(req, res):
+    parent = PARENT if PARENT and req.path == "/inside" else "'none'"
     res.headers.update(
         {
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff",
-            "X-Frame-Options": "DENY",
+            **({"X-Frame-Options": "DENY"} if parent == "'none'" else {}),
             "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-            "Cross-Origin-Resource-Policy": "same-origin",
+            "Cross-Origin-Resource-Policy": "same-origin"
+            if parent == "'none'"
+            else "cross-origin",
             "Cross-Origin-Opener-Policy": "same-origin",
             "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' blob:; connect-src 'self' "
             + ORIGIN.replace("https:", "wss:")
-            + "; frame-ancestors 'none'; form-action 'none'; manifest-src 'self'; base-uri 'none'",
+            + f"; frame-ancestors {parent}; form-action 'none'; manifest-src 'self'; base-uri 'none'",
         }
     )
 
@@ -154,6 +158,7 @@ async def options(req):
         )
     ref = secrets.token_urlsafe()
     challenges[ref] = dict(
+        embedded=bool(PARENT and body.get("embedded") is True),
         challenge=obj.challenge,
         register=register,
         expires=time.monotonic() + 90,
@@ -211,7 +216,8 @@ async def verify(req):
         max_age=43200,
         secure=True,
         httponly=True,
-        samesite="Strict",
+        partitioned=check["embedded"],
+        samesite="None" if check["embedded"] else "Strict",
         path="/",
     )
     return res

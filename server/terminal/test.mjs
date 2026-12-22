@@ -36,6 +36,26 @@ try {
         path: process.env.TEST_SHOTS + "/" + name + ".png",
       });
   };
+  const tm = (await import("node:child_process")).execFileSync;
+  const cmd = (...args) =>
+    tm("tmux", ["-S", tmp + "/tmux", ...args], { encoding: "utf8" }).trim();
+  const columns = () =>
+    Number(cmd("display-message", "-p", "-t", "workshop", "#{window_width}"));
+  const fits = async (frame) => {
+    await expect.poll(columns).toBeLessThan(64);
+    await expect
+      .poll(() =>
+        frame
+          .locator("#screen")
+          .evaluate(
+            (s) =>
+              s.scrollWidth <= s.clientWidth + 1 &&
+              s.querySelector(".xterm-screen").clientWidth <= s.clientWidth,
+          ),
+      )
+      .toBe(true);
+    console.log("shared width", columns());
+  };
   const pane = async (name) =>
     (await import("node:child_process")).execFileSync(
       "tmux",
@@ -56,12 +76,39 @@ try {
       viewport: { width: 390, height: 844 },
     });
     mobile.setDefaultTimeout(7000);
+    expect(columns()).toBe(212);
     await mobile.goto(origin);
     await mobile.locator(".row").filter({ hasText: "workshop" }).click();
     await expect(mobile.locator("#state")).toContainText("Live");
-    await mobile.locator("#draft").fill("webkit");
+    await fits(mobile);
+    await mobile
+      .locator("#draft")
+      .fill(
+        "webkit shared session wraps this complete line of text without moving sideways or hiding its ending",
+      );
+
     await mobile.locator("#insert").click();
     await expect(mobile.locator(".xterm-rows")).toContainText("webkit");
+    await expect(mobile.locator(".xterm-rows")).toContainText("ending");
+    await mobile.locator("#keys button:first-child").click();
+    await mobile.setViewportSize({ width: 320, height: 568 });
+
+    await expect.poll(columns).toBeLessThan(44);
+    await fits(mobile);
+    await mobile.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(columns).toBeGreaterThan(43);
+    const before = columns();
+    await mobile.locator("#larger").click();
+    await expect.poll(columns).toBeLessThan(before);
+    await mobile.setViewportSize({ width: 716, height: 390 });
+    await expect.poll(columns).toBeGreaterThan(64);
+    await mobile.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(columns).toBeLessThan(60);
+    await mobile.locator("#draft").fill("webkit restored");
+    await mobile.locator("#insert").click();
+    await expect(mobile.locator(".xterm-rows")).toContainText(
+      "webkit restored",
+    );
     await mobile.reload();
     await expect(mobile.locator(".xterm-rows")).toContainText("webkit");
     if (process.env.TEST_SHOTS)
@@ -70,21 +117,23 @@ try {
   } finally {
     await wk.close();
   }
+  await expect.poll(columns).toBe(212);
   await shot("list");
   await p.locator(".row").filter({ hasText: "atlas" }).click();
   await expect(p.locator("#state")).toContainText("Live");
   await p.locator("#draft").fill("hello private shell");
-  await click("#insert");
   await click("#keys button:first-child");
   await expect.poll(() => pane("atlas")).toContain("hello private shell");
   await expect(p.locator(".xterm-rows")).toContainText("hello private shell");
   await shot("mobile");
-  const tm = (await import("node:child_process")).execFileSync;
-  const cmd = (...args) =>
-    tm("tmux", ["-S", tmp + "/tmux", ...args], { encoding: "utf8" }).trim();
   const identity = () =>
     cmd("display-message", "-p", "-t", "atlas", "#{pane_pid} #{pane_id}");
   const initial = identity();
+  await expect
+    .poll(
+      async () => (await pane("atlas")).match(/hello private shell/g)?.length,
+    )
+    .toBe(2);
   for (let i = 0; i < 3; i++) {
     const start = Date.now();
     cmd("detach-client", "-s", "atlas");
@@ -148,6 +197,67 @@ try {
   await p.keyboard.type("echo fixture-ok");
   await p.keyboard.press("Enter");
   await expect.poll(() => pane("fixture-shell")).toContain("fixture-ok");
+  const swipeDown = async () => {
+    const b = await p.locator("#screen").boundingBox();
+    const touch = (type, offset) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints:
+          type === "touchEnd" ? [] : [{ x: b.x + 100, y: b.y + offset }],
+      });
+    await touch("touchStart", 60);
+    for (let step = 1; step <= 7; step++)
+      await touch("touchMove", 60 + step * 30);
+    await touch("touchEnd", 0);
+    await expect(p.locator("#jump")).toBeVisible();
+  };
+  const shell = async (text) => {
+    await p.locator("#draft").fill(text);
+    await p.locator("#draft").press("Enter");
+  };
+  await shell("seq 101 300");
+  await expect
+    .poll(() =>
+      Number(
+        cmd("display-message", "-p", "-t", "fixture-shell", "#{history_size}"),
+      ),
+    )
+    .toBeGreaterThan(20);
+  await expect(p.locator(".xterm-rows")).toContainText("300");
+  await swipeDown();
+  await expect
+    .poll(() =>
+      cmd("display-message", "-p", "-t", "fixture-shell", "#{pane_mode}"),
+    )
+    .toBe("copy-mode");
+  await expect
+    .poll(() =>
+      Number(
+        cmd(
+          "display-message",
+          "-p",
+          "-t",
+          "fixture-shell",
+          "#{scroll_position}",
+        ),
+      ),
+    )
+    .toBeGreaterThan(0);
+  await p.locator("#draft").fill("echo back-live");
+  await click("#send");
+  await expect.poll(() => pane("fixture-shell")).toContain("back-live");
+  await expect
+    .poll(() =>
+      cmd("display-message", "-p", "-t", "fixture-shell", "#{pane_in_mode}"),
+    )
+    .toBe("0");
+  await shell("python3 " + tmp + "/wheel.py");
+  await expect(p.locator(".xterm-rows")).toContainText("agent-ready");
+  await swipeDown();
+  await expect(p.locator(".xterm-rows")).toContainText("earlier-message");
+  await click("#jump");
+  await expect(p.locator(".xterm-rows")).toContainText("newest-message");
+  console.log("Swipe and return passed in shell and alternate-screen app");
   await click("#lock");
   await expect(p.locator("main")).toBeHidden();
   await click("#auth");
@@ -166,8 +276,24 @@ try {
   await expect(p.locator("#list .item")).toHaveCount(2);
   await p.locator(".row").filter({ hasText: "atlas" }).click();
   await expect(p.locator("#state")).toContainText("Live");
+  await click("#lock");
+  const parent = process.argv[4] + "/app";
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto(parent);
+  await shot("embedstart");
+  const inside = p.frameLocator("iframe");
+  await inside.locator("#auth").click();
+  await expect(inside.locator("#list .item")).toHaveCount(2);
+  if (!(await inside.locator("aside").isVisible()))
+    await inside.locator("#menu").click();
+  await inside.locator(".row").filter({ hasText: "workshop" }).click();
+  await expect(inside.locator("#state")).toContainText("Live");
+  await fits(inside);
+  await shot("embedded");
+  expect(p.url()).toBe(parent);
   (await import("node:fs")).writeFileSync(tmp + "/locked", "");
-  await expect(p.locator("#gate")).toBeVisible({ timeout: 6000 });
+  await expect(inside.locator("#gate")).toBeVisible({ timeout: 6000 });
+  await expect.poll(columns).toBe(212);
   expect(identity()).toBe(initial);
   console.log(
     "Passkey, real tmux, image delivery, reload, new shell, lock and sign-in passed",

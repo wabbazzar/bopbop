@@ -47,7 +47,7 @@ MODELS = [
     "qwen3:30b",
     "phi4-mini:latest",
 ]
-FIELDS = "pid session_id session_created window_id pane_id pane_pid window_active pane_active session_attached window_width window_height window_index pane_index session_activity pane_current_command session_name pane_current_path".split()
+FIELDS = "pid session_id session_created window_id pane_id pane_pid window_active pane_active session_attached window_width window_height window_index pane_index session_activity pane_mode mouse_any_flag mouse_sgr_flag mouse pane_left pane_top pane_width pane_height pane_current_command session_name pane_current_path".split()
 FORMAT = "\t".join("#{" + name + "}" for name in FIELDS)
 last_states = {}
 checked = 0
@@ -210,7 +210,7 @@ def size(fd, cols, lines):
         fd,
         termios.TIOCSWINSZ,
         struct.pack(
-            "HHHH", max(5, min(140, int(lines))), max(20, min(420, int(cols))), 0, 0
+            "HHHH", max(2, min(140, int(lines))), max(2, min(420, int(cols))), 0, 0
         ),
     )
 
@@ -232,8 +232,6 @@ class Client:
                 *TMUX,
                 "attach-session",
                 "-E",
-                "-f",
-                "ignore-size",
                 "-t",
                 dest,
                 env=CLEAN,
@@ -244,6 +242,49 @@ class Client:
             )
         finally:
             os.close(slave)
+
+    async def scroll(self, d, delta):
+        """Use the foreground application's wheel, or the tmux history for shells."""
+        pane = d["pane_id"]
+        mode = d["pane_mode"]
+        if mode and mode != "copy-mode":
+            return
+        if not delta:
+            if mode == "copy-mode":
+                await tm("send-keys", "-t", pane, "-X", "cancel")
+            return
+        if (
+            not mode
+            and d["mouse_any_flag"] == "1"
+            and d["mouse_sgr_flag"] == "1"
+            and d["mouse"] in ("1", "on")
+        ):
+            # Let tmux dispatch real wheel events within the selected pane.
+            x = int(d["pane_left"]) + max(1, int(d["pane_width"]) // 2)
+            y = int(d["pane_top"]) + max(1, int(d["pane_height"]) // 2)
+            button = 64 if delta > 0 else 65
+            await self.write(f"\x1b[<{button};{x};{y}M".encode() * min(100, abs(delta)))
+            return
+        if not mode:
+            if delta < 0:
+                return
+            await tm("copy-mode", "-e", "-t", pane)
+        await tm(
+            "send-keys",
+            "-t",
+            pane,
+            "-X",
+            "-N",
+            str(min(300, abs(delta) * 3)),
+            "scroll-up" if delta > 0 else "scroll-down",
+        )
+
+    def resize(self, cols, lines):
+        size(self.fd, cols, lines)
+        # The isolated client starts a session with no controlling tty, so
+        # TIOCSWINSZ alone does not notify its foreground process group.
+        if self.proc.returncode is None:
+            self.proc.send_signal(signal.SIGWINCH)
 
     async def close(self):
         if self.fd is not None:

@@ -398,3 +398,41 @@ main.closed aside {
 textarea::placeholder {
   color: var(--muted);
 }
+
+.embedded body {
+  padding: 0;
+}
+#separate {
+  display: block;
+  color: var(--accent);
+  padding: 14px;
+  font-size: 14px;
+}
+#ask p,
+#ask input {
+  margin-bottom: 16px;
+}
+#ask button[value="ok"] {
+  float: right;
+  color: var(--bg);
+  background: var(--accent);
+}
+#screen {
+  touch-action: pinch-zoom;
+}
+#jump {
+  background: var(--accent);
+  color: var(--bg);
+  border: none;
+}
+@media (max-width: 370px) {
+  .input button {
+    padding-inline: 7px;
+  }
+  #draft {
+    padding-inline: 6px;
+  }
+  #draft::placeholder {
+    font-size: 13px;
+  }
+}
