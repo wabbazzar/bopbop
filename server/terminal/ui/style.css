@@ -234,6 +234,7 @@ footer {
   flex: 1;
   min-width: 0;
   position: relative;
+  container-type: inline-size;
 }
 #screen {
   overflow: auto;
@@ -254,22 +255,66 @@ footer {
   flex: none;
 }
 #keys {
-  display: flex;
-  gap: 5px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  padding: 6px 8px;
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 4px;
+  padding: 5px 8px 1px;
 }
 #keys button {
-  min-width: 44px;
+  padding: 0;
   border-radius: 9px;
   font:
     600 14px ui-monospace,
     monospace;
 }
+@container (max-width: 900px) {
+  #keys {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2px;
+    padding: 2px 4px 0;
+  }
+  #keys button {
+    min-height: 24px;
+    font-size: 12px;
+    line-height: 1;
+    border-radius: 6px;
+  }
+}
+@container (max-width: 370px) {
+  #keys button {
+    font-size: 11px;
+  }
+}
+#direct {
+  width: 40px;
+  padding: 0;
+  font:
+    600 16px ui-monospace,
+    monospace;
+}
+#links {
+  display: grid;
+  place-items: center;
+}
+#destinations {
+  max-height: 56dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#destinations a {
+  display: block;
+  padding-block: 13px;
+  border-top: 1px solid var(--line);
+  color: var(--accent);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+#destinations p {
+  padding-top: 12px;
+}
 .input,
 #preview {
-  padding: 2px 8px 8px;
+  padding: 4px 8px 8px;
 }
 .input textarea {
   flex: 1;
@@ -358,22 +403,18 @@ main.closed aside {
   header button {
     padding: 6px;
   }
-  #keys {
-    padding: 4px;
+  .input {
+    padding: 3px 4px 4px;
     gap: 4px;
   }
-  .input {
-    padding: 0 4px 4px;
-    gap: 4px;
+  #keys:not([hidden]) + .input {
+    padding-top: 0;
   }
   #screen {
     padding: 3px 1px;
   }
 }
 @media (max-height: 400px) {
-  #actions .input:not(:focus-within) {
-    display: none;
-  }
   #desk header {
     padding-block: 0;
   }
@@ -427,7 +468,7 @@ textarea::placeholder {
 }
 @media (max-width: 370px) {
   .input button {
-    padding-inline: 7px;
+    padding-inline: 4px;
   }
   #draft {
     padding-inline: 6px;

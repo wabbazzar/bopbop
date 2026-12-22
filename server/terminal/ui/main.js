@@ -6,6 +6,8 @@ import {
 } from "@simplewebauthn/browser";
 import "@xterm/xterm/css/xterm.css";
 import "./style.css";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { setupLinks } from "./links.js";
 
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -307,6 +309,8 @@ function status(text, ready = false) {
   $("#send").disabled = $("#insert").disabled = !ready || submitting;
 }
 function shutdown() {
+  links.reset();
+  direct(false);
   generation++;
   clearTimeout(retry);
   if (ws) {
@@ -434,11 +438,58 @@ function size() {
   if (live) sendJSON(dims);
   return dims;
 }
-let frame;
+const links = setupLinks();
+const touch = matchMedia("(pointer:coarse)");
+const mobile = () =>
+  touch.matches || (phone.matches && navigator.maxTouchPoints > 0);
+let raw = false;
+function direct(on) {
+  raw = on;
+  $("#direct").setAttribute("aria-pressed", String(on));
+}
+function focusTerminal() {
+  direct(true);
+  term?.focus();
+}
+$("#direct").onclick = () => {
+  if (raw) draft.focus();
+  else focusTerminal();
+};
+draft.onfocus = () => direct(false);
+// A dictation keyboard edits a single range repeatedly. Forwarding each
+// provisional value to the PTY loses replacements and repeats prefixes.
+screen.addEventListener(
+  "focus",
+  (e) => {
+    if (mobile() && !raw && e.target === term?.textarea) {
+      draft.focus({ preventScroll: true });
+    }
+  },
+  true,
+);
+let frame,
+  fullHeight = innerHeight,
+  lastWidth = innerWidth;
+function keyboard(height) {
+  // In the household iframe the layout and visual viewport shrink together.
+  if (Math.abs(innerWidth - lastWidth) > 50) fullHeight = innerHeight;
+  lastWidth = innerWidth;
+  fullHeight = Math.max(fullHeight, innerHeight, height);
+  const raised =
+    fullHeight - height > Math.min(140, Math.max(85, fullHeight * 0.16));
+  const keys = $("#keys");
+  if (!keys.hidden && mobile() && !raised && raw) {
+    term?.blur();
+    direct(false);
+  }
+  keys.hidden = mobile() && !raised;
+  $("#direct").hidden = !mobile();
+}
 function resize() {
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(() => {
     const vv = visualViewport;
+    keyboard(vv?.height || innerHeight);
     document.body.style.setProperty(
       "--height",
       (vv?.height || innerHeight) + "px",
@@ -447,6 +498,7 @@ function resize() {
     size();
   });
 }
+addEventListener("resize", resize);
 visualViewport?.addEventListener("resize", resize);
 visualViewport?.addEventListener("scroll", resize);
 new ResizeObserver(resize).observe(screen);
@@ -491,6 +543,7 @@ async function connect(takeover = false) {
       fontSize: font(),
       fontFamily: "ui-monospace, Menlo, monospace",
       cursorBlink: false,
+      linkHandler: { activate: links.preview },
       scrollback: 3000,
       allowProposedApi: false,
       theme: {
@@ -501,6 +554,8 @@ async function connect(takeover = false) {
     });
     fit = new FitAddon();
     term.loadAddon(fit);
+    term.loadAddon(new WebLinksAddon(links.preview));
+    links.attach(term);
     term.open($("#terminal"));
     term.onData(write);
     term.onScroll(() => {
@@ -525,7 +580,7 @@ async function connect(takeover = false) {
         attempts = 0;
         status("Live", true);
         resize();
-        if (!phone.matches && !draft.value) term.focus();
+        if (!mobile() && !draft.value) term.focus();
       }
       if (msg.ack) pending = Math.max(0, pending - 1);
       if (msg.cols) {
@@ -664,22 +719,22 @@ function keys() {
     ["Esc", "\x1b"],
     ["Ctrl"],
     ["Tab", "\t"],
-    ["↑", "\x1b[A"],
-    ["↓", "\x1b[B"],
-    ["←", "\x1b[D"],
-    ["→", "\x1b[C"],
     ["Alt"],
     ["^C", "\x03"],
     ["Prefix", "\x02"],
+    ["←", "\x1b[D"],
+    ["↑", "\x1b[A"],
+    ["↓", "\x1b[B"],
+    ["→", "\x1b[C"],
     ["Copy"],
     ["Paste"],
     ["History"],
   ];
-  const bar = $("#keys"),
-    left = bar.scrollLeft;
+  const bar = $("#keys");
   bar.replaceChildren(
     ...actions.map(([label, sequence]) => {
-      const b = el("button", label);
+      const b = el("button", label === "History" ? "Hist" : label);
+      if (label === "History") b.setAttribute("aria-label", label);
       if (["Ctrl", "Alt"].includes(label))
         b.ariaPressed = String(label === "Ctrl" ? ctrl : alt);
       b.onpointerdown = (e) => e.preventDefault();
@@ -720,13 +775,12 @@ function keys() {
           if (label === "Ctrl") ctrl = !ctrl;
           else alt = !alt;
           keys();
-          term?.focus();
+          focusTerminal();
         }
       };
       return b;
     }),
   );
-  bar.scrollLeft = left;
 }
 keys();
 $("#attach").onclick = () => $("#file").click();

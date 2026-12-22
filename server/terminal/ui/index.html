@@ -48,6 +48,27 @@
           </div>
           <button id="smaller" aria-label="Smaller text">A−</button
           ><button id="larger" aria-label="Larger text">A+</button>
+          <button
+            id="links"
+            aria-label="Links in terminal"
+            title="Links in terminal"
+            hidden
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path
+                d="M10 13a5 5 0 0 0 7 .5l4-4a5 5 0 0 0-7-7l-2.3 2.3M14 11a5 5 0 0 0-7-.5l-4 4a5 5 0 0 0 7 7l2.3-2.3"
+              />
+            </svg>
+          </button>
           <button id="manage" aria-label="Manage session">•••</button
           ><button id="detach" aria-label="Detach">×</button>
         </header>
@@ -69,12 +90,21 @@
             <textarea
               id="draft"
               aria-label="Message"
-              placeholder="Type or paste…"
+              placeholder="Message"
               rows="1"
               maxlength="10000"
               autocapitalize="off"
               spellcheck="false"
             ></textarea>
+            <button
+              id="direct"
+              hidden
+              aria-pressed="false"
+              aria-label="Direct terminal input"
+              title="Direct terminal input"
+            >
+              &gt;_
+            </button>
             <button id="insert">Insert</button
             ><button id="send" class="primary">Send</button>
           </div>
@@ -85,6 +115,13 @@
         </div>
       </section>
     </main>
+    <dialog id="linkBox" aria-labelledby="linkTitle">
+      <header>
+        <h2 id="linkTitle">Terminal links</h2>
+        <button id="closeLinks" aria-label="Close">×</button>
+      </header>
+      <div id="destinations"></div>
+    </dialog>
     <dialog id="create">
       <form>
         <header>

@@ -18,12 +18,23 @@ or when the terminal daemon restarts.
 - Select a pane or create a named session for Claude, Codex, an installed
   Ollama model or the shell. Projects are direct subdirectories of the code
   directory or Home. The launcher uses the installed CLI's normal permissions.
-- Tap the terminal to type directly. The message field stages text and one
-  image at a time. Send and Enter submit the draft. Shift+Enter adds a
+- On touch screens, tap the terminal or Message to type or dictate. Use
+  the iPhone keyboard mic or Wispr in this field. The keyboard can revise
+  text until you send it. Terminal never requests microphone access.
+  Tap >_ for direct keystrokes such as single-letter agent responses.
+  Tap Message to return to drafting. Desktop terminals still accept direct
+  input. On phones the shortcuts appear with the onscreen keyboard.
+- The message field stages text and one image at a time. Send and Enter
+  submit the draft. Shift+Enter adds a
   newline. Insert pastes without pressing Return. Multiline pastes require
   confirmation because a shell can execute pasted lines. Swipe down on the
   terminal to see earlier messages. History also scrolls up. Back to live
   returns to current output. Swipe the title bar to move among pins.
+- Tap the chain in the header for HTTP and HTTPS links in the active
+  terminal buffer. Scroll to an older response first if needed. Clicking a
+  detected URL or terminal hyperlink also previews its destination. Check
+  the full address and tap it to open a separate tab. The list is temporary
+  and clears on disconnect.
 - The terminal requests a fresh grid on attach, rotation, keyboard and
   text-size changes. With the default latest-client sizing policy the
   desktop shares the phone grid until the phone disconnects.
@@ -99,11 +110,15 @@ controls. Monospace carries the PTY and keys, with a 9–24px terminal range.
 Midnight #101225 is the work surface, slate #1b1e37 groups controls,
 snow #f2f2ff is primary text, lavender #b6adff marks actions, mint #74e4bc
 shows a live connection and amber #ffc781 marks intervention. Controls use
-a 44px minimum height and 12px radius. No animated transitions are needed.
+a 44px minimum height and 12px radius except for the compact keyboard
+shortcuts. The 14 shortcuts fit in two 24px rows with 4px total spacing.
+No animated transitions are needed.
 
 The desktop sidebar becomes a separate session view below 741px. Browser
 checks covered 1350 × 850, 390 × 844 and 320 × 568. The narrowest view
 revealed wrapping in the message hint, which was shortened. The fixture
 exercises Chromium WebAuthn and reuses the temporary session in WebKit for
-input and reload. Real phone passkey enrollment, keyboard behavior and
-Wi-Fi to cellular transitions require device testing.
+input and reload. Tests also simulate keyboard height changes, replacement
+text, a wrapped web link and an isolated destination tab. Physical iPhone
+dictation, passkey enrollment and Wi-Fi to cellular transitions require
+device testing.

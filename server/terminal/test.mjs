@@ -62,6 +62,29 @@ try {
       ["-S", tmp + "/tmux", "capture-pane", "-p", "-t", name],
       { encoding: "utf8" },
     );
+  const keyboard = async (page, frame, width, height) => {
+    await expect(frame.locator("#keys")).toBeHidden();
+    await frame.locator("#draft").focus();
+    await page.setViewportSize({ width, height: height - 265 });
+    const keys = frame.locator("#keys");
+    await expect(keys).toBeVisible();
+    await expect(keys.locator("button")).toHaveCount(14);
+    expect(
+      await keys.evaluate(
+        (el) =>
+          el.scrollWidth === el.clientWidth &&
+          el.offsetHeight <= 52 &&
+          [...el.children].every(
+            (b) => b.scrollWidth <= b.clientWidth && b.offsetHeight >= 24,
+          ) &&
+          new Set([...el.children].map((b) => b.offsetTop)).size === 2,
+      ),
+    ).toBe(true);
+  };
+  const dismiss = async (page, frame, width, height) => {
+    await page.setViewportSize({ width, height });
+    await expect(frame.locator("#keys")).toBeHidden();
+  };
   await p.goto(origin + "/#ticket");
   await click("#auth");
   await expect(p.locator("#list .item")).toHaveCount(2);
@@ -81,6 +104,12 @@ try {
     await mobile.locator(".row").filter({ hasText: "workshop" }).click();
     await expect(mobile.locator("#state")).toContainText("Live");
     await fits(mobile);
+    await mobile.locator(".xterm-screen").tap();
+    await expect(mobile.locator("#draft")).toBeFocused();
+    await mobile.locator("#direct").tap();
+    await expect(mobile.locator(".xterm-helper-textarea")).toBeFocused();
+    await mobile.locator("#direct").tap();
+    await expect(mobile.locator("#draft")).toBeFocused();
     await mobile
       .locator("#draft")
       .fill(
@@ -90,8 +119,12 @@ try {
     await mobile.locator("#insert").click();
     await expect(mobile.locator(".xterm-rows")).toContainText("webkit");
     await expect(mobile.locator(".xterm-rows")).toContainText("ending");
+    await keyboard(mobile, mobile, 390, 844);
     await mobile.locator("#keys button:first-child").click();
+    await dismiss(mobile, mobile, 390, 844);
     await mobile.setViewportSize({ width: 320, height: 568 });
+    await keyboard(mobile, mobile, 320, 568);
+    await dismiss(mobile, mobile, 320, 568);
 
     await expect.poll(columns).toBeLessThan(44);
     await fits(mobile);
@@ -118,13 +151,50 @@ try {
     await wk.close();
   }
   await expect.poll(columns).toBe(212);
+  const desktop = await browser.newPage({
+    ignoreHTTPSErrors: true,
+    viewport: { width: 1350, height: 850 },
+    storageState: await p.context().storageState(),
+  });
+  await desktop.goto(origin);
+  await desktop.locator(".row").filter({ hasText: "workshop" }).click();
+  await expect(desktop.locator("#state")).toContainText("Live");
+  await expect(desktop.locator("#keys")).toBeVisible();
+  await expect(desktop.locator("#direct")).toBeHidden();
+  await expect(desktop.locator(".xterm-helper-textarea")).toBeFocused();
+  if (process.env.TEST_SHOTS)
+    await desktop.screenshot({ path: process.env.TEST_SHOTS + "/desktop.png" });
+  await desktop.close();
   await shot("list");
   await p.locator(".row").filter({ hasText: "atlas" }).click();
   await expect(p.locator("#state")).toContainText("Live");
-  await p.locator("#draft").fill("hello private shell");
+  await p.locator(".xterm-screen").tap();
+  await expect(p.locator("#draft")).toBeFocused();
+  await keyboard(p, p, 390, 844);
+  await shot("keyboard");
+  await p.locator("#draft").evaluate((el) => {
+    for (const text of [
+      "h",
+      "hello",
+      "hello private",
+      "hello private shell",
+      "hello private shell",
+    ]) {
+      el.setRangeText(text, 0, el.value.length, "end");
+      el.dispatchEvent(
+        new InputEvent("input", {
+          inputType: "insertReplacementText",
+          data: text,
+          bubbles: true,
+        }),
+      );
+    }
+  });
+  expect(await pane("atlas")).not.toContain("hello");
   await click("#keys button:first-child");
   await expect.poll(() => pane("atlas")).toContain("hello private shell");
   await expect(p.locator(".xterm-rows")).toContainText("hello private shell");
+  await dismiss(p, p, 390, 844);
   await shot("mobile");
   const identity = () =>
     cmd("display-message", "-p", "-t", "atlas", "#{pane_pid} #{pane_id}");
@@ -150,6 +220,9 @@ try {
   expect(await pane("workshop")).not.toContain("hello private shell");
   await p.setViewportSize({ width: 320, height: 568 });
   await shot("narrow");
+  await keyboard(p, p, 320, 568);
+  await shot("smallkeys");
+  await dismiss(p, p, 320, 568);
   await p.setViewportSize({ width: 390, height: 844 });
   await p.evaluate(() => {
     document.querySelector("#draft").dispatchEvent(
@@ -178,13 +251,57 @@ try {
     .match(/\/tmp\/[^ ]*\.png/)[0];
   expect(existsSync(path)).toBeTruthy();
   expect(readFileSync(path).subarray(1, 4).toString()).toBe("PNG");
-  await click("#keys button:first-child");
+  await p.locator("#draft").press("Enter");
+  const url =
+    "https://example.org/reports/today/this-is-a-long-address?filter=latest&view=all";
+  await p.locator("#draft").fill(url);
+  await click("#send");
+  await expect(p.locator(".xterm-rows")).toContainText("view=all");
+  await click("#links");
+  await shot("links");
+  await expect(p.locator("#destinations a")).toHaveCount(1);
+  await expect(p.locator("#destinations a")).toHaveAttribute("href", url);
+  await expect(p.locator("#destinations a")).toHaveAttribute(
+    "rel",
+    "noopener noreferrer",
+  );
+  const popupPage = p.context().waitForEvent("page");
+  await p
+    .context()
+    .route("https://example.org/**", (route) =>
+      route.fulfill({ body: "fixture", contentType: "text/html" }),
+    );
+  await p.locator("#destinations a").tap();
+  const popup = await popupPage;
+  await popup.waitForLoadState();
+  expect(popup.url()).toBe(url);
+  expect(await popup.evaluate(() => !window.opener && !document.referrer)).toBe(
+    true,
+  );
+  await popup.close();
+  await click("#closeLinks");
   await p.reload();
   await expect(p.locator("#state")).toContainText("Live");
   await expect(p.locator(".xterm-rows")).toContainText("describe this");
+  await click("#links");
+  await expect(p.locator("#destinations a").first()).toHaveAttribute(
+    "href",
+    url,
+  );
+  await click("#closeLinks");
   await p.setViewportSize({ width: 1350, height: 850 });
   await click("#menu");
   await shot("wide");
+  const printed = p
+    .locator(".xterm-rows > div")
+    .filter({ hasText: "https://example.org" })
+    .first();
+  const { x, y } = await printed.boundingBox();
+  await p.mouse.move(x + 80, y + 6);
+  await p.mouse.click(x + 80, y + 6);
+  await expect(p.locator("#destinations a")).toHaveAttribute("href", url);
+  await click("#closeLinks");
+  console.log("Link picker, wrapping, isolated tab and terminal clicks passed");
   await click("#new");
   await p.selectOption("#agent", "local");
   await expect(p.locator("#model")).toBeVisible();
@@ -194,6 +311,7 @@ try {
   await click("form .primary");
   await expect(p.locator("#title")).toContainText("fixture-shell");
   await expect(p.locator("#state")).toContainText("Live");
+  if (await p.locator("#direct").isVisible()) await click("#direct");
   await p.keyboard.type("echo fixture-ok");
   await p.keyboard.press("Enter");
   await expect.poll(() => pane("fixture-shell")).toContain("fixture-ok");
@@ -290,6 +408,8 @@ try {
   await expect(inside.locator("#state")).toContainText("Live");
   await fits(inside);
   await shot("embedded");
+  await keyboard(p, inside, 390, 844);
+  await dismiss(p, inside, 390, 844);
   expect(p.url()).toBe(parent);
   (await import("node:fs")).writeFileSync(tmp + "/locked", "");
   await expect(inside.locator("#gate")).toBeVisible({ timeout: 6000 });
