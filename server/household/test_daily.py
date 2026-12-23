@@ -53,6 +53,15 @@ class Brief(unittest.TestCase):
             "unavailable", daily.direct("latest movie in jellyfin", self.p)[1]
         )
 
+    def test_direct_app_summaries(self):
+        for key, text in [
+            ("shredly", "How many workouts have I logged in Shredly?"),
+            ("bopthere", "When is my next BopThere trip?"),
+            ("quizly", "Do I have any cards due on Quizly?"),
+        ]:
+            self.p["services"][key]["summary"] = "example"
+            self.assertEqual(daily.direct(text,self.p),(key,"example"))
+
     def test_time_and_priorities(self):
         self.assertIn("Gallery", self.p["brief"]["night"])
         past = {
@@ -181,3 +190,53 @@ class Connector(unittest.TestCase):
             self.assertEqual(google.read_google("example"), {"mail": 5, "calendar": []})
         self.assertEqual(seen[0][1]["fields"], "messagesUnread")
         self.assertNotIn("description", str(seen))
+
+    def test_google_write_is_opt_in_and_verified(self):
+        from datetime import timedelta
+        from unittest.mock import Mock
+        event = {"id":"abcd"*8,"title":"Practice","start":(datetime.now(daily.ZONE)+timedelta(days=1)).isoformat(),
+                 "minutes":15}
+        record={"sub":"mock","refresh":"test","writable":False}
+        with patch.object(google,"token",return_value={"access_token":"test"}), patch.object(google.httpx,"post") as post:
+            self.assertIn("error", google.create_event("one",record,event))
+            record["writable"]=True
+            self.assertIn("error",google.create_event("one",record,event))
+            post.assert_not_called()
+            event["binding"]=google.binding(record)
+            response=Mock(status_code=200)
+            response.json.side_effect=lambda:dict(post.call_args.kwargs["json"],status="confirmed")
+            post.return_value=response
+            self.assertTrue(google.create_event("one",record,event)["created"])
+            self.assertTrue(post.call_args.args[0].endswith("/calendars/primary/events"))
+            self.assertEqual(set(post.call_args.kwargs["json"]),{"summary","start","end","id"})
+            response.status_code=409
+            with patch.object(google,"get",return_value={"id":"other"}):
+                self.assertIn("error",google.create_event("one",record,event))
+
+
+class ConnectedApps(unittest.TestCase):
+    def test_scheduling_accounts_for_prep_and_ambiguity(self):
+        if __package__:
+            from . import apps
+        else:
+            import apps
+        now=datetime(2026,12,22,22,30,tzinfo=daily.ZONE)
+        profile={"services":{"stirberry":{"state":"connected"}}}
+        recipes=[{"name":"Wood smoked garden pumpkin","date":"2026-12-21",
+                  "time":"12–24 hours to dry brine, then about 5–6 hours including rest"}]
+        events=[{"name":"Garden party","start":"2026-12-23T14:35:00-06:00","end":"2026-12-23T16:00:00-06:00"}]
+        q="Use the smoked pumpkin recipe I added yesterday, finish well before the garden party tomorrow. Add a Google calendar event."
+        def resolve():
+            return apps.resolve(q,profile,recipes,{"calendar":events},now=now)
+        result=resolve()
+        self.assertEqual(result["draft"]["start"],"2026-12-23T07:05:00-06:00")
+        self.assertIn("7:05 PM",result["reply"])
+        self.assertIn("isn’t enough time",result["reply"])
+        events.append(dict(events[0]))
+        self.assertNotIn("draft",resolve())
+        events.pop()
+        recipes[0]["time"]="until ready"
+        self.assertNotIn("draft",resolve())
+        self.assertEqual(apps.parse('BOPBOP_LOOKUP {"apps":["shredly"],"workoutCount":null}'),{"apps":["shredly"]})
+        self.assertEqual(apps.parse('BOPBOP_LOOKUP {"apps":["shell"]}'),{})
+        self.assertEqual(apps.parse('BOPBOP_LOOKUP {"apps":["calendar"],"create":true}'),{})

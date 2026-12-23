@@ -1,0 +1,429 @@
+dialog.artifact-library {
+  --paper: var(--solid, var(--panel));
+  --accent-art: var(--accent-link, var(--accent, #5142b5));
+  width: min(780px, 96vw);
+  max-width: 96vw;
+  height: min(820px, 93dvh);
+  max-height: 93dvh;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 24px;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    1rem/1.45 system-ui,
+    sans-serif;
+}
+.artifact-library.art-viewing {
+  width: min(1160px, 98vw);
+  max-width: 98vw;
+  height: 96dvh;
+  max-height: 96dvh;
+}
+.artifact-library * {
+  box-sizing: border-box;
+}
+.artifact-library .art-head,
+.art-tools,
+.art-fields,
+.art-row,
+.art-open,
+.art-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.artifact-library .art-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 12px 20px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.art-head h2 {
+  font-size: 1.23em;
+  letter-spacing: -0.04em;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin: 0;
+}
+.art-body {
+  padding: 10px 20px 24px;
+}
+.art-body h3 {
+  margin: 22px 0 5px;
+  font-size: 0.83em;
+  color: var(--muted);
+  font-weight: 550;
+}
+.artifact-library button,
+.artifact-library a,
+.artifact-library input,
+.artifact-library select {
+  margin: 0;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.9em;
+  line-height: 1.2;
+  min-height: 44px;
+  border-radius: 13px;
+}
+.artifact-library input,
+.artifact-library select {
+  padding: 10px;
+  font-size: max(16px, 1em);
+}
+.artifact-library button,
+.artifact-library a {
+  padding: 9px 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.artifact-library button[aria-pressed='true'],
+.artifact-library button.art-main {
+  color: white;
+  background: #5142b5;
+  border-color: transparent;
+}
+.artifact-library .art-close,
+.artifact-library .art-star {
+  background: transparent;
+  padding: 0;
+  width: 44px;
+  min-width: 44px;
+  font-size: 24px;
+  border: 0;
+}
+.artifact-library .art-star {
+  color: var(--accent-art);
+}
+.artifact-library .art-unlock {
+  margin-left: auto;
+  color: var(--accent-art);
+}
+.artifact-library a,
+.art-body summary {
+  color: var(--accent-art);
+  cursor: pointer;
+}
+.art-body summary {
+  padding: 12px 0;
+  font-weight: 600;
+}
+.art-body small {
+  font-size: 0.84em;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.art-tools,
+.art-fields {
+  margin: 6px 0 12px;
+  flex-wrap: wrap;
+}
+.art-fields input {
+  flex: 2 1 220px;
+  width: auto;
+}
+.art-fields select {
+  flex: 1 1 110px;
+  width: auto;
+}
+.art-tabs {
+  overflow: auto;
+  padding: 6px 0;
+}
+.art-tabs button {
+  white-space: nowrap;
+}
+.art-row {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0;
+}
+.artifact-library button.art-open {
+  flex: 1;
+  background: transparent;
+  justify-content: flex-start;
+  border: 0;
+  text-align: left;
+  gap: 14px;
+  padding: 8px 3px;
+}
+.artifact-library button.art-open:hover {
+  background: var(--base, var(--bg));
+}
+video.art-frame-source {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.art-kind {
+  position: relative;
+  overflow: hidden;
+  background: #e5deff;
+  color: #5142a3;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  width: 90px;
+  height: 72px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.art-kind:not(.art-loaded)::before {
+  content: attr(data-label);
+}
+.art-kind.art-loaded {
+  background: var(--base, var(--bg));
+  outline: 1px solid var(--line);
+  outline-offset: -1px;
+}
+.art-kind img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.art-kind[data-kind='PDF'] img {
+  object-position: top;
+}
+.art-kind[data-kind='Audio'].art-loaded {
+  background: #e5deff;
+}
+.art-kind[data-kind='Video'].art-loaded::after,
+.art-kind[data-count]::after {
+  content: '▶';
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  background: #11152bd9;
+  color: white;
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+.art-kind[data-count][data-kind]::after {
+  content: '×' attr(data-count);
+}
+.art-excerpt {
+  position: absolute;
+  inset: 0;
+  padding: 7px;
+  font:
+    500 10px/1.25 system-ui,
+    sans-serif;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  text-align: left;
+  mask-image: linear-gradient(black 78%, transparent);
+}
+.art-kind[data-kind='Code'] .art-excerpt {
+  font-family: monospace;
+}
+.art-kind[data-kind='Image']:not(.art-loaded),
+.art-kind[data-kind='Video']:not(.art-loaded) {
+  background: #d4f5ef;
+  color: #105345;
+}
+.art-kind[data-kind='PDF']:not(.art-loaded),
+.art-kind[data-kind='HTML']:not(.art-loaded) {
+  background: #ffe5d5;
+  color: #95441e;
+}
+.art-meta {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  line-height: 1.35;
+}
+.art-meta b {
+  overflow-wrap: anywhere;
+  font-size: 1.1em;
+}
+.art-meta small {
+  font-size: 0.92em;
+  font-weight: 450;
+  text-wrap: pretty;
+}
+.art-empty {
+  padding: 60px 22px;
+  text-align: center;
+  color: var(--muted);
+}
+.artifact-library .art-status {
+  margin: 0;
+  padding: 6px 20px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.art-status:empty {
+  display: none;
+}
+.art-preview {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--base, var(--bg));
+  overflow: auto;
+  max-height: 72dvh;
+  position: relative;
+  min-height: 100px;
+}
+.art-preview p,
+.art-preview pre,
+.art-preview .art-md {
+  padding: 12px;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.art-preview .art-md p {
+  padding: 5px 0;
+  color: inherit;
+}
+.art-preview img,
+.art-preview video,
+.art-preview audio,
+.art-preview canvas {
+  display: block;
+  max-width: 100%;
+  margin: auto;
+  max-height: 70dvh;
+}
+.art-preview img {
+  cursor: zoom-in;
+}
+.art-preview img.zoom {
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+}
+.art-preview canvas {
+  max-height: none;
+}
+.art-preview iframe {
+  display: block;
+  width: 100%;
+  height: 70dvh;
+  border: 0;
+  background: white;
+}
+.art-preview table {
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+.art-preview td,
+.art-preview th {
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  padding: 8px;
+}
+.art-preview .art-tools {
+  position: sticky;
+  top: 0;
+  justify-content: center;
+  background: var(--paper);
+}
+.art-preview .hljs-keyword,
+.art-preview .hljs-title {
+  color: var(--accent-art);
+  font-weight: bold;
+}
+.art-preview .hljs-comment {
+  color: var(--muted);
+  font-style: italic;
+}
+.art-preview .hljs-string {
+  color: light-dark(#087259, #84e0b8);
+}
+@media (max-width: 560px) {
+  dialog.artifact-library {
+    border-radius: 18px;
+  }
+  .art-body,
+  .artifact-library .art-head {
+    padding-inline: 12px;
+  }
+  .art-fields input {
+    flex-basis: 100%;
+  }
+  .art-tools {
+    gap: 5px;
+  }
+  .artifact-library button {
+    padding-inline: 8px;
+  }
+  .artifact-library .art-unlock {
+    font-size: 0.82em;
+  }
+  .art-kind {
+    width: clamp(64px, 20vw, 84px);
+    height: 64px;
+    font-size: 11px;
+  }
+  .artifact-library button.art-open {
+    gap: 9px;
+  }
+}
+
+.art-preview {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+.art-preview .art-tools {
+  z-index: 1;
+  background: var(--paper);
+}
+.art-pdf {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: auto;
+  overflow: clip;
+}
+.art-pdf canvas {
+  pointer-events: none;
+}
+.art-pdf-text {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  position: absolute;
+  inset: 0;
+  line-height: 1;
+  transform-origin: top left;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+}
+.art-pdf-text[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.art-pdf-text[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.art-pdf-text[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+.art-pdf-text :is(span, br) {
+  cursor: text;
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  -webkit-user-select: text;
+  user-select: text;
+  font-size: calc(var(--font-height, 0px) * var(--total-scale-factor) * var(--min-font-size, 1));
+  transform-origin: top left;
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1))
+    scale(calc(1 / var(--min-font-size, 1)));
+}
+.art-pdf-text ::selection {
+  color: transparent;
+  background: #648bff66;
+}

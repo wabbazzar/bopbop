@@ -1,8 +1,10 @@
 # BopBop PWA
 
-The private assistant and household app use separate builds. Both write to
-`build/`. Save each output before building the other. Only the private build
-uses the gateway, harness, tools and shared context described below.
+Build both apps from the same checkout. `npm run build` writes the private
+assistant to `build/`. `HOUSEHOLD=1 npm run build` writes the household app to
+`server/household/build/`. Run them in sequence because Vite shares temporary
+state. Only the private build uses the gateway, harness, tools and shared
+context described below. Household development disables the private API proxy.
 
 ## Household app
 
@@ -16,10 +18,16 @@ then give way to the keyboard and thread. The header retains Settings and TV.
 After replies, Pearl settles into a smile with crescent eyes. Settings puts
 connected apps beside Google and chat controls at widths of 820px and up.
 On smaller screens the sections stack in a single scrollable sheet.
-Controls use the system font, a 16px input size and 44px touch targets.
+Settings → Text size adjusts the main page and sheets from 90% to 150%.
+The preference belongs to this account on this device. Input text stays at
+least 16px. Terminal keeps its own controls.
 Sky #e0f2ff frames the character. Sheets use #f9faff with #202644 text,
 #4d5978 secondary labels, #5142b5 actions and #09644f status text.
 A fixed surface covers the iOS status bar sampling area in both themes.
+The tab icon uses Pearl’s outline with a transparent background. Chat switches
+from the pastel smile to an amber thinking face while a turn is in progress,
+including tool use. Finishing or failing a turn restores the smile. The
+installed app icons remain independent of tab activity.
 Check narrow screens, large text and an installed iPhone app after OS changes.
 
 ```sh
@@ -36,10 +44,12 @@ npx playwright install chromium webkit
 The browser check starts a disposable loopback TLS server with fake accounts,
 app summaries and remote responses. Check real devices separately.
 
-- Install the public bundle at `/opt/bop-home/build`, the pinned Python
+- Install the contents of `server/household/build/` at `/opt/bop-home/build`, the pinned Python
   environment at `/opt/bop-home/venv`, and web, bridge, snapshot and enroll
-  modules plus transcript, daily, review, indicators and google_link under
-  `/opt/bop-home/server`. Include `server/household/templates/info.html`
+  modules plus artifacts, transcript, daily, review, usage, indicators, models and google_link
+  from `server/household/` under `/opt/bop-home/server`. Install
+  `src/lib/controls.json` beside `usage.py` and
+  `bin/bopbop_inference.py` beside `bridge.py`. Include `server/household/templates/info.html`
   at `/opt/bop-home/server/templates/info.html` for the public `/about` and
   `/privacy` pages. The code and build are root-owned.
   Restart the web worker after every build to refresh its script hashes.
@@ -52,7 +62,9 @@ app summaries and remote responses. Check real devices separately.
   as the web identity with a new private file. Deliver each code separately.
   A code expires in seven days and is consumed when a password is set.
   Sessions expire after 12 hours. Signing in restores the current chat.
-  New chat and changes to models or connections start a fresh context.
+  New chat starts a new thread. Settings changes leave the thread visible.
+  Local models share recent context. Connection changes and switching to,
+  from or between cloud models clear the model context.
   Show earlier chats reveals previous messages. Delete chat history in
   Settings removes all of the signed-in member’s saved exchanges.
 - The summary timer reads an operator-owned mapping with `sources` for
@@ -64,7 +76,156 @@ app summaries and remote responses. Check real devices separately.
 - The paired Sony remote uses Android TV Remote credentials. Quick launch
   accepts configured packages only. Pins are personal. Requests are shared.
   Find on TV opens the Play Store for on-screen approval. Chat has no remote
-  control tools. The two local models are selected per account.
+  control tools. Local models are selected per account.
+
+### Artifacts
+
+Open the folder in the header or use **+ → Recent & saved artifacts**.
+The composer stages one file from paste, drop or the file picker. Remove it
+before Send to discard the draft. Sending uploads the original to your account
+before inference, so a failed answer can leave a file in Recent. Choose
+**View attachment** on a saved exchange to open it again. Pasted text stays
+a normal draft. At 800 characters the composer offers to save a separate
+text file. A paste that would overflow the message limit offers file options.
+
+Use **Upload** for a group or to keep a file without sending it to a model.
+Search by name, source, type or project. Use the star to keep a file, then
+open **Details & actions** to rename or delete it. Recent expires after
+30 days from upload or resubmission. Opening a preview doesn't extend that
+period. Unstarring restarts it. Deleting chat history leaves Artifacts intact.
+Deleting a file leaves the text of the exchange intact.
+
+Recent and Saved show previews as you scroll. The library returns reduced
+images and short text excerpts. HTML excerpts are plain text and can't run
+scripts. A group uses the first image available as its cover and shows the
+file count. The browser reads nearby PDFs and videos up to 12 MiB each
+and audio up to 4 MiB to show first pages, stills and waveforms. Larger
+media, images over 24 megapixels and unsupported files keep a type label.
+Previews stay in memory while the library is open and never enter chat.
+On a phone, hold a word and drag the selection handles to copy part of a
+chat message or an open text document. A PDF needs embedded text for this.
+
+Chat accepts images, short UTF-8 text including code, CSV and Markdown, and
+text-based PDFs. Browser PDF extraction sends the extracted text for one
+turn. The combined message and text limit is 3,000 characters for cloud
+and 10,000 for local, subject to the serialized prompt limit. Image turns
+use the configured local vision model, including when the selected text
+model is a cloud plan. The local turn stays out of later cloud context.
+Video, audio and other downloads can be kept without attaching them.
+Only run trusted, self-contained HTML. Reports use an opaque sandbox with
+inline scripts and blocked network fetches. External assets won't load.
+
+The library uses one SQLite database under the web state directory per
+member, identified by a server-side hash of the authenticated login. Identical
+bytes deduplicate within a library and record their sources. Each household
+library holds up to 3,000 files or 1 GiB, with a 32 MiB file limit. Cleanup
+runs on access and through the review timer. Exclude the artifacts directory
+from account backups. Deploy the updated Caddy body limits and header filter
+with the worker. The build copies the pinned PDF.js modules into the output.
+Only the owner can [include private files](household-terminal.md#private-artifacts).
+
+### Button usage and weekly reviews
+
+Set `BOPBOP_BUTTON_USAGE=1` on the household web worker to enable
+**Settings → Heat maps → Chat** for the configured Terminal owner. This is off
+by default. Other members have no tracker or report access. Choose **Terminal** in the same section for the separate
+[Terminal report](household-terminal.md#button-usage). It requires the Terminal
+shortcut, private access and its own opt-in. Closing it returns to Settings.
+Keep `buttons.db` in each service's state directory out of backups.
+
+Compare Phone (through 740 CSS pixels) and Wide over seven days or up to four
+completed Monday–Sunday weeks in Central time. Darker cells mean more uses.
+Zero means a control was visible at least once. A dot marks a new review.
+The daily review timer generates the previous week's recommendations on
+Monday, with catch-up when opening the report. Suggestions are computed
+locally and leave the layout and key bindings unchanged.
+
+The browser batches counts by fixed action ID, including selected pairs
+used within six seconds and presses on controls in the upper third.
+The service keeps daily totals for 35 days. Only a recognized leading slash
+command name in a text submission gets its own count. Other command names
+are grouped. Arguments, drafts, filenames, exact positions and conversation
+content stay out of these statistics. See [ticket 010](tickets/010-button-usage.md)
+for coverage and limits.
+
+### Household model settings
+
+The web and bridge units read the same optional root-owned file at
+`/etc/bop-home/models`. Install both updated unit templates and reload systemd
+when adopting this configuration. Restart both workers together after changes.
+The default Ollama choices are Qwen 3 4B, Gemma 3 12B and GPT-OSS 20B.
+Qwen is the initial selection. GPT-OSS uses low reasoning effort for chat.
+Gemma handles images regardless of the selected local text model.
+For a local OpenAI-compatible Chat Completions server, a sample file is
+
+```ini
+BOPBOP_LOCAL_PROVIDER=openai
+BOPBOP_OPENAI_PORT=1234
+BOPBOP_HOME_MODELS='{"local-text":"Local text","local-vision":"Local vision"}'
+BOPBOP_HOME_VISION_MODEL=local-vision
+```
+
+Replace the keys with IDs served on the host. Models must support structured
+JSON replies. The first model is the fallback for new members and retired
+selections. With a custom list, omit the vision setting to disable images.
+The bridge validates the model independently of the browser and connects
+only to the loopback inference endpoint. Keep this file free of secrets.
+Neither the browser nor chat messages can specify a host or enable tools.
+
+### Optional household cloud chat
+
+The household web worker stays restricted to UNIX sockets. Install `cloud.py`
+beside `models.py` and the `bop-chat@.socket` and `bop-chat@.service` templates
+in the system unit directory. Each socket activates a fresh process for one
+text request. The service expects Python 3.12 at the path in `ExecPaths`.
+Adjust that path for the installed interpreter. Keep the web worker and
+provider workers on separate identities.
+
+For each enabled provider, install a root-owned instance drop-in under
+`bop-chat@PROVIDER.service.d/login.conf`. The Claude example uses the CLI
+login from a dedicated operator home. Substitute the actual paths.
+
+```ini
+[Service]
+LoadCredential=login:/home/user/.claude/.credentials.json
+BindReadOnlyPaths=/home/user/.local/bin/claude:/run/bop-cli
+```
+
+For `codex` use the ChatGPT login at `.codex/auth.json` and the Codex executable.
+Use current CLIs with the isolation flags in `cloud.py`. Both run without
+persistent sessions, user configuration, shell tools or project access.
+They use their own subscription limits and data policies. Refresh an expired
+login through the original CLI. For `openrouter`, use only
+`LoadCredential=login:/etc/bop-home/openrouter.key` with a root-only API key.
+Leave input/output logging off. Select ZDR only in the account or guardrail
+for defense in depth. Each request checks the
+[OpenRouter ZDR catalog](https://openrouter.ai/docs/guides/features/zdr),
+excludes Safety Retention, pins Groq and disables collection and fallbacks.
+Catalog failures block the request. Provider usage metadata and legal
+exceptions are separate from routine prompt retention.
+
+Reload systemd and enable the matching socket instances, such as
+`bop-chat@claude.socket`. Set these values in the web service environment
+and restart the web service. Omit unavailable providers. The default is local only.
+
+```ini
+BOPBOP_HOME_CLOUD_MEMBERS="operator member"
+BOPBOP_HOME_CLOUD="claude codex openrouter"
+```
+
+Use exact, space-separated household logins. Each listed member can select
+cloud models in Settings using the owner’s plans and OpenRouter credits.
+Members keep separate settings and chat histories. Terminal access still
+requires the separate `TERM_OWNER` login, Tailscale and a passkey. If the
+member list is absent, the legacy `BOPBOP_HOME_CLOUD_OWNER` setting enables
+one login. An explicitly empty list disables cloud access for everyone.
+
+The browser sends its
+selection with each turn. A stale selection or revision cannot redirect a
+local message to the cloud. The text envelope lists the Central date and enabled app IDs. It excludes
+member identity, summary values, app records, lookup results and images. Only prior text exchanges since the last
+context change with that same cloud model are eligible. For image uploads,
+the composer shows the local vision model for that turn. No cloud failure retries through a different service.
 
 ### Personal summaries and the morning brief
 
@@ -83,9 +244,45 @@ unit. The Google worker stores encrypted grants. Account linking uses a
 ten-minute session-bound state, PKCE, verified email and unique Google
 subject. Do not log callback parameters. Test with two independent accounts.
 
+### Connected chat and Calendar
+
+Chat resolves straightforward requests locally. For other turns the shared
+instructions in `apps.py` explain the available lookups to the selected model.
+A model can request a bounded lookup in its answer. The web worker resolves
+it with the signed-in member's enabled sources. Results are displayed directly
+and excluded from subsequent model turns. App content never selects credentials,
+URLs, a shell command or a calendar recipient. Counts and latest-item summaries
+are limited to the fields the summary worker exports.
+
+For a single-owner Stirberry preview, mount its state directory read-only
+in the summary worker using the example in the unit. Set the `stirberry`
+source to the mounted cookbook.sqlite3 file. Enable the key only in the
+intended member mapping. This exports the most recent 300 recipe titles,
+dates, ingredients, steps and timing locally. The browser profile receives
+only the count. Install `apps.py` beside the web, bridge and cloud modules.
+
+For example, ask “Use my saved gratin recipe tomorrow and add a start
+event well before the concert on my calendar.” The planner requires matching
+titles, a single timed event and a usable recipe duration. It uses the high
+end of a duration range and states the default buffer (90 minutes for
+“well before”, otherwise 60 minutes). Overnight prep is separate.
+Unclear matches, partial calendars and missing cook times need clarification.
+
+Google Calendar reads the current week plus the next seven days on the
+primary calendar. With the default read-only grant, **Review in Google Calendar**
+opens a prefilled draft for the member to save. **Settings → Enable event
+creation** separately requests `calendar.events.owned` for the same verified
+Google subject. Configure the optional scope on the Google OAuth consent
+screen. Existing grants remain read-only. A draft expires after 24 hours or
+at its start time. **Review & add event** requires confirmation, then uses
+only the stored server draft, with one event ID across retries. The connector
+checks the result. No guest, edit or delete operations are exposed.
+Disconnect removes the local grant and Google-derived history. Revoke the
+permission in Google Account settings to remove the external grant.
+
 The brief shows today and the week in Central time. Date-night plans are
 explicitly shared through Sunday. The lookup routes use local facts and
-return plain text. A missed match falls back to the selected local model.
+return plain text. A missed match goes to the selected chat model.
 The household worker saves 30 completed exchanges per member for up to 35
 Central calendar days in a separate chat.db. Each append or reset checks
 the member’s current revision. Stale submissions receive 409 and refresh
@@ -93,7 +290,11 @@ the view. Google link changes remove direct brief and Gmail lookups.
 The model receives up to four prior complete non-lookup turns in the active
 chat, newest first for selection, in chronological order in the prompt.
 Allow 6,000 serialized characters for history and 14,000 for the whole
-payload. Keep chat.db out of backups, usage reports and review examples.
+payload. The bridge sends earlier questions and answers as alternating user
+and assistant messages, followed by the current question. It skips earlier
+echoes when building context. A copy of a substantive question triggers one
+retry within the existing inference timeout. A second echo returns an error
+without saving a turn or advancing the chat revision. Keep chat.db out of backups, usage reports and review examples.
 The daily review timer purges expired turns and clears
 expired sessions, weekly plans, and route metrics and submitted examples
 older than the 35-day window. It saves a single previous-month aggregate.

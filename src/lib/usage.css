@@ -1,0 +1,129 @@
+dialog.usage-report {
+  width: min(94vw, 680px);
+  max-height: 92dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--solid, var(--panel));
+  color: var(--ink);
+  font:
+    1rem/1.42 system-ui,
+    sans-serif;
+  padding: 0;
+  margin: auto;
+}
+.usage-report::backdrop {
+  background: #060820a6;
+}
+.usage-report header {
+  display: flex;
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  align-items: center;
+  justify-content: space-between;
+  background: inherit;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.usage-report h2 {
+  font-size: 1.2em;
+  margin: 0;
+}
+.usage-report header button {
+  background: transparent;
+  color: inherit;
+  border: none;
+  font-size: 24px;
+  width: 44px;
+  padding: 0;
+}
+.usage-body {
+  padding: 16px;
+}
+.usage-filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.usage-report select {
+  flex: 1 1 90px;
+  font-size: 16px;
+  margin: 0;
+  min-width: 0;
+  padding: 6px;
+}
+.usage-report select:first-child {
+  flex: 3 1 175px;
+}
+.usage-content p {
+  font-size: 0.93em;
+  margin: 0.55em 0;
+  color: inherit;
+}
+.usage-content .usage-note {
+  font-size: 0.84em;
+  color: var(--muted);
+  margin: 12px 0;
+}
+.usage-report h3 {
+  font-size: 1.08em;
+  margin: 20px 0 4px;
+}
+.usage-report .usage-total {
+  font-size: 1.25em;
+  margin: 8px 0 14px;
+}
+.usage-report h4 {
+  font-size: 0.9em;
+  margin: 16px 0 6px;
+}
+.usage-advice {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--base, var(--bg));
+  border: 1px solid var(--line);
+}
+.usage-advice p:last-child {
+  margin-bottom: 0;
+}
+.usage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(88px, 100%), 1fr));
+  gap: 5px;
+}
+.usage-grid div {
+  padding: 9px 7px;
+  font-size: 0.8em;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+  border-radius: 9px;
+  line-height: 1.25;
+}
+.usage-grid strong {
+  display: block;
+  font-size: 1.45em;
+  margin-bottom: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-tier-0 {
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+}
+.usage-tier-1 {
+  background: #e7e2ff;
+  color: #221951;
+}
+.usage-tier-2 {
+  background: #b6a6ff;
+  color: #19143a;
+}
+.usage-tier-3 {
+  background: #7053ca;
+  color: white;
+}
+.usage-tier-4 {
+  background: #46259e;
+  color: white;
+}

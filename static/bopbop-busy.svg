@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-162 -165 324 324">
+  <title>BopBop working</title>
+  <defs>
+    <linearGradient id="amber" x1=".24" x2=".76" y2="1">
+      <stop stop-color="#fff4ad"/><stop offset=".4" stop-color="#ffc13c"/>
+      <stop offset=".8" stop-color="#ff8139"/><stop offset="1" stop-color="#ff5e75"/>
+    </linearGradient>
+  </defs>
+  <path d="M0 -138 C-66 -138 -103 -90 -139 -22 C-180 59 -142 112 -76 125 Q-4 140 76 125 C159 109 173 49 141 -19 C111 -87 69 -138 0 -138Z" fill="url(#amber)" stroke="#a74429" stroke-width="13"/>
+  <path d="M-85 -78 Q-55 -113 -14 -114" fill="none" stroke="#fffad7" stroke-width="17" stroke-linecap="round"/>
+  <path d="M-108 30h23M85 30h23" stroke="#ff5a54" stroke-width="19" stroke-linecap="round"/>
+  <g fill="#351c47">
+    <ellipse cx="-66" cy="-20" rx="20" ry="25"/><ellipse cx="50" cy="-20" rx="20" ry="25"/>
+    <circle cx="-34" cy="45" r="11"/><circle cy="45" r="11"/><circle cx="34" cy="45" r="11"/>
+  </g>
+  <g fill="white"><circle cx="-72" cy="-29" r="7"/><circle cx="44" cy="-29" r="7"/></g>
+</svg>

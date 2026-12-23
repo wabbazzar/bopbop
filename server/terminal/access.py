@@ -34,8 +34,49 @@ STATE = Path(os.environ["TERM_STATE"])
 STATE.mkdir(exist_ok=True, parents=True, mode=0o700)
 KEY = STATE / "passkey.json"
 COOKIE = "__Host-terminal"
+SESSION_TTL = 12 * 3600
+SESSION_FILE = (
+    Path(os.environ["TERM_SESSIONS"]) / "sessions.json"
+    if os.getenv("TERM_SESSIONS") else None
+)
 sessions, challenges, tickets = {}, {}, {}
 UV = UserVerificationRequirement.REQUIRED
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def binding():
+    key = json.loads(KEY.read_text())
+    return digest(json.dumps([OWNER, ORIGIN, PARENT, key["id"], key["public"]]))
+
+
+def save_sessions():
+    # The systemd runtime directory survives a service restart only. Never
+    # write a browser credential, a WebSocket ticket or an open challenge.
+    if not SESSION_FILE:
+        return
+    if not sessions:
+        SESSION_FILE.unlink(missing_ok=True)
+        return
+    tmp = SESSION_FILE.with_suffix(".new")
+    tmp.write_text(json.dumps({"binding": binding(), "sessions": sessions}))
+    tmp.replace(SESSION_FILE)
+
+
+def restore_sessions():
+    if not SESSION_FILE or not SESSION_FILE.exists():
+        return
+    try:
+        saved = json.loads(SESSION_FILE.read_text())
+        if KEY.exists() and saved["binding"] == binding():
+            for key, item in saved["sessions"].items():
+                if key == item["cookie"] and current(item):
+                    sessions[key] = item
+    except (OSError, AttributeError, KeyError, TypeError, ValueError):
+        sessions.clear()
+    save_sessions()
 
 
 def revoked():
@@ -45,19 +86,26 @@ def revoked():
         return 0
 
 
+def current(session):
+    return (
+        session["expires"] > time.monotonic()
+        and session["at"] > revoked()
+        and 0 <= time.time_ns() - session["at"] < SESSION_TTL * 10**9
+    )
+
+
 def valid(session):
     return bool(
         session
-        and session["expires"] > time.monotonic()
-        and session["at"] > revoked()
+        and current(session)
         and sessions.get(session["cookie"]) is session
     )
 
 
 def authenticated(req):
-    session = sessions.get(req.cookies.get(COOKIE))
+    session = sessions.get(digest(req.cookies.get(COOKIE, "")))
     if not valid(session) or not secrets.compare_digest(
-        session["proof"].encode(), req.headers.get("X-Device", "").encode()
+        session["proof"], digest(req.headers.get("X-Device", ""))
     ):
         raise web.HTTPUnauthorized()
     return session
@@ -86,7 +134,11 @@ async def protect(request, handler):
         if request.headers.get("Origin") != ORIGIN:
             raise web.HTTPForbidden()
     if request.method == "POST":
-        if request.path != "/image" and request.content_type != "application/json":
+        if request.path == "/artifacts/upload":
+            request = request.clone(client_max_size=64 * 1024**2 + 1)
+            if request.content_type != "application/octet-stream":
+                raise web.HTTPBadRequest()
+        elif request.path != "/image" and request.content_type != "application/json":
             raise web.HTTPBadRequest()
         if request.path not in ("/options", "/verify"):
             request["session"] = authenticated(request)
@@ -110,18 +162,29 @@ async def headers(req, res):
             else "cross-origin",
             "Cross-Origin-Opener-Policy": "same-origin",
             "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' blob:; connect-src 'self' "
+            "worker-src 'self'; frame-src 'self'; media-src blob:; img-src 'self' blob:; connect-src 'self' "
             + ORIGIN.replace("https:", "wss:")
             + f"; frame-ancestors {parent}; form-action 'none'; manifest-src 'self'; base-uri 'none'",
         }
     )
 
+    if req.path == "/report-frame":
+        from library import artifacts
+        res.headers.pop("X-Frame-Options", None)
+        res.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
+        res.headers["Content-Security-Policy"] = artifacts.VIEWER_CSP + (" " + PARENT if PARENT else "")
+
 
 def prune():
-    for table in (challenges, tickets, sessions):
+    for table in (challenges, tickets):
         for key, item in list(table.items()):
             if item["expires"] < time.monotonic() or item["at"] <= revoked():
                 del table[key]
+    expired = [key for key, session in sessions.items() if not current(session)]
+    for key in expired:
+        del sessions[key]
+    if expired:
+        save_sessions()
 
 
 async def options(req):
@@ -206,14 +269,17 @@ async def verify(req):
     tmp.write_text(json.dumps(key))
     tmp.replace(KEY)
     cookie, proof = secrets.token_urlsafe(), secrets.token_urlsafe()
-    sessions[cookie] = dict(
-        cookie=cookie, proof=proof, at=time.time_ns(), expires=time.monotonic() + 43200
+    key_id = digest(cookie)
+    sessions[key_id] = dict(
+        cookie=key_id, proof=digest(proof), at=time.time_ns(),
+        expires=time.monotonic() + SESSION_TTL,
     )
+    save_sessions()
     res = web.json_response(dict(proof=proof))
     res.set_cookie(
         COOKIE,
         cookie,
-        max_age=43200,
+        max_age=SESSION_TTL,
         secure=True,
         httponly=True,
         partitioned=check["embedded"],
@@ -224,6 +290,8 @@ async def verify(req):
 
 
 async def lock(req):
+    if SESSION_FILE:
+        SESSION_FILE.unlink(missing_ok=True)
     sessions.clear()
     tickets.clear()
     challenges.clear()

@@ -633,6 +633,17 @@ async def run() -> None:
                 p = await _download_attachment(cfg, att)
                 if p is not None:
                     attachment_paths.append(p)
+                    if sender == cfg.signal_account and os.getenv("BOPBOP_ARTIFACTS"):
+                        try:
+                            from household import artifacts
+
+                            if p.stat().st_size <= artifacts.PRIVATE_MAX:
+                                await asyncio.to_thread(
+                                    artifacts.put, artifacts.private_path(), p.read_bytes(),
+                                    att.get("filename") or p.name, "Signal", private=True,
+                                )
+                        except Exception:
+                            log.warning("Could not add personal attachment to Artifacts")
 
             cid = _get_or_create_conversation(sender)
             db_text = text

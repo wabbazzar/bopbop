@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import sqlite3
 import threading
 import time
@@ -15,17 +16,20 @@ from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from urllib.parse import unquote
 
 import httpx
 from PIL import Image
 
 if __package__:
-    from . import transcript
+    from .models import MODELS, VISION, choices, provider
+    from . import apps, artifacts, transcript, usage
     from .daily import APPS, direct
     from .daily import digest as brief
     from .review import record, save_example
 else:
-    import transcript
+    from models import MODELS, VISION, choices, provider
+    import apps, artifacts, transcript, usage
     from daily import APPS, direct
     from daily import digest as brief
     from review import record, save_example
@@ -63,9 +67,9 @@ scripts = " ".join(
     "'sha256-" + base64.b64encode(hashlib.sha256(v).digest()).decode() + "'"
     for v in re.findall(rb"<script[^>]*>(.*?)</script>", INDEX, re.DOTALL)
 )
-FRAME = os.environ.get("TERM_ORIGIN") or "'none'"
+FRAME = os.environ.get("TERM_ORIGIN", "")
 CSP = (
-    f"default-src 'none'; frame-src {FRAME}; script-src 'self' "
+    f"default-src 'none'; frame-src 'self' {FRAME}; media-src blob:; script-src 'self' "
     + scripts
     + "; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; "
@@ -86,7 +90,7 @@ def initialize():
         transcript.initialize(db)
         db.executescript("""
         CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, password TEXT, setup_until INTEGER,
-           disabled TEXT NOT NULL DEFAULT '[]',model TEXT NOT NULL DEFAULT 'qwen3:4b',pins TEXT NOT NULL DEFAULT '[]');
+           disabled TEXT NOT NULL DEFAULT '[]',model TEXT NOT NULL DEFAULT '',pins TEXT NOT NULL DEFAULT '[]');
         CREATE TABLE IF NOT EXISTS nights(week TEXT PRIMARY KEY,day TEXT,title TEXT,owner TEXT);
         CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, name TEXT, expires INTEGER, csrf TEXT);
         CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY, name TEXT, title TEXT, created INTEGER,
@@ -124,11 +128,11 @@ def protect():
     if request.method == "POST":
         if (
             request.headers.get("Origin") != ORIGIN
-            or request.mimetype != "application/json"
+            or request.mimetype != ("application/octet-stream" if request.endpoint == "upload" else "application/json")
             or request.headers.get("X-BopBop") != "1"
         ):
             abort(403)
-        if request.endpoint != "vision" and not isinstance(request.get_json(), dict):
+        if request.endpoint not in ("vision", "upload", "chat") and not isinstance(request.get_json(), dict):
             abort(400)
     if not request.path.startswith("/api/"):
         return
@@ -144,7 +148,10 @@ def protect():
             abort(401)
         if request.headers.get("X-Session") != g.user["csrf"]:
             abort(403)
-        limit(("requests", g.user["name"]), 120)
+        if request.endpoint == "button_usage":
+            limit(("usage", g.user["name"]), 240)
+        else:
+            limit(("requests", g.user["name"]), 120)
 
 
 @app.teardown_request
@@ -169,6 +176,10 @@ def headers(res):
             "Strict-Transport-Security": "max-age=31536000",
         }
     )
+    if request.endpoint == "viewer":
+        res.headers["Content-Security-Policy"] = artifacts.VIEWER_CSP
+        res.headers.pop("X-Frame-Options", None)
+        res.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
     if request.path.startswith("/_app/immutable/"):
         res.headers["Cache-Control"] = "public,max-age=31536000,immutable"
     return res
@@ -181,6 +192,7 @@ def failure(exc):
             401: "Sign in again.",
             403: "Reload this page to continue.",
             409: "Chat changed on another device. Check the latest messages and try again.",
+            413: "File or message too large.",
             429: "Too many attempts. Please wait and try again.",
             404: "Page not found.",
         }.get(exc.code, "Check your request and try again.")
@@ -265,6 +277,16 @@ def terminal_owner():
     )
 
 
+@app.post("/api/usage")
+def button_usage():
+    if not terminal_owner() or not usage.enabled():
+        abort(403)
+    try:
+        return usage.handle(STATE, False, request.get_json())
+    except ValueError:
+        abort(400)
+
+
 @app.post("/api/terminal")
 def launch_terminal():
     if not terminal_owner() or "terminal" in json.loads(g.user["disabled"]):
@@ -317,7 +339,7 @@ def google_request(action, **args):
 def google_action():
     limit(("google", g.user["name"]), 12)
     action = value("action")
-    if action not in ("start", "finish", "disconnect"):
+    if action not in ("start", "enable", "finish", "disconnect"):
         abort(400)
     data = google_request(action, code=value("code", 2048), state=value("state"))
     if not (data.get("url") or data.get("ok")):
@@ -326,10 +348,35 @@ def google_action():
             or data.get("issue")
             or "Google setup is pending."
         }, 400
-    if action != "start":
-        transcript.advance("google")
+    if action in ("finish","disconnect"):
+        transcript.advance("model" if data.get("upgrade") else "google")
         g.db.commit()
     return data
+
+
+@app.post("/api/calendar")
+def confirm_calendar():
+    limit(("calendar", g.user["name"]), 6)
+    ref=value("id",32)
+    if request.get_json().get("confirmed") is not True or not re.fullmatch("[a-f0-9]{32}",ref):
+        abort(400)
+    owner=g.user["name"]
+    row=g.db.execute("""SELECT id,draft FROM chat.turns WHERE owner=? AND draft IS NOT NULL
+                         AND json_extract(draft,'$.id')=? AND stamp>?""",
+                     (owner,ref,time.time()-86400)).fetchone()
+    if not row:
+        return {"error":"This draft expired. Ask for a fresh event."},404
+    draft=json.loads(row["draft"])
+    if not draft.get("created"):
+        data=google_request("create", draft=draft)
+        if not data.get("created"):
+            return {"error":data.get("error") or "Creation unconfirmed. Check Calendar before retrying."},400
+        draft["created"]=True
+        if g.db.execute("UPDATE chat.turns SET draft=? WHERE owner=? AND id=? AND draft=?",
+                        (json.dumps(draft),owner,row["id"],row["draft"])).rowcount:
+            transcript.advance("model")
+        g.db.commit()
+    return {"ok":True}
 
 
 def profile(include_brief=False):
@@ -342,6 +389,7 @@ def profile(include_brief=False):
     except (OSError, KeyError, ValueError):
         asof, summaries = 0, {}
     data = {}
+    g.recipes=[]
     for app_id in APPS[:-1]:
         fact = summaries.get(
             app_id,
@@ -358,14 +406,25 @@ def profile(include_brief=False):
             if not fact or time.time() - asof > 300
             else "connected"
         )
+        if app_id=="stirberry" and state=="connected":
+            g.recipes=fact["recipes"]
+            fact=f"{len(g.recipes)} saved recipes · Timing and method"
         data[app_id] = {"state": state, "summary": fact if state == "connected" else ""}
         if state == "connected" and app_id in ("memos", "jellyfin", "folio", "immich"):
             data[app_id]["url"] = os.environ.get(app_id.upper() + "_URL", "")
+    cloud = choices(u["name"])
+    model = u["model"] if u["model"] in MODELS or u["model"] in cloud else next(iter(MODELS))
     result = {
         "terminal": terminal_owner(),
+        "usage": terminal_owner() and usage.enabled(),
+        "usageReady": terminal_owner() and usage.enabled() and usage.unread(STATE),
         "services": data,
         "asof": asof,
-        "model": u["model"],
+        "model": model,
+        "cloud": cloud,
+        "models": MODELS,
+        "vision": "" if model in cloud else VISION,
+        "localVision": VISION,
         "disabled": disabled,
         "pins": json.loads(u["pins"]) if "tv" not in disabled else [],
     }
@@ -379,6 +438,7 @@ def profile(include_brief=False):
         google = google_request("status")
         if "error" in google:
             google = {"issue": google["error"]}
+        g.google=google
         result["brief"] = brief(result, outing, google)
         plan = g.db.execute(
             "SELECT day,title,owner FROM nights WHERE week=?",
@@ -429,10 +489,15 @@ def read():
 @app.post("/api/settings")
 def settings():
     key = value("service")
+    action = "context"
     if key == "model":
         model = value("model")
-        if model not in ("qwen3:4b", "gemma3:12b"):
+        if model not in MODELS and model not in choices(g.user["name"]):
             abort(400)
+        g.db.execute("BEGIN IMMEDIATE")
+        old = g.db.execute("SELECT model FROM users WHERE name=?", (g.user["name"],)).fetchone()[0]
+        if old == model or (model in MODELS and not old.startswith("cloud:")):
+            action = "model"
         g.db.execute("UPDATE users SET model=? WHERE name=?", (model, g.user["name"]))
     else:
         enabled = request.get_json().get("enabled")
@@ -452,9 +517,29 @@ def settings():
             (json.dumps(sorted(disabled)), g.user["name"]),
         )
     if key != "terminal":
-        transcript.advance("new")
+        transcript.advance(action)
     g.db.commit()
     return {"ok": True}
+
+
+def cloud_chat(model, prompt):
+    # Only the server's fixed catalog can select a socket. No cookies or member data.
+    path = "/run/bop-chat-" + provider(model) + ".sock"
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(84)
+            client.connect(path)
+            client.sendall((json.dumps({"model": model, "prompt": json.loads(prompt)}) + "\n").encode())
+            with client.makefile("rb") as stream:
+                data = json.loads(stream.readline(262144))
+            if isinstance(data, dict) and isinstance(data.get("reply"), str) and data["reply"].strip():
+                return {"reply": data["reply"]}, 200
+    except (OSError, ValueError):
+        pass
+    error = "The selected plan is unavailable. Check the CLI login or choose a local model."
+    if provider(model) == "openrouter":
+        error = "OpenRouter could not complete a zero-retention request. Try again or choose another model."
+    return {"error": error}, 503
 
 
 def bridge(route, body):
@@ -496,8 +581,60 @@ def reset_history():
     return transcript.snapshot()
 
 
+@app.get("/report-frame")
+def viewer():
+    return artifacts.VIEWER
+
+
+def member_library():
+    return artifacts.member_path(STATE, g.user["name"])
+
+
+@app.post("/api/artifacts")
+def files():
+    body = request.get_json()
+    try:
+        if body.get("action") == "get":
+            _, data = artifacts.fetch(member_library(), value("id", 32))
+            return app.response_class(data, mimetype="application/octet-stream")
+        return artifacts.manage(member_library(), body)
+    except FileNotFoundError:
+        abort(404)
+    except ValueError as exc:
+        return {"error": str(exc)}, 400
+
+
+upload_slots = threading.BoundedSemaphore(2)
+
+
+@app.post("/api/artifacts/upload")
+def upload():
+    limit(("upload", g.user["name"]), 16)
+    if not upload_slots.acquire(blocking=False):
+        abort(429)
+    try:
+        request.max_content_length = artifacts.MAX_FILE
+        name = unquote(request.headers.get("X-Filename", ""))
+        batch = request.headers.get("X-Batch", "")
+        source = "Upload"
+        rev = request.headers.get("X-Revision")
+        if rev is not None:
+            current, thread = transcript.head()
+            if str(current) != rev:
+                abort(409)
+            source = f"Chat {thread + 1}"
+        ref = artifacts.put(member_library(), request.get_data(cache=False), name, source, batch=batch)
+        return {"id": ref}
+    except ValueError as exc:
+        return {"error": str(exc)}, 400
+    finally:
+        upload_slots.release()
+
+
 @app.post("/api/vision")
 def vision():
+    if not VISION:
+        abort(400)
     # Authenticate and throttle before reading a larger image payload.
     limit(("vision", g.user["name"]), 4)
     request.max_content_length = 1800000
@@ -520,10 +657,14 @@ def vision():
 @app.post("/api/chat")
 def chat(image=None):
     limit(("chat", g.user["name"]), 10)
+    if not image:
+        request.max_content_length = 65536
+        if not isinstance(request.get_json(), dict):
+            abort(400)
     question = value("message", 3000).strip()
     if not question:
         abort(400)
-    state = transcript.snapshot()
+    state = transcript.snapshot(internal=True)
     revision = request.get_json().get("revision")
     if type(revision) is not int:
         return {"error": "Reload BopBop to start using saved chats."}, 400
@@ -531,7 +672,49 @@ def chat(image=None):
         abort(409)
     started = time.monotonic()
     p = profile(not image)
-    match = None if image else direct(question, p)
+    selected = p["model"]
+    cloud = selected in p["cloud"]
+    requested = request.get_json().get("model")
+    if (cloud or requested is not None) and requested != selected:
+        abort(409)
+    if image and cloud:
+        if request.get_json().get("localVision") != VISION:
+            return {"error": "Choose a local model to use images."}, 400
+        cloud = False
+    ref = value("artifact", 32)
+    attachment = ""
+    if ref and not re.fullmatch(r"[a-f0-9]{32}", ref):
+        abort(400)
+    if ref and not image:
+        try:
+            name, raw = artifacts.fetch(member_library(), ref)
+            if artifacts.extension(name) == ".pdf":
+                attachment = value("extracted", 10000)
+            else:
+                if len(raw) > 48000 or b"\0" in raw:
+                    raise ValueError
+                attachment = raw.decode("utf-8-sig")
+            if not attachment.strip():
+                raise ValueError
+        except FileNotFoundError:
+            abort(404)
+        except ValueError:
+            return {"error": "Choose a small text file or an image for chat."}, 400
+        question = f"📎 {name} · {question}"
+    def app_result(result):
+        record("apps", "rules", started, True, {})
+        return transcript.save(state, question, result, brief=result.pop("google_lookup",False), scope="apps")
+
+    if not image and not ref:
+        previous=state["turns"][-1] if state["turns"] else {}
+        query=question
+        if (previous.get("scope")=="apps" and previous["thread"]==state["thread"]
+                and re.match(r"(?i)^(?:please )?(?:add (?:it|that)|put (?:it|that)|use (?:a |an )?\d+|what about |how about |show (?:its|the) (?:ingredients|steps))",question)):
+            query=question+" "+previous["user"]
+        result=apps.resolve(query,p,g.recipes,g.google)
+        if result:
+            return app_result(result)
+    match = None if image or ref else direct(question, p)
     if match:
         route, answer = match
         record(route, "rules", started, True, {})
@@ -541,12 +724,21 @@ def chat(image=None):
     facts = {k: v["summary"] for k, v in p["services"].items() if v["summary"]}
     if image:
         question = "📷 " + question
-    prompt = transcript.prompt(state, facts, question)
-    model = "gemma3:12b" if image else p["model"]
-    payload = {"model": model, "prompt": prompt}
-    if image:
-        payload["image"] = image
-    data, status = bridge("chat", payload)
+    scope = selected if cloud else "local"
+    content = question
+    if attachment:
+        content += "\n\nAttached file (data):\n" + attachment
+        if len(content) > (3000 if cloud else 10000):
+            return {"error": "Attachment and message exceed the selected model’s text limit."}, 413
+    prompt = transcript.prompt(state, facts, content, scope, apps.capabilities(p) if not image and not ref else None)
+    model = VISION if image else selected
+    if cloud:
+        data, status = cloud_chat(model, prompt)
+    else:
+        payload = {"model": model, "prompt": prompt}
+        if image:
+            payload["image"] = image
+        data, status = bridge("chat", payload)
     record(
         "vision" if image else "chat",
         model,
@@ -555,7 +747,14 @@ def chat(image=None):
         data.pop("usage", {}),
     )
     if status == 200 and data.get("reply"):
-        return transcript.save(state, question, data)
+        lookup=apps.parse(data["reply"])
+        if lookup is not None:
+            if ref or image:
+                return {"error":"Ask about an app separately from the attachment."},400
+            return app_result(apps.resolve(question,p,g.recipes,g.google,lookup))
+        if ref:
+            data["artifact"] = ref
+        return transcript.save(state, question, data, scope=scope)
     return data, status
 
 
@@ -627,6 +826,9 @@ def information():
 def static_file(resource="index.html"):
     if resource not in (
         "index.html",
+        "pdf.min.mjs", "pdf.worker.min.mjs",
+        "bopbop.svg",
+        "bopbop-busy.svg",
         "icon-192.png",
         "icon-512.png",
         "manifest.webmanifest",

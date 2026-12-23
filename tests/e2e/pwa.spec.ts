@@ -192,12 +192,15 @@ test('changing settings while a reply runs leaves that reply on its original mod
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('slow reply configuration check');
   await page.getByRole('button', { name: 'Send message' }).click();
   await expect(page.locator('.working')).toBeVisible();
+  const icon = page.locator('link[rel="icon"]');
+  await expect(icon).toHaveAttribute('href', '/bopbop-busy.svg');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Model', { exact: true }).selectOption('fixture-small:latest');
   await page.getByRole('button', { name: 'Save agent settings' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved. New turns' })).toBeVisible();
   await page.getByRole('button', { name: 'Close settings' }).click();
   await expect(page.getByTestId('answer')).toHaveText('ollama / gpt-oss:20b / general / 16384');
+  await expect(icon).toHaveAttribute('href', '/bopbop.svg');
   await send(page, 'configuration check');
   await expect(page.getByTestId('answer').last()).toHaveText('ollama / fixture-small:latest / general / 16384');
 });

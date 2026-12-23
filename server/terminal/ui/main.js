@@ -1,3 +1,4 @@
+import { trackUsage } from "../../../src/lib/usage";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import {
@@ -7,7 +8,10 @@ import {
 import "@xterm/xterm/css/xterm.css";
 import "./style.css";
 import { WebLinksAddon } from "@xterm/addon-web-links";
+import { touchSelection } from "./selection.js";
 import { setupLinks } from "./links.js";
+import { localStore, showLibrary, chatStore } from "../../../src/lib/artifacts";
+import { setTabBusy } from "../../../src/lib/favicon";
 
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -16,11 +20,78 @@ const $ = (s) => document.querySelector(s),
 const phone = matchMedia("(max-width:740px)");
 const launch = location.hash.slice(1);
 const embedded = window.top !== window;
+let activityOrigin, chatFiles, library;
+const heatOnly = new URLSearchParams(location.search).has("usage");
+const libraryOnly = !heatOnly && new URLSearchParams(location.search).has("artifacts");
+const files = localStore(
+  "/artifacts",
+  () => ({ "X-Device": localStorage.proof || "" }),
+  gate,
+);
+function browse() {
+  if (main.hidden || library?.open) return;
+  const pane = current;
+  library = showLibrary({
+    store: files,
+    extra: chatFiles,
+    private: true,
+    attach:
+      current && !libraryOnly
+        ? (file, id) => {
+            if (pane !== current) return;
+            main.classList.toggle("closed", phone.matches);
+            stage(file, id);
+          }
+        : undefined,
+    chat:
+      chatFiles && libraryOnly
+        ? (file) => {
+            parent.postMessage(
+              { action: "chat-attachment", file },
+              activityOrigin,
+            );
+          }
+        : undefined,
+    closed: () => {
+      if (libraryOnly && activityOrigin && !main.hidden)
+        parent.postMessage("close-library", activityOrigin);
+    },
+    seen: (stamp) => {
+      localStorage.artifactSeen = String(stamp);
+      $("#artifacts").textContent = "Artifacts";
+    },
+  });
+}
 if (embedded) {
+  // Only the configured frame parent can embed /inside. Send no pane details.
+  window.addEventListener("message", (event) => {
+    if (
+      event.source === parent &&
+      event.origin === activityOrigin &&
+      event.data === "chat-files" &&
+      event.ports[0]
+    ) {
+      chatFiles = chatStore(event.ports[0]);
+      if (libraryOnly) browse();
+    }
+    if (event.source === parent && event.data === "watch-activity") {
+      activityOrigin = event.origin;
+      if (!libraryOnly && !heatOnly) {
+        for (const back of document.querySelectorAll(".back-chat")) {
+          back.hidden = false;
+          back.onclick = async () => {
+            if (!submitting && (await changeAllowed()))
+              parent.postMessage("close-terminal", activityOrigin);
+          };
+        }
+      }
+      showActivity();
+    }
+  });
   document.documentElement.classList.add("embedded");
   parent.postMessage("terminal-ready", "*");
 }
-history.replaceState(null, "", location.pathname);
+history.replaceState(null, "", location.pathname + location.search);
 const view = (sessionStorage.view ||= crypto.randomUUID());
 let live = false,
   rows = [],
@@ -35,8 +106,8 @@ let live = false,
 let lastSeen = 0,
   lastList = 0,
   busy = false,
-  toastTimer,
-  staged;
+  toastTimer;
+let staged = [];
 let pins = JSON.parse(localStorage.pins || "[]"),
   ctrl = false,
   alt = false;
@@ -53,6 +124,7 @@ async function api(path, body = {}, image = false) {
     cache: "no-store",
     headers: {
       "Content-Type": image ? "image/jpeg" : "application/json",
+      ...(image ? { "X-Pane": current } : {}),
       "X-Device": localStorage.proof || "",
     },
     body: image ? body : JSON.stringify(body),
@@ -61,19 +133,36 @@ async function api(path, body = {}, image = false) {
   if (!r.ok) throw Object.assign(new Error(), { status: r.status });
   return r.json();
 }
+let tracking;
+$("#usage").onclick = () => {
+  $("#usage").textContent = "Heat map";
+  void tracking?.report();
+};
+let retrySession = false;
 function gate() {
+  retrySession = false;
+  $("#auth").textContent = "Unlock with passkey";
+  tracking?.stop();
+  tracking = undefined;
   shutdown();
   main.hidden = true;
+  library?.close();
+  $("#fileMenu").close();
   $("#gate").hidden = false;
   $("#auth").hidden = false;
   if (embedded) {
-    $("#separate").href = "/#" + launch;
+    $("#separate").href = (heatOnly ? "/?usage=1#" : libraryOnly ? "/?artifacts=1#" : "/#") + launch;
     $("#separate").hidden = false;
   }
-  $("#guide").textContent = "Use your passkey to access the terminals on Ice.";
+  if (heatOnly) $("#gate h1").textContent = "Terminal heat map";
+  if (libraryOnly) $("#gate h1").textContent = "Artifacts";
+  $("#guide").textContent = libraryOnly
+    ? "Unlock to include your private files."
+    : "Unlock with your passkey for up to 12 hours.";
   $("#list").replaceChildren();
   rows = [];
   current = "";
+  showActivity();
   clearDraft();
   $("#title").textContent = "Terminal";
   $("#create").close();
@@ -83,6 +172,10 @@ function gate() {
 $("#auth").onclick = async () => {
   $("#auth").disabled = true;
   try {
+    if (retrySession) {
+      await open();
+      return;
+    }
     const data = await api("options", { launch, embedded });
     const method = data.register ? startRegistration : startAuthentication;
     const credential = await method({ optionsJSON: data.options });
@@ -90,7 +183,7 @@ $("#auth").onclick = async () => {
       await api("verify", { ref: data.ref, credential })
     ).proof;
     await open();
-    if (!$("#gate").hidden)
+    if (!$("#gate").hidden && !retrySession)
       $("#guide").textContent =
         "Unable to keep the private session here. Open Terminal separately to continue.";
   } catch (e) {
@@ -128,9 +221,18 @@ function options(selector, items) {
   sel.replaceChildren(...items.map((s) => new Option(s, s)));
   if (items.includes(before)) sel.value = before;
 }
-function render() {
-  const list = $("#list"),
-    nodes = [];
+function showActivity() {
+  const working =
+    Date.now() - lastList < 30000 &&
+    rows.some((r) => r.id === current && r.status === "working");
+  setTabBusy(working);
+  if (activityOrigin)
+    parent.postMessage(
+      working ? "terminal-working" : "terminal-idle",
+      activityOrigin,
+    );
+}
+function orderedRows() {
   const priority = (r) =>
     r.status === "blocked"
       ? 0
@@ -139,9 +241,15 @@ function render() {
         : r.status === "working"
           ? 2
           : 3;
-  for (const r of [...rows].sort(
+  return [...rows].sort(
     (a, b) => priority(a) - priority(b) || b.activity - a.activity,
-  )) {
+  );
+}
+function render() {
+  showActivity();
+  const list = $("#list"),
+    nodes = [];
+  for (const r of orderedRows()) {
     const item = el("div", "", "item" + (r.id === current ? " selected" : ""));
     const row = el("button", "", "row"),
       title = el("strong", r.name + (r.pane !== "0.0" ? " · " + r.pane : ""));
@@ -169,9 +277,11 @@ function render() {
               : Math.floor(ago / 60) + "h ago"),
       ),
     );
+    row.dataset.use = "term.pane";
     row.onclick = () => select(r.id);
     const pinned = pins.includes(r.id),
       pin = el("button", pinned ? "★" : "☆", pinned ? "pin pinned" : "pin");
+    pin.dataset.use = pinned ? "term.unpin" : "term.pin";
     pin.ariaLabel = (pinned ? "Unpin " : "Pin ") + r.name;
     pin.onclick = () => {
       pins = pinned ? pins.filter((p) => p !== r.id) : [...pins, r.id];
@@ -189,17 +299,44 @@ async function refresh() {
   const proof = localStorage.proof;
   const data = await api("roster");
   if (proof !== localStorage.proof) return;
+  $("#usage").hidden = !data.usage;
+  if (data.usage) {
+    tracking ??= trackUsage("/usage", { "X-Device": proof });
+    $("#usage").textContent = data.usageReady ? "Heat map •" : "Heat map";
+  } else {
+    tracking?.stop();
+    tracking = undefined;
+  }
   rows = data.rows;
   lastList = Date.now();
+  $("#artifacts").textContent =
+    data.latest > Number(localStorage.artifactSeen || 0)
+      ? "Artifacts •"
+      : "Artifacts";
   options("#project", data.projects);
   options("#model", data.models);
   render();
 }
 async function open() {
+  retrySession = false;
   try {
+    if (heatOnly) {
+      await api("usage", { status: true });
+      $("#gate").hidden = true;
+      tracking ??= trackUsage("/usage", { "X-Device": localStorage.proof });
+      void tracking.report(() => {
+        if (embedded && activityOrigin) parent.postMessage("close-terminal", activityOrigin);
+        else location.replace("/");
+      });
+      return;
+    }
     await refresh();
     $("#gate").hidden = true;
     main.hidden = false;
+    if (libraryOnly) {
+      if (!embedded || chatFiles) browse();
+      return;
+    }
     if (rows.some((r) => r.id === localStorage.last)) select(localStorage.last);
     else {
       main.classList.remove("closed");
@@ -207,20 +344,40 @@ async function open() {
     }
   } catch (e) {
     gate();
-    if (e.status !== 401)
-      $("#guide").textContent =
-        "Cannot reach Ice. Check Tailscale, then try again.";
+    if (e.status !== 401) {
+      retrySession = true;
+      $("#auth").textContent = "Retry connection";
+      $("#guide").textContent = heatOnly && e.status === 403
+        ? "Terminal heat maps are unavailable."
+        : "Cannot reach Ice. Check Tailscale, then try again.";
+    }
   }
 }
 async function update() {
-  if (busy || document.hidden || main.hidden) return;
+  // Keep the selected pane's status current when the PTY pauses in a background tab.
+  if (heatOnly) {
+    if (busy || !$("#gate").hidden || document.hidden) return;
+    busy = true;
+    try {
+      await api("usage", { status: true });
+      lastList = Date.now();
+    } catch (e) {
+      if (e.status === 401 || e.status === 403) gate();
+    } finally {
+      busy = false;
+    }
+    return;
+  }
+  if (busy || (document.hidden && !current) || main.hidden) return;
   busy = true;
   try {
     await refresh();
   } catch (e) {
     if (e.status === 401) gate();
-    else if (Date.now() - lastList > 30000)
+    else if (Date.now() - lastList > 30000) {
       $("#count").textContent = "Offline · stale list";
+      showActivity();
+    }
   } finally {
     busy = false;
   }
@@ -264,10 +421,9 @@ function clearDraft() {
   draft.value = "";
   draft.style.height = "";
   $("#file").value = "";
-  if (staged) URL.revokeObjectURL($("#preview img").src);
-  staged = null;
-  $("#preview img").removeAttribute("src");
-  $("#preview").hidden = true;
+  for (const item of staged) if (item.url) URL.revokeObjectURL(item.url);
+  staged = [];
+  showAttachments();
 }
 // Browsers suppress native confirm/prompt inside a cross-origin frame.
 function ask(message, initial) {
@@ -299,16 +455,20 @@ function ask(message, initial) {
 }
 function changeAllowed() {
   return (
-    !(draft.value || staged) || ask("Discard the message you haven’t inserted?")
+    !(draft.value || staged.length) ||
+    ask("Discard the message you haven’t inserted?")
   );
 }
 function status(text, ready = false) {
   live = ready;
   $("#state").textContent = text;
   $("#state").className = ready ? "live" : "warning";
-  $("#send").disabled = $("#insert").disabled = !ready || submitting;
+  updateSubmit();
 }
+let removeSelection;
 function shutdown() {
+  removeSelection?.();
+  removeSelection = null;
   links.reset();
   direct(false);
   generation++;
@@ -384,12 +544,43 @@ $("#manage").onclick = () => {
   }
 };
 $("#closeManage").onclick = () => manager.close();
+function placeMenu() {
+  if (phone.matches) $(".input").append($("#menu"));
+  else $("#desk header .target").before($("#menu"));
+}
+placeMenu();
+phone.addEventListener("change", placeMenu);
 $("#menu").onclick = () => {
   main.classList.toggle("closed");
   update();
   resize();
 };
-async function select(id) {
+// Keep neighbors stable when attaching changes the roster's activity order.
+// A manual choice starts a new cycle in the order displayed in the list.
+let swipeOrder = [];
+function neighbor(step) {
+  if (!current || submitting || rows.length < 2) return;
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const ids = new Set(swipeOrder.filter((id) => byId.has(id)));
+  for (const row of rows) ids.add(row.id);
+  swipeOrder = [...ids];
+  const n = swipeOrder.length;
+  const from = swipeOrder.indexOf(current);
+  if (from < 0 || n < 2) return;
+  const i = (from + step + n) % n;
+  const row = byId.get(swipeOrder[i]);
+  return {
+    title:
+      row.name +
+      (row.pane !== "0.0" ? " · " + row.pane : "") +
+      " · " +
+      (i + 1) +
+      "/" +
+      n,
+    open: () => select(row.id, true),
+  };
+}
+async function select(id, swiping = false) {
   const r = rows.find((r) => r.id === id);
   if (!r) return;
   if (id !== current) {
@@ -408,8 +599,10 @@ async function select(id) {
     localStorage.last = id;
     attempts = 0;
   }
+  if (!swiping) swipeOrder = orderedRows().map((row) => row.id);
   main.classList.toggle("closed", phone.matches);
-  $("#title").textContent = r.name + " · " + r.agent;
+  $("#title").textContent =
+    r.name + (r.pane !== "0.0" ? " · " + r.pane : "") + " · " + r.agent;
   $("#empty").hidden = true;
   screen.hidden = $("#actions").hidden = false;
   render();
@@ -434,7 +627,8 @@ function size() {
     return;
   dims.cols = Math.max(2, Math.min(420, dims.cols));
   dims.rows = Math.max(2, Math.min(140, dims.rows));
-  term.resize(dims.cols, dims.rows);
+  if (term.cols !== dims.cols || term.rows !== dims.rows)
+    term.resize(dims.cols, dims.rows);
   if (live) sendJSON(dims);
   return dims;
 }
@@ -557,6 +751,13 @@ async function connect(takeover = false) {
     term.loadAddon(new WebLinksAddon(links.preview));
     links.attach(term);
     term.open($("#terminal"));
+    removeSelection = touchSelection(
+      term,
+      screen,
+      scrollBySteps,
+      toast,
+      neighbor,
+    );
     term.onData(write);
     term.onScroll(() => {
       updateJump();
@@ -626,8 +827,7 @@ async function connect(takeover = false) {
     } else retryLater();
   }
 }
-let finger,
-  scrollSteps = 0,
+let scrollSteps = 0,
   queuedSteps = 0,
   scrollTimer,
   copying = false;
@@ -652,28 +852,6 @@ function scrollBySteps(steps) {
       scrollTimer = null;
     }, 40);
 }
-screen.addEventListener(
-  "touchstart",
-  (e) => {
-    finger = e.touches.length === 1 ? e.touches[0].clientY : null;
-  },
-  { capture: true, passive: true },
-);
-screen.addEventListener(
-  "touchmove",
-  (e) => {
-    if (e.touches.length !== 1 || finger == null || !live) return;
-    // Keep terminal drags away from xterm's selection and arrow-key handlers.
-    e.preventDefault();
-    e.stopPropagation();
-    const distance = e.touches[0].clientY - finger;
-    const threshold = font() * 2;
-    const steps = Math.trunc(distance / threshold);
-    finger += steps * threshold;
-    scrollBySteps(steps);
-  },
-  { capture: true, passive: false },
-);
 $("#jump").onclick = () => {
   clearTimeout(scrollTimer);
   scrollTimer = null;
@@ -697,7 +875,11 @@ function resume() {
     if (current) status("Paused");
     return;
   }
-  if (main.hidden) return;
+  if (retrySession) {
+    void open();
+    return;
+  }
+  if (main.hidden && !heatOnly) return;
   update();
   if (current && !live) connect();
 }
@@ -712,7 +894,10 @@ setInterval(() => {
   if (Date.now() - lastSeen > 10000) retryLater();
   else sendJSON({ ping: true });
 }, 3500);
-setInterval(update, 10000);
+setInterval(() => {
+  if (current || libraryOnly || library?.open || Date.now() - lastList >= 10000)
+    update();
+}, 2500);
 function keys() {
   const actions = [
     ["Enter", "\r"],
@@ -734,6 +919,8 @@ function keys() {
   bar.replaceChildren(
     ...actions.map(([label, sequence]) => {
       const b = el("button", label === "History" ? "Hist" : label);
+      const keysByLabel = { "^C":"stop", "←":"left", "→":"right", "↑":"up", "↓":"down" };
+      b.dataset.use = "key." + (keysByLabel[label] || label.toLowerCase());
       if (label === "History") b.setAttribute("aria-label", label);
       if (["Ctrl", "Alt"].includes(label))
         b.ariaPressed = String(label === "Ctrl" ? ctrl : alt);
@@ -764,13 +951,7 @@ function keys() {
             toast("Clipboard unavailable.");
           }
         } else if (label === "Paste") {
-          try {
-            draft.value += await navigator.clipboard.readText();
-            draft.focus();
-          } catch {
-            draft.focus();
-            toast("Paste into the message box.");
-          }
+          await pasteClipboard();
         } else {
           if (label === "Ctrl") ctrl = !ctrl;
           else alt = !alt;
@@ -783,71 +964,190 @@ function keys() {
   );
 }
 keys();
-$("#attach").onclick = () => $("#file").click();
-$("#remove").onclick = () => {
-  const text = draft.value;
-  clearDraft();
-  draft.value = text;
-  resize();
+$("#artifacts").onclick = browse;
+$("#attach").onclick = () => $("#fileMenu").showModal();
+$("#cancelFile").onclick = () => $("#fileMenu").close();
+$("#choose").onclick = () => {
+  $("#fileMenu").close();
+  $("#file").click();
 };
-async function stage(file) {
-  if (!file) return;
-  const target = current;
-  try {
-    if (file.size > 20 * 1024 ** 2) throw Error();
-    const img = new Image(),
-      src = URL.createObjectURL(file);
-    img.src = src;
+$("#recent").onclick = () => {
+  $("#fileMenu").close();
+  browse();
+};
+function updateSubmit() {
+  const blocked = !live || submitting || staged.some((item) => !item.data);
+  $("#send").disabled = $("#insert").disabled = blocked;
+}
+
+function showAttachments() {
+  const count = staged.length;
+  const list = $("#attachments");
+  $("#preview").hidden = !count;
+  const images = staged.every((item) => item.image);
+  $("#caption").textContent = count
+    ? count + (images ? " image" : " file") + (count === 1 ? "" : "s")
+    : "";
+  list.replaceChildren(
+    ...staged.map((item, i) => {
+      const card = el("div", "", "attachment");
+      card.setAttribute("role", "listitem");
+      card.title = item.name + " · Artifacts · 30 days unless saved";
+      if (item.url) {
+        const thumb = el("img", "");
+        thumb.src = item.url;
+        thumb.alt = item.name;
+        card.append(thumb);
+      } else {
+        const name = el(
+          "span",
+          item.error
+            ? "Failed · " + item.name
+            : item.data
+              ? item.name
+              : "Preparing…",
+        );
+        card.append(name);
+        if (item.error) card.classList.add("failed");
+      }
+      card.append(el("b", String(i + 1)));
+      const remove = el("button", "×", "remove");
+      remove.dataset.use = "term.remove";
+      remove.setAttribute(
+        "aria-label",
+        "Remove attachment " + (i + 1) + " " + item.name,
+      );
+      remove.onpointerdown = (e) => e.preventDefault();
+      remove.onclick = () => {
+        if (item.url) URL.revokeObjectURL(item.url);
+        staged = staged.filter((other) => other !== item);
+        showAttachments();
+      };
+      card.append(remove);
+      return card;
+    }),
+  );
+  updateSubmit();
+}
+
+// Reserve the position synchronously. Decode one image at a time to keep
+// phone memory bounded even if several screenshots arrive in a single paste.
+let preparing = Promise.resolve();
+function stage(file, ref) {
+  if (!file || !current) return;
+  const item = {
+    name: file.name || "Image",
+    image: file.type.startsWith("image/"),
+    ref,
+  };
+  staged = [...staged, item];
+  showAttachments();
+  const list = $("#attachments");
+  list.scrollLeft = list.scrollWidth;
+  preparing = preparing.then(async () => {
+    if (!staged.includes(item)) return;
     try {
-      await img.decode();
-    } finally {
-      URL.revokeObjectURL(src);
+      if (!file.size || file.size > 64 * 1024 ** 2) throw Error();
+      item.data = item.image && !ref ? await prepareImage(file) : file;
+      if (!staged.includes(item)) return;
+      if (item.image) item.url = URL.createObjectURL(item.data);
+    } catch {
+      if (!staged.includes(item)) return;
+      item.error = true;
+      item.data = null;
+      toast(
+        "Remove the failed attachment. Use an image under 20 MB or a file under 64 MB.",
+      );
     }
-    const canvas = document.createElement("canvas"),
-      ctx = canvas.getContext("2d");
-    const ratio = Math.min(1, 2048 / Math.max(img.width, img.height));
-    canvas.width = Math.max(1, Math.round(img.width * ratio));
-    canvas.height = Math.max(1, Math.round(img.height * ratio));
-    ctx.fillStyle = "white";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", 0.93),
+    showAttachments();
+    if (item === staged.at(-1)) list.scrollLeft = list.scrollWidth;
+  });
+}
+async function prepareImage(file) {
+  if (file.size > 20 * 1024 ** 2) throw Error();
+  const img = new Image(),
+    src = URL.createObjectURL(file);
+  img.src = src;
+  try {
+    await img.decode();
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+  const canvas = document.createElement("canvas");
+  const ratio = Math.min(1, 2048 / Math.max(img.width, img.height));
+  canvas.width = Math.max(1, Math.round(img.width * ratio));
+  canvas.height = Math.max(1, Math.round(img.height * ratio));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", 0.93),
+  );
+  canvas.width = canvas.height = 0;
+  if (!blob || blob.size > 6 * 1024 ** 2) throw Error();
+  return blob;
+}
+
+$("#file").onchange = (e) => {
+  for (const file of e.target.files) stage(file);
+  e.target.value = "";
+};
+function appendPaste(text) {
+  const room = draft.maxLength - draft.value.length;
+  draft.value += text.slice(0, room);
+  draft.oninput();
+  draft.focus();
+  if (text.length > room)
+    toast("Message limit reached. Only part of the paste fits.");
+}
+async function pasteClipboard() {
+  const pane = current;
+  try {
+    const clipboard = navigator.clipboard;
+    if (!clipboard.read) {
+      const text = await clipboard.readText();
+      if (current === pane) appendPaste(text);
+      return;
+    }
+    const items = await clipboard.read();
+    const parts = await Promise.all(
+      items.map(async (item) => {
+        // Representations of one clipboard item describe the same content.
+        const type = item.types.find((mime) => mime.startsWith("image/"));
+        if (type)
+          return new File([await item.getType(type)], "Clipboard image", {
+            type,
+          });
+        if (item.types.includes("text/plain"))
+          return (await item.getType("text/plain")).text();
+      }),
     );
-    if (target !== current || !blob) return;
-    if (staged) URL.revokeObjectURL($("#preview img").src);
-    staged = blob;
-    $("#preview img").src = URL.createObjectURL(blob);
-    $("#caption").textContent =
-      "Image · " +
-      canvas.width +
-      " × " +
-      canvas.height +
-      " · Ice keeps it for 24h";
-    $("#preview").hidden = false;
-    resize();
+    if (current !== pane) return;
+    if (!parts.some(Boolean)) throw Error();
+    for (const part of parts) {
+      if (part instanceof File) stage(part);
+      else if (part) appendPaste(part);
+    }
   } catch {
-    toast("Choose a supported image under 20 MB.");
+    if (current !== pane) return;
+    draft.focus();
+    toast("Paste into the message box.");
   }
 }
-$("#file").onchange = (e) => stage(e.target.files[0]);
 main.addEventListener(
   "paste",
   (e) => {
-    if (!current || $("#create").open) return;
-    const img = [...e.clipboardData.files].find((f) =>
-      f.type.startsWith("image/"),
-    );
-    const text = e.clipboardData.getData("text/plain");
-    if (img || e.target !== draft) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (img) stage(img);
-      else {
-        draft.value += text.slice(0, 10000);
-        draft.focus();
-        toast("Review and insert the pasted text.");
-      }
+    if (!current || !e.clipboardData) return;
+    const incoming = e.clipboardData.files;
+    if (!incoming.length && e.target === draft) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (incoming.length) {
+      for (const file of incoming) stage(file);
+    } else {
+      appendPaste(e.clipboardData.getData("text/plain"));
+      toast("Review and insert the pasted text.");
     }
   },
   true,
@@ -855,7 +1155,7 @@ main.addEventListener(
 main.ondragover = (e) => e.preventDefault();
 main.ondrop = (e) => {
   e.preventDefault();
-  if (current) stage(e.dataTransfer.files[0]);
+  for (const file of e.dataTransfer.files) stage(file);
 };
 draft.oninput = () => {
   draft.style.height = "auto";
@@ -872,29 +1172,27 @@ draft.onkeydown = (e) => {
 };
 async function submitDraft(send) {
   const selected = generation,
-    img = staged,
+    batch = staged,
+    pane = current,
     text = draft.value;
   if (!live || submitting) return;
-  if (!img && !text) {
+  if (batch.some((item) => !item.data)) {
+    toast(
+      batch.some((item) => item.error)
+        ? "Remove failed attachments before sending."
+        : "Preparing attachments…",
+    );
+    return;
+  }
+  if (!batch.length && !text) {
     if (send) write("\r");
     return;
   }
   submitting = true;
+  let transferring = 0;
   $("#send").disabled = $("#insert").disabled = true;
   try {
     let input = text.replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "");
-    if (img) {
-      const { path } = await api("image", img, true);
-      if (selected !== generation || img !== staged || text !== draft.value) {
-        toast("Target or draft changed. Nothing inserted.");
-        return;
-      }
-      const agent = rows.find((r) => r.id === current)?.agent;
-      input = ["claude", "codex"].includes(agent)
-        ? "Read the image at " + path + " " + input
-        : path + " " + input;
-    }
-    if (!live || selected !== generation) return;
     if (
       input.includes("\n") &&
       !(await ask(
@@ -902,7 +1200,51 @@ async function submitDraft(send) {
       ))
     )
       return;
-    if (selected !== generation || !live) return;
+    const unchanged = () =>
+      live &&
+      selected === generation &&
+      pane === current &&
+      batch === staged &&
+      text === draft.value;
+    if (!unchanged()) return;
+    const agent = rows.find((r) => r.id === pane)?.agent;
+    const instructions = ["claude", "codex"].includes(agent);
+    const paths = [];
+    // No partial paste. Transfer in order and recheck the draft and pane
+    // after each request, including the upload before a file is attached.
+    for (const item of batch) {
+      transferring++;
+      if (item.data instanceof File && !item.ref) {
+        item.ref = await files.upload(item.data);
+        if (!unchanged()) return;
+      }
+      const { path } = item.ref
+        ? await api("artifacts", {
+            action: "attach",
+            id: item.ref,
+            target: pane,
+          })
+        : await api("image", item.data, true);
+      if (!unchanged()) {
+        toast("Target or draft changed. Nothing inserted.");
+        return;
+      }
+      paths.push(
+        instructions
+          ? (item.image ? "the image at " : "the file at ") + path
+          : path,
+      );
+    }
+    transferring = 0;
+    if (paths.length)
+      input =
+        (instructions ? "Read " + paths.join(" and ") : paths.join(" ")) +
+        " " +
+        input;
+    if (new TextEncoder().encode(input).length > 65500) {
+      toast("This paste is too large. Send it in smaller groups.");
+      return;
+    }
     // Respect bracketed-paste mode in the foreground application.
     ctrl = alt = false;
     keys();
@@ -912,28 +1254,41 @@ async function submitDraft(send) {
     }
     if (scrollSteps || copying) $("#jump").click();
     term.paste(input);
+    if (!batch.length) tracking?.command(input);
     if (send) write("\r");
     clearDraft();
     if (!send) toast("Inserted. Press Enter to submit.");
   } catch (e) {
     if (e.status === 401) gate();
-    else toast("Image transfer failed. Try again.");
+    else if (transferring)
+      toast(
+        "Attachment " +
+          transferring +
+          " failed. Nothing inserted. Retry or remove it.",
+      );
+    else toast("Check the terminal before retrying.");
   } finally {
     submitting = false;
-    $("#send").disabled = $("#insert").disabled = !live;
+    updateSubmit();
   }
 }
+const header = $("#desk header");
 let swipe;
-$("#desk header").ontouchstart = (e) => (swipe = e.touches[0].clientX);
-$("#desk header").ontouchend = (e) => {
-  const dx = e.changedTouches[0].clientX - swipe,
-    available = pins.filter((id) => rows.some((r) => r.id === id));
-  if (Math.abs(dx) > 65 && available.length)
-    select(
-      available[
-        (available.indexOf(current) + (dx < 0 ? 1 : -1) + available.length) %
-          available.length
-      ],
-    );
+header.ontouchstart = (e) => {
+  swipe = e.touches.length === 1 ? e.touches[0] : null;
+};
+header.ontouchcancel = () => {
+  swipe = null;
+};
+header.ontouchend = (e) => {
+  if (!swipe) return;
+  const end = e.changedTouches[0];
+  const dx = end.clientX - swipe.clientX,
+    dy = end.clientY - swipe.clientY;
+  swipe = null;
+  if (Math.abs(dx) > 65 && Math.abs(dx) > 2 * Math.abs(dy)) {
+    e.preventDefault();
+    neighbor(dx < 0 ? 1 : -1)?.open();
+  }
 };
 open();

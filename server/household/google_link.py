@@ -21,6 +21,7 @@ app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 16384
 ZONE = ZoneInfo("America/Chicago")
 SCOPES = "openid email https://www.googleapis.com/auth/gmail.metadata https://www.googleapis.com/auth/calendar.events.owned.readonly"
+WRITE = "https://www.googleapis.com/auth/calendar.events.owned"
 pending = {}
 cache = {}
 guard = threading.RLock()
@@ -87,7 +88,7 @@ def read_google(access):
         events = []
         # Fetch this week first so a crowded history never displaces today's records.
         for a, b in [
-            (start, start + timedelta(days=7)),
+            (start, midnight + timedelta(days=8)),
             (start - timedelta(days=90), start),
         ]:
             res = get(
@@ -134,6 +135,43 @@ def read_google(access):
     return data
 
 
+def binding(record):
+    return hashlib.sha256(record["sub"].encode()).hexdigest()
+
+
+def create_event(name, record, draft):
+    # A server-stored, user-approved proposal. Never forward arbitrary event fields.
+    if not record.get("writable") or draft.get("binding")!=binding(record):
+        return {"error":"Enable calendar creation for the same Google account in Settings."}
+    start=datetime.fromisoformat(draft["start"])
+    minutes=draft["minutes"]
+    if not re.fullmatch("[a-f0-9]{32}",draft["id"]) or not start.tzinfo or not 1<=minutes<=1440:
+        return {"error":"Invalid event draft."}
+    if start<=datetime.now(ZONE):
+        return {"error":"The start time has passed. Ask for a new draft."}
+    end=datetime.fromtimestamp(start.timestamp()+minutes*60, ZONE)
+    event={"id":draft["id"],"summary":draft["title"],
+           "start":{"dateTime":start.isoformat()},"end":{"dateTime":end.isoformat()}}
+    access=token(grant_type="refresh_token", refresh_token=record["refresh"])["access_token"]
+    url="https://www.googleapis.com/calendar/v3/calendars/primary/events"
+    response=httpx.post(url,headers={"Authorization":"Bearer "+access},
+                        json=event,params={"sendUpdates":"none","fields":"id,status,summary,start,end"},
+                        trust_env=False,timeout=10)
+    if response.status_code==409:
+        # A lost response is safe to retry with exactly the same event id.
+        result=get(url+"/"+event["id"],access,{"fields":"id,status,summary,start,end"})
+    else:
+        response.raise_for_status()
+        result=response.json()
+    if (result.get("id")!=event["id"] or result.get("status")!="confirmed"
+        or result.get("summary")!=event["summary"]
+        or any(datetime.fromisoformat(result[k]["dateTime"])!=datetime.fromisoformat(event[k]["dateTime"])
+               for k in ("start","end"))):
+        return {"error":"Could not verify this event. Check Calendar."}
+    cache.pop(name,None)
+    return {"created":True}
+
+
 def operate(name, session, op, body):
     file = STATE / (name + ".token")
     if op == "disconnect":
@@ -146,7 +184,11 @@ def operate(name, session, op, body):
         (CREDS / "google.json").read_text()
     ):
         return {"ready": False, "issue": "Google setup is pending."}
-    if op == "start":
+    if op in ("start","enable"):
+        upgrade=op=="enable"
+        if upgrade and not file.exists():
+            return {"error":"Connect Google before enabling event creation."}
+        requested=SCOPES.replace(WRITE+".readonly",WRITE) if upgrade else SCOPES
         state = secrets.token_urlsafe(32)
         verifier = secrets.token_urlsafe(60)
         challenge = (
@@ -155,7 +197,7 @@ def operate(name, session, op, body):
             .rstrip("=")
         )
         with guard:
-            pending[name] = (session, state, verifier, time.time() + 600)
+            pending[name] = (session, state, verifier, time.time() + 600, upgrade)
         return {
             "url": "https://accounts.google.com/o/oauth2/v2/auth?"
             + urlencode(
@@ -163,7 +205,7 @@ def operate(name, session, op, body):
                     "client_id": client()["client_id"],
                     "redirect_uri": REDIRECT,
                     "response_type": "code",
-                    "scope": SCOPES,
+                    "scope": requested,
                     "access_type": "offline",
                     "prompt": "consent select_account",
                     "code_challenge_method": "S256",
@@ -189,7 +231,9 @@ def operate(name, session, op, body):
             redirect_uri=REDIRECT,
             code_verifier=check[2],
         )
-        if not set(SCOPES.split()[2:]).issubset(
+        upgrade=check[4]
+        requested=SCOPES.replace(WRITE+".readonly",WRITE) if upgrade else SCOPES
+        if not set(requested.split()[2:]).issubset(
             creds.get("scope", "").split()
         ) or not creds.get("refresh_token"):
             return {
@@ -200,6 +244,8 @@ def operate(name, session, op, body):
         )
         if who.get("email_verified") is not True:
             return {"error": "Choose a verified Google account."}
+        if upgrade and (not file.is_file() or json.loads(vault().decrypt(file.read_bytes()))["sub"]!=who["sub"]):
+            return {"error":"Choose the same Google account to enable event creation."}
         with guard:
             for other in STATE.glob("*.token"):
                 if (
@@ -209,6 +255,7 @@ def operate(name, session, op, body):
                 ):
                     return {"error": "Choose a different Google account."}
             record = {
+                "writable": upgrade,
                 "refresh": creds["refresh_token"],
                 "account": who["email"],
                 "sub": who["sub"],
@@ -217,7 +264,14 @@ def operate(name, session, op, body):
             tmp.write_bytes(vault().encrypt(json.dumps(record).encode()))
             tmp.replace(file)
             cache.pop(name, None)
-        return {"ok": True}
+        return {"ok": True,"upgrade":upgrade}
+    if op=="create":
+        if not file.is_file():
+            return {"error":"Connect Google in Settings."}
+        try:
+            return create_event(name,json.loads(vault().decrypt(file.read_bytes())),body["draft"])
+        except (httpx.HTTPError, KeyError, ValueError, TypeError):
+            return {"error":"Creation unconfirmed. Check your Google Calendar before retrying."}
     if op != "status":
         return {"error": "Unknown operation."}
     if not file.is_file():
@@ -229,7 +283,8 @@ def operate(name, session, op, body):
     ):
         return data
     record = json.loads(vault().decrypt(file.read_bytes()))
-    data = {"ready": True, "linked": True, "account": record["account"]}
+    data = {"ready": True, "linked": True, "account": record["account"],
+            "writable":record.get("writable",False),"binding":binding(record)}
     try:
         creds = token(grant_type="refresh_token", refresh_token=record["refresh"])
         data.update(read_google(creds["access_token"]))

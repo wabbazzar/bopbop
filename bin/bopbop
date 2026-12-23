@@ -9,6 +9,7 @@
 #   bopbop local    start the local Ollama terminal agent
 #   bopbop agent    start a selected interactive harness
 #   bopbop web      build / dev / test the optional browser app
+#   bopbop artifact publish FILE...  publish private deliverables
 #
 # Installation itself (venv, systemd unit, signal-cli container) is
 # handled by install.sh in the repo root.
@@ -484,10 +485,10 @@ cmd_ui() {
     [[ "${1:-}" == install ]] || { note 'usage: bopbop ui install'; return 1; }
     if command -v uv >/dev/null; then
         [[ -x "$REPO_DIR/.venv/bin/python" ]] || uv venv "$REPO_DIR/.venv"
-        uv pip install --python "$REPO_DIR/.venv/bin/python" -r "$REPO_DIR/requirements-ui.txt"
+        uv pip install --python "$REPO_DIR/.venv/bin/python" -r "$REPO_DIR/bin/requirements.txt"
     else
         [[ -x "$REPO_DIR/.venv/bin/python" ]] || python3 -m venv "$REPO_DIR/.venv"
-        "$REPO_DIR/.venv/bin/python" -m pip install -r "$REPO_DIR/requirements-ui.txt"
+        "$REPO_DIR/.venv/bin/python" -m pip install -r "$REPO_DIR/bin/requirements.txt"
     fi
     note 'Terminal UI installed. Run bopbop (or bopbop local --ui plain for the classic CLI).'
 }
@@ -499,11 +500,12 @@ case "${1:-}" in
     doctor) shift; cmd_doctor "$@" ;;
     run)    shift; cmd_run "$@" ;;
     web)    shift; cmd_web "$@" ;;
+    artifact) shift; exec python3 "$REPO_DIR/server/household/artifacts.py" "$@" ;;
     ui)     shift; cmd_ui "$@" ;;
     pack)   shift; cmd_pack "$@" ;;
     console) shift; cmd_agent ollama --ui console "$@" ;;
     local|ollama) shift; cmd_agent ollama "$@" ;;
     claude|codex) cmd_agent "$@" ;;
     agent) shift; cmd_agent "$@" ;;
-    *)      sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *)      sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

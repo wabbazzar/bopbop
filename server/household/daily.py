@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 ZONE = ZoneInfo("America/Chicago")
 APPS = (
+    "stirberry",
     "shredly",
     "bopthere",
     "quizly",
@@ -123,6 +124,7 @@ def digest(profile, outing, google, now=None):
         "google": {
             "ready": google.get("ready", False),
             "linked": google.get("linked", False),
+            "writable": google.get("writable", False),
             "account": google.get("account", ""),
             "issue": google.get("issue", ""),
             "mail": google.get("mail"),
@@ -152,12 +154,16 @@ def direct(q, p):
     ):
         keys.append("jellyfin")
     for key, pattern in [
+        ("shredly", r"workouts?|training|exercise|last logged"),
+        ("bopthere", r"trips?|departure|travel"),
+        ("quizly", r"due|decks?|cards?|study"),
+        ("jellyfin", r"how many (?:movies|films)|movie count"),
         ("immich", r"photos?|videos?|images?"),
         ("folio", r"reading|books?|progress"),
         ("memos", r"how many|count|pinned|last edit"),
         ("signal", r"online|status|connected|last activity|working|running"),
     ]:
-        if key in text and re.search(pattern, text):
+        if key not in keys and key in text and re.search(pattern, text):
             keys.append(key)
     for key in keys:
         parts.append(

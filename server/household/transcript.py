@@ -2,6 +2,7 @@
 
 import json
 import re
+import secrets
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -21,6 +22,12 @@ def initialize(db):
             plain INTEGER NOT NULL, brief INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS chat.by_owner ON turns(owner,id);
     """)
+    if "draft" not in {row[1] for row in db.execute("PRAGMA chat.table_info(turns)")}:
+        db.execute("ALTER TABLE chat.turns ADD COLUMN draft TEXT")
+    if "artifact" not in {row[1] for row in db.execute("PRAGMA chat.table_info(turns)")}:
+        db.execute("ALTER TABLE chat.turns ADD COLUMN artifact TEXT")
+    if "scope" not in {row[1] for row in db.execute("PRAGMA chat.table_info(turns)")}:
+        db.execute("ALTER TABLE chat.turns ADD COLUMN scope TEXT NOT NULL DEFAULT 'local'")
 
 
 def head():
@@ -30,14 +37,19 @@ def head():
     return tuple(row) if row else (0, 0)
 
 
-def snapshot():
+def snapshot(*, internal=False):
     # Read the cursor and its turns together, releasing the read lock before inference.
     g.db.execute("BEGIN")
+    if internal:
+        # Authentication precedes the snapshot. Reject settings changed in between.
+        current = g.db.execute("SELECT model, disabled FROM users WHERE name=?", (g.user["name"],)).fetchone()
+        if tuple(current) != (g.user["model"], g.user["disabled"]):
+            abort(409)
     revision, thread = head()
     cutoff = datetime.now(ZONE).date() - timedelta(days=34)
     start = datetime.combine(cutoff, datetime.min.time(), ZONE).timestamp()
     rows = g.db.execute(
-        """SELECT thread,stamp,question,answer,plain FROM chat.turns
+        """SELECT thread,stamp,question,answer,plain,scope,artifact,draft FROM chat.turns
            WHERE owner=? AND stamp>=? ORDER BY id""",
         (g.user["name"], start),
     ).fetchall()
@@ -46,8 +58,11 @@ def snapshot():
         "revision": revision,
         "thread": thread,
         "turns": [
-            {"thread": t, "stamp": s, "user": q, "reply": a, "plain": bool(p)}
-            for t, s, q, a, p in rows
+            {"thread": t, "stamp": s, "user": q, "reply": a, "plain": bool(p),
+             **({"draft": public_draft(json.loads(draft))} if draft else {}),
+             **({"artifact": ref} if ref else {}),
+             **({"scope": scope} if internal else {})}
+            for t, s, q, a, p, scope, ref, draft in rows
         ],
     }
 
@@ -61,8 +76,11 @@ def advance(action, expected=None):
     revision, thread = head()
     if expected is not None and expected != revision:
         abort(409)
-    if action != "append":
+    if action in ("new", "delete"):
         thread += 1
+    if action in ("context", "google"):
+        # Keep the visible thread. Invalidate context even if the user switches back.
+        g.db.execute("UPDATE chat.turns SET scope='' WHERE owner=? AND thread=?", (owner, thread))
     if action == "delete":
         g.db.execute("DELETE FROM chat.turns WHERE owner=?", (owner,))
     elif action == "google":
@@ -73,7 +91,11 @@ def advance(action, expected=None):
     return revision + 1, thread
 
 
-def save(state, question, data, brief=False):
+def public_draft(draft):
+    return {k:v for k,v in draft.items() if k!="binding"}
+
+
+def save(state, question, data, brief=False, scope="local"):
     revision, thread = advance("append", state["revision"])
     owner = g.user["name"]
     plain = bool(data.get("plain"))
@@ -81,10 +103,15 @@ def save(state, question, data, brief=False):
     if not plain:
         answer = re.sub(r"<emote>\w+</emote>", "", answer, flags=re.IGNORECASE)
     stamp = int(time.time())
+    draft = None
+    if data.get("draft"):
+        details = dict(data["draft"], id=secrets.token_hex(16), binding=g.google.get("binding",""))
+        draft = json.dumps(details)
+        data["draft"] = public_draft(details)
     g.db.execute(
-        """INSERT INTO chat.turns(owner,thread,stamp,question,answer,plain,brief)
-           VALUES(?,?,?,?,?,?,?)""",
-        (owner, thread, stamp, question, answer, plain, brief),
+        """INSERT INTO chat.turns(owner,thread,stamp,question,answer,plain,brief,scope,artifact,draft)
+           VALUES(?,?,?,?,?,?,?,?,?,?)""",
+        (owner, thread, stamp, question, answer, plain, brief, scope, data.get("artifact"), draft),
     )
     g.db.execute(
         """DELETE FROM chat.turns WHERE owner=? AND id IN
@@ -95,8 +122,12 @@ def save(state, question, data, brief=False):
     return dict(data, revision=revision, stamp=stamp)
 
 
-def prompt(state, facts, question):
-    body = {"name": g.user["name"], "message": question, "connected_summaries": facts}
+def prompt(state, facts, question, scope="local", apps=None):
+    body = {"message": question}
+    if apps is not None:
+        body["apps"]=apps
+    if scope == "local":
+        body.update(name=g.user["name"], connected_summaries=facts)
     prior = []
 
     def encode(value):
@@ -108,6 +139,8 @@ def prompt(state, facts, question):
             break
         if turn["plain"]:
             continue
+        if turn["scope"] != scope:
+            break
         candidate = [{"user": turn["user"], "reply": turn["reply"]}, *prior]
         if (
             len(encode(candidate)) > 6000

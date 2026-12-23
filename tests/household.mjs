@@ -12,12 +12,19 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
       viewport: { width, height }, isMobile: width < 500, hasTouch: width < 500
     });
     p.setDefaultTimeout(6000);
+    p.on("pageerror",e=>console.log("Browser error",e.message));
     const click = label => p.getByRole('button', { name: label, exact: true }).first().click();
     const fits = async () => expect(await p.evaluate(() =>
       document.querySelector('.home').scrollWidth <= innerWidth &&
       document.querySelector('.status-bar-fill').getBoundingClientRect().height === 11
     )).toBe(true);
     await p.goto(origin);
+    const icon = p.locator('link[rel="icon"]');
+    await expect(icon).toHaveAttribute('href','/bopbop.svg');
+    for (const path of ['/bopbop.svg','/bopbop-busy.svg']) {
+      const file = await p.request.get(origin+path);
+      expect(file.headers()['content-type']).toContain('image/svg+xml');
+    }
     for (const path of ["/about", "/privacy"]) {
       const info = await p.request.get(origin + path);
       expect(info.status()).toBe(200);
@@ -39,17 +46,25 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await shot('home');
     if(name==='alpha'){
       await p.route("https://terminal.example.com/inside",route=>route.fulfill({
-        contentType:"text/html",body:"<script>parent.postMessage('terminal-ready','*')</script>Private test"
+        contentType:"text/html",body:`<script>
+          onmessage=e=>{if(e.data==='watch-activity'){
+            parent.postMessage('terminal-working',e.origin);
+            document.querySelector('button').onclick=()=>parent.postMessage('close-terminal',e.origin);
+          }};
+          parent.postMessage('terminal-ready','*');
+        </script><button>Back to BopBop</button>`
       }));
       await click('Terminal');
       const embed=p.locator('iframe.ready');
       await expect(embed).toBeVisible();
+      await expect(icon).toHaveAttribute('href','/bopbop-busy.svg');
       expect(p.url()).toBe(origin+'/');
       await p.setViewportSize({width:390,height:844});
-      await expect.poll(()=>embed.evaluate(f=>f.clientHeight)).toBeLessThan(844);
-      expect(await embed.evaluate(f=>f.clientHeight)).toBeGreaterThan(740);
-      await click('BopBop');
+      await expect(p.locator('.console-nav')).toHaveCount(0);
+      await expect.poll(()=>embed.evaluate(f=>f.clientHeight)).toBe(844);
+      await p.frameLocator('iframe').getByText('Back to BopBop').click();
       await expect(p.locator('iframe')).toHaveCount(0);
+      await expect(icon).toHaveAttribute('href','/bopbop.svg');
       await p.setViewportSize({width,height});
     }
     await p.locator('.brief-button').click();
@@ -87,6 +102,32 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     };
     await settingsSize();
     await shot('settings');
+    if(name==='alpha'){
+      await expect(p.getByRole('button',{name:'Chat heat map'})).toBeInViewport();
+      await click('Chat heat map');
+      const report=p.locator('.usage-report');
+      await expect(report.locator('.usage-grid')).not.toHaveCount(0);
+      await expect(report.locator('.usage-grid div').filter({hasText:'Settings'}).first().locator('strong')).toHaveText(/^[1-9]/);
+      await expect(report).not.toContainText('Shared walk');
+      await shot('usage');
+      await click('Close usage');
+      await p.route('https://terminal.example.com/inside?usage=1',route=>route.fulfill({
+        contentType:'text/html',body:`<script>
+          onmessage=e=>{
+            if(e.data==='chat-files') document.body.innerHTML='unexpected file access';
+            if(e.data==='watch-activity') document.querySelector('button').onclick=()=>parent.postMessage('close-terminal',e.origin);
+          };
+          parent.postMessage('terminal-ready','*');
+        </script><button>Return from heat map</button>`
+      }));
+      await click('Terminal heat map');
+      await expect(p.locator('iframe.ready')).toBeVisible();
+      await p.frameLocator('iframe').getByText('Return from heat map').click();
+      await expect(p.locator('iframe')).toHaveCount(0);
+      await expect(p.getByRole('button',{name:'Terminal heat map'})).toBeVisible();
+    } else {
+      await expect(p.getByRole('button',{name:/heat map/i})).toHaveCount(0);
+    }
     await click('Close');
     await p.goto(origin+'/?code=fixture&state=test-state');
     await expect(p.getByText(name+'@example.com')).toBeVisible();
@@ -103,6 +144,21 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await p.emulateMedia({colorScheme:'dark'});
     await shot('dark');
     await p.emulateMedia({colorScheme:'light'});
+    if(name==='alpha'){
+      await click('Close');
+      await p.getByLabel('Message',{exact:true}).fill('Use my potato gratin recipe tomorrow before Gallery evening and add a calendar event for when to start.');
+      await click('Send message');
+      await expect(p.locator('.calendar-draft')).toContainText('Start Potato gratin');
+      await expect(p.locator('.literal')).toContainText('4:00 PM');
+      await shot('calendar-draft');
+      p.once('dialog',d=>d.dismiss());
+      await click('Review & add event');
+      await expect(p.locator('.calendar-draft')).toContainText('Draft');
+      p.once('dialog',d=>d.accept());
+      await click('Review & add event');
+      await expect(p.locator('.calendar-draft')).toContainText('Added to primary calendar');
+      await click('Settings');
+    }
     await click('Disconnect');
     await expect(p.getByRole('button',{name:'Connect Google',exact:true})).toBeVisible();
     await expect(p.getByRole('switch', { name: 'Quizly' })).toHaveCount(name === 'alpha' ? 1 : 0);
@@ -121,9 +177,15 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     }
     await expect(p.getByText('VLC', { exact: true })).toBeVisible();
     await click('Close');
+    let release;
+    const hold = new Promise(resolve => { release=resolve; });
+    await p.route('**/api/chat',async route=>{await hold;await route.continue()},{times:1});
     await p.getByLabel('Message', { exact: true }).fill('Hello');
     await click('Send message');
+    await expect(icon).toHaveAttribute('href','/bopbop-busy.svg');
+    release();
     await expect(p.locator('article')).toHaveText('Local answer');
+    await expect(icon).toHaveAttribute('href','/bopbop.svg');
     const face = p.locator('.portrait #pearl-face');
     await expect(face).toHaveAttribute('data-expression','smiling');
     await expect(face.locator('#pearl-open ellipse')).toHaveCount(0);
@@ -136,6 +198,14 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await click('Send message');
     await expect(p.locator('article').last()).toContainText(name==='alpha'?'Sample Movie':'unavailable');
     await expect(face).toHaveAttribute('data-expression','smiling');
+    await click('Settings');
+    const models = p.getByLabel('Chat model');
+    await expect(models.locator('option')).toHaveCount(7);
+    await models.selectOption({label:'GPT-OSS · 20B'});
+    await expect(models).toBeEnabled();
+    await expect(models).toHaveValue('gpt-oss:20b');
+    await click('Close');
+    await expect(p.locator('article')).toHaveCount(3);
     await click('Settings');
     await click('Sign out');
     await expect(p.getByLabel('Username')).toBeVisible();
@@ -165,6 +235,32 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await click('Show earlier chats');
     await expect(p.locator('article')).toHaveCount(4);
     await click('Settings');
+    await models.selectOption('cloud:codex');
+    await expect(models).toBeEnabled();
+    await click('Close');
+    await expect(p.getByLabel('Attach file')).toBeEnabled();
+    // Direct paste under a cloud selection keeps the draft local until Send.
+    const paste=()=>p.getByLabel('Message',{exact:true}).evaluate(el=>{
+      const transfer=new DataTransfer();
+      transfer.items.add(new File(['sample text'],'example.txt',{type:'text/plain'}));
+      el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
+    });
+    if(engine===chromium){
+      await paste();
+      await expect(p.locator('.photo')).toContainText('example.txt');
+      await click('Remove attachment');
+      await click('Artifacts');
+      await expect(p.locator('.art-feed')).toContainText('Your uploads');
+      await click('Close artifacts');
+    }
+    await expect(p.getByText('Codex · ChatGPT plan · Change')).toBeVisible();
+    await expect(p.locator('article')).toHaveCount(4);
+    await p.getByLabel('Message',{exact:true}).fill('New text');
+    await click('Send message');
+    await expect(p.locator('article').last()).toHaveText('Cloud answer');
+    await click('Settings');
+    await models.selectOption('qwen3:4b');
+    await expect(models).toBeEnabled();
     p.once('dialog',d=>d.accept());
     await click('Delete chat history');
     await expect(p.getByText('Chat history deleted.')).toBeVisible();
@@ -172,10 +268,90 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await expect(p.getByText('My apps')).toBeVisible();
     await expect(p.locator('article, .previous')).toHaveCount(0);
     await p.locator('input[type=file]').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:await p.screenshot()});
-    await expect(p.getByText('Gemma 3 · Image used once')).toBeVisible();
+    await expect(p.getByText('Gemma 3 · 12B · Local image analysis')).toBeVisible();
     await click('Send message');
     await expect(p.locator('article')).toHaveText('Local answer');
+    await expect(p.locator('article')).toHaveCSS('user-select','text');
     await expect(p.locator('.question')).toContainText('📷');
+    await click('View attachment ↗');
+    await expect(p.locator('.art-preview img')).toBeVisible();
+    await click('Close artifacts');
+    await click('Artifacts');
+    const library=p.locator('.artifact-library');
+    await expect(library.locator('.art-row')).toHaveCount(1);
+    const thumb=type=>library.locator('.art-kind[data-kind="'+type+'"] img');
+    await expect.poll(()=>thumb('Image').evaluateAll(images=>images[0]?.naturalWidth||0)).toBeGreaterThan(0);
+    expect(await thumb('Image').evaluate(img=>Math.max(img.naturalWidth,img.naturalHeight))).toBeLessThanOrEqual(200);
+    await click('Star sample.png');
+    await click('★ Saved');
+    await expect(thumb('Image')).toBeVisible();
+    await library.locator('.art-open').click();
+    await expect(library.locator('.art-preview img')).toBeVisible();
+    await click('Attach to chat');
+    await expect(p.locator('.photo')).toBeVisible();
+    await click('Remove attachment');
+    await click('Attach file');
+    await click('Recent & saved artifacts');
+    const upload=async (name,content,mimeType='text/plain')=>{
+      await library.locator('input[type=file]').setInputFiles({name,mimeType,buffer:Buffer.from(content)});
+      await expect(library.getByText(name,{exact:true})).toBeVisible();
+    };
+    await upload('details.txt','Only this turn');
+    await upload('report.html',`<button onclick="this.textContent=2+3">Calculate</button>
+      <script>try { parent.document.body.innerHTML='escaped' } catch { document.body.dataset.isolated='yes' }</script>`,'text/html');
+    await expect(library.locator('.art-excerpt')).toHaveText(['Calculate','Only this turn']);
+    await expect(library.locator('iframe, .art-kind script, .art-kind button')).toHaveCount(0);
+    await expect(thumb('Image')).toBeVisible();
+    await shot('library');
+    await library.getByText('report.html',{exact:true}).click();
+    await click('Open interactive report');
+    const report=library.frameLocator('iframe');
+    await expect(report.locator('body')).toHaveAttribute('data-isolated','yes');
+    await report.getByText('Calculate').click();
+    await expect(report.getByText('5')).toBeVisible();
+    await click('‹ All');
+    if(engine===chromium){
+      const pdf=await p.pdf();
+      await upload('proof.pdf',pdf,'application/pdf');
+      await expect(thumb('PDF')).toBeVisible();
+      await library.getByText('proof.pdf',{exact:true}).click();
+      await expect(library.locator('canvas')).toBeVisible();
+      await expect(library.locator('.art-preview')).toContainText('1 /');
+      const pdfText=library.locator('.art-pdf-text span').filter({hasText:/^Artifacts$/}).last();
+      await expect(pdfText).toBeVisible();
+      await expect(pdfText).toHaveCSS('user-select','text');
+      expect(await pdfText.evaluate(node=>{
+        const sel=getSelection();
+        sel.selectAllChildren(node);
+        return sel.toString().trim().length>0;
+      })).toBe(true);
+      await shot('pdfselect');
+      await click('‹ All');
+    }
+    await library.locator('input[type=file]').setInputFiles([
+      {name:'screen.png',mimeType:'image/png',buffer:await p.screenshot()},
+      {name:'readme.md',mimeType:'text/markdown',buffer:Buffer.from('## Example group')},
+    ]);
+    await expect(library.locator('.art-kind[data-count="2"] img')).toBeVisible();
+    await library.getByLabel('Search artifacts').fill('details');
+    await expect(library.locator('.art-excerpt')).toHaveText('Only this turn');
+    await library.getByText('details.txt',{exact:true}).click();
+    await expect(library.locator('pre')).toHaveText('Only this turn');
+    await expect(library.locator('.art-preview')).toHaveCSS('user-select','text');
+    await click('Attach to chat');
+    await click('Send message');
+    await expect(p.locator('article')).toHaveCount(2);
+    await click('Settings');
+    await p.getByLabel('Text size').selectOption({label:'150%'});
+    await click('Close');
+    await p.reload();
+    await expect(p.locator('.question').last()).toHaveCSS('font-size','24px');
+    await fits();
+    await shot('large');
+    await click('Settings');
+    await expect(p.getByLabel('Text size')).toHaveValue('150');
+    await settingsSize();
+    await click('Close');
     console.log(engine.name(), 'household checks passed');
   } finally {
     await browser.close();

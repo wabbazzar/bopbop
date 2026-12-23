@@ -1,0 +1,11 @@
+[Unit]
+Description=BopBop private %i chat socket
+[Socket]
+ListenStream=/run/bop-chat-%i.sock
+SocketUser=root
+SocketGroup=bop-web
+SocketMode=0660
+RemoveOnStop=yes
+Backlog=2
+[Install]
+WantedBy=sockets.target

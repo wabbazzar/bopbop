@@ -1,5 +1,5 @@
 [Unit]
-Description=BopBop Google read-only connector
+Description=BopBop Google connector with optional confirmed event creation
 Requires=bop-google.socket
 After=bop-google.socket
 [Service]

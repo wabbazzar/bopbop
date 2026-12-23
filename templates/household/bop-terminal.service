@@ -4,13 +4,17 @@ Description=BopBop private interactive terminal
 [Service]
 Type=simple
 UMask=0077
+RuntimeDirectory=bop-terminal-auth
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+Environment=TERM_SESSIONS=%t/bop-terminal-auth
 EnvironmentFile=%h/.config/bop-terminal/site
 Environment=TERM_STATE=%h/.local/state/bop-terminal
 Environment=TERM_GRANTS=/run/bop-launch
 Environment=TERM_PROJECTS=%h/code
-Environment=TERM_REGISTRY=%h/code/bopbop-home/bin/agent-sessions
+Environment=TERM_REGISTRY=%h/code/bopbop/bin/agent-sessions
 Environment=TERM_LISTEN=%t/bop-terminal.sock
-WorkingDirectory=%h/code/bopbop-home/server/terminal
+WorkingDirectory=%h/code/bopbop/server/terminal
 ExecStart=%h/.local/share/bop-terminal/venv/bin/python -B app.py
 Restart=on-failure
 RestartSec=3

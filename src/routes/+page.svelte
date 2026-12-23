@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { setTabBusy } from '../lib/favicon';
   import { onMount, tick } from 'svelte';
   import { streamChat } from '../lib/stream';
   import { EmoteStripper, type EmoteName } from '../lib/emote';
@@ -13,6 +14,7 @@
   let conversationId = $state<string | null>(null);
   let turns = $state<Turn[]>([]);
   let busy = $state(false);
+  $effect(() => setTabBusy(busy));
   let emote = $state<EmoteName>('happy');
   let restored = $state(false);
   let online = $state(true);

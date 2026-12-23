@@ -39,6 +39,7 @@ export function setupLinks() {
     list.replaceChildren();
     for (const href of addresses) {
       const a = document.createElement("a");
+      a.dataset.use = "term.link";
       a.href = a.textContent = href;
       a.target = "_blank";
       a.rel = "noopener noreferrer";

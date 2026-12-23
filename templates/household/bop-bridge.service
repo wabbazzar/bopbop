@@ -7,6 +7,7 @@ User=bop-bridge
 Group=bop-bridge
 WorkingDirectory=/opt/bop-home/server
 Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=-/etc/bop-home/models
 ExecStart=/opt/bop-home/venv/bin/python -m gunicorn --no-control-socket --workers 1 --threads 6 --timeout 100 --limit-request-line 2048 --limit-request-fields 45 bridge:app
 Restart=on-failure
 UMask=0077

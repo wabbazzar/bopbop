@@ -102,6 +102,15 @@ if __name__ == "__main__":
             db.execute("DELETE FROM nights WHERE week<?", (str(today),))
             db.execute("DELETE FROM sessions WHERE expires<=?", (time.time(),))
             db.commit()
+    # The isolated (-I) timer installs the sibling library beside this script.
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import artifacts
+    import usage
+
+    for dbfile in account.parent.glob("artifacts/*/index.db"):
+        with artifacts.library(dbfile.parent):
+            pass
     expire_chats(today)
     data = report(today)
     out = Path(os.environ["STATE_DIRECTORY"]) / "last-month.json"
@@ -113,3 +122,4 @@ if __name__ == "__main__":
         tmp = out.with_suffix(".new")
         tmp.write_text(json.dumps(data, indent=2))
         tmp.replace(out)
+    usage.weekly(account.parent, today)

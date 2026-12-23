@@ -2,46 +2,74 @@
 /// <reference no-default-lib="true" />
 /// <reference lib="esnext" />
 /// <reference lib="webworker" />
+
 import { assets, immutable } from '$app/manifest';
 import { version } from '$app/env';
-const sw = self as unknown as ServiceWorkerGlobalScope;
+
+// Declare the global scope for type safety
+declare const self: ServiceWorkerGlobalScope;
+const sw = self;
+
 const PREFIX = 'bopbop-shell-';
-const CACHE = `${PREFIX}${version}`;
-const ASSETS = new Set([...immutable, ...assets].map(file => '/' + file.path).filter(path => !path.startsWith('/character/')));
+const CACHE_NAME = `${PREFIX}v${version}`;
+const ASSETS = new Set([...immutable, ...assets]
+  .map(file => '/' + file.path)
+  .filter(path => !path.startsWith('/character/')));
+
+async function handleInstall(event: ExtendableEvent) {
+  const cache = await caches.open(CACHE_NAME);
+  await cache.addAll([...ASSETS, '/index.html']);
+}
 
 sw.addEventListener('install', event => {
-  event.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
-    await cache.addAll([...ASSETS, '/index.html']);
-  })());
+  event.waitUntil(handleInstall(event));
   // Activate after old tabs close, so their lazy imports keep working.
 });
+
+async function handleActivate(event: ExtendableEvent) {
+  for (const key of await caches.keys()) {
+    if (key.startsWith(PREFIX) && key !== CACHE_NAME) await caches.delete(key);
+  }
+  await sw.clients.claim();
+}
+
 sw.addEventListener('activate', event => {
-  event.waitUntil((async () => {
-    for (const key of await caches.keys()) {
-      if (key.startsWith(PREFIX) && key !== CACHE) await caches.delete(key);
-    }
-    await sw.clients.claim();
-  })());
+  event.waitUntil(handleActivate(event));
 });
+
+async function handleNavigation(request: Request): Promise<Response> {
+  try {
+    return await fetch(request);
+  } catch {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match('/index.html');
+    if (cached) return cached;
+    return new Response('Offline', { status: 503 });
+  }
+}
+
+async function handleAsset(request: Request, url: URL): Promise<Response> {
+  const cache = await caches.open(CACHE_NAME);
+  const path = url.pathname.split('?')[0].split('#')[0];
+  if (ASSETS.has(path)) {
+    const cached = await cache.match(path);
+    if (cached) return cached;
+    const fresh = await fetch(request);
+    if (fresh.ok) await cache.put(path, fresh.clone());
+    return fresh;
+  }
+  // Fallback to network
+  return fetch(request);
+}
+
 sw.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== sw.location.origin ||
       url.pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate') {
-    event.respondWith((async () => {
-      try { return await fetch(request); }
-      catch { return (await (await caches.open(CACHE)).match('/index.html')) ?? new Response('Offline', { status: 503 }); }
-    })());
-  } else if (ASSETS.has(url.pathname)) {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE);
-      const cached = await cache.match(url.pathname);
-      if (cached) return cached;
-      const fresh = await fetch(request);
-      if (fresh.ok) await cache.put(url.pathname, fresh.clone());
-      return fresh;
-    })());
+    event.respondWith(handleNavigation(request));
+  } else {
+    event.respondWith(handleAsset(request, url));
   }
 });

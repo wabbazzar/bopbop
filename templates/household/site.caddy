@@ -7,7 +7,13 @@
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 	}
-	@small not path /api/vision
+	@small not path /api/vision /api/artifacts/upload /api/chat
+	request_body /api/chat {
+		max_size 66KB
+	}
+	request_body /api/artifacts/upload {
+		max_size 34MB
+	}
 	request_body /api/vision {
 		max_size 1800KB
 	}
@@ -26,6 +32,7 @@
 			wrap json
 			fields {
 				request>headers>X-Session delete
+				request>headers>X-Filename delete
 				request>uri query {
 					delete code
 					delete state

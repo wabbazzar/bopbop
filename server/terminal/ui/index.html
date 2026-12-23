@@ -8,7 +8,7 @@
     />
     <meta name="theme-color" content="#101225" />
     <title>BopBop Terminal</title>
-    <link rel="icon" href="/mark.svg" />
+    <link rel="icon" href="/bopbop.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/app.css" />
     <script src="/app.js" defer></script>
@@ -20,6 +20,7 @@
       <h1>Terminal</h1>
       <p id="guide" role="status">Checking your connection…</p>
       <button id="auth" class="primary" hidden>Unlock with passkey</button>
+      <button class="back-chat" hidden data-use="term.back">‹ BopBop</button>
       <a id="separate" hidden target="_blank" rel="noopener noreferrer"
         >Open Terminal separately</a
       >
@@ -27,33 +28,39 @@
     <main hidden>
       <aside>
         <header>
+          <button class="back-chat" aria-label="Back to BopBop" hidden data-use="term.back">‹ BopBop</button>
           <img alt="" src="/mark.svg" width="30" /><strong>BopBop</strong
-          ><button id="lock">Lock</button>
+          ><button id="artifacts" data-use="term.artifacts">Artifacts</button><button id="lock" data-use="term.lock">Lock</button>
         </header>
         <div class="section">
           <h2>Sessions</h2>
-          <button class="primary" id="new">＋ New</button>
+          <button class="primary" id="new" data-use="term.new">＋ New</button>
         </div>
         <div id="list"></div>
         <footer>
-          <span id="count"></span><button id="refresh">Refresh</button>
+          <span id="count"></span><button id="usage" hidden data-use="term.usage">Heat map</button><button id="refresh" data-use="term.refresh">Refresh</button>
         </footer>
       </aside>
       <section id="desk">
         <header>
-          <button id="menu" aria-label="Sessions">☰</button>
+          <button class="back-chat" aria-label="Back to BopBop" title="Back to BopBop" hidden data-use="term.back">
+            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>
+          </button>
+          <button id="menu" aria-label="Sessions" title="Sessions" data-use="term.menu">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
           <div class="target">
             <strong id="title">Terminal</strong
             ><small id="state" role="status"></small>
           </div>
-          <button id="smaller" aria-label="Smaller text">A−</button
-          ><button id="larger" aria-label="Larger text">A+</button>
+          <button id="smaller" aria-label="Smaller text" data-use="term.smaller">A−</button
+          ><button id="larger" aria-label="Larger text" data-use="term.larger">A+</button>
           <button
             id="links"
             aria-label="Links in terminal"
             title="Links in terminal"
             hidden
-          >
+           data-use="term.links">
             <svg
               width="20"
               height="20"
@@ -69,24 +76,37 @@
               />
             </svg>
           </button>
-          <button id="manage" aria-label="Manage session">•••</button
-          ><button id="detach" aria-label="Detach">×</button>
+          <button id="manage" aria-label="Manage session" data-use="term.manage">•••</button
+          ><button id="detach" aria-label="Detach" data-use="term.detach">×</button>
         </header>
         <div id="empty">
           <img alt="" src="/mark.svg" width="46" />
           <h2>Pick up a session</h2>
           <p>Choose a running agent or start a new one.</p>
-          <button id="start" class="primary">New session</button>
+          <button id="start" class="primary" data-use="term.start">New session</button>
         </div>
-        <div id="screen" hidden><div id="terminal"></div></div>
-        <button id="jump" hidden>Back to live ↓</button>
+        <div id="screen" hidden>
+          <div id="terminal"></div>
+          <span id="selectionStart" class="selection-handle" hidden></span>
+          <span id="selectionEnd" class="selection-handle" hidden></span>
+        </div>
+        <div id="swipeTarget" role="status" hidden></div>
+        <div id="selection" hidden>
+          <button id="copySelection" class="primary" data-use="term.copySelection">Copy</button>
+          <button id="cancelSelection" data-use="term.cancelSelection">Cancel</button>
+        </div>
+        <button id="jump" hidden data-use="term.jump">Back to live ↓</button>
         <div id="actions" hidden>
+          <div id="preview" hidden>
+            <small id="caption" role="status"></small>
+            <div id="attachments" role="list" aria-label="Attachments"></div>
+          </div>
           <div id="keys"></div>
           <div class="input">
-            <button id="attach" aria-label="Attach image" title="Attach image">
+            <button id="attach" aria-label="Attach file" title="Attach file" data-use="term.attach">
               ＋
             </button>
-            <input type="file" id="file" accept="image/*" hidden />
+            <input type="file" id="file" multiple hidden />
             <textarea
               id="draft"
               aria-label="Message"
@@ -102,23 +122,29 @@
               aria-pressed="false"
               aria-label="Direct terminal input"
               title="Direct terminal input"
-            >
+             data-use="term.direct">
               &gt;_
             </button>
-            <button id="insert">Insert</button
-            ><button id="send" class="primary">Send</button>
-          </div>
-          <div id="preview" hidden>
-            <img alt="Attachment" /><small id="caption"></small
-            ><button id="remove">Remove</button>
+            <button id="insert" data-use="term.insert">Insert</button
+            ><button id="send" class="primary" data-use="term.send">Send</button>
           </div>
         </div>
       </section>
     </main>
+    <dialog id="copyText" aria-label="Copy selected text">
+      <header><h2>Copy selected text</h2><button aria-label="Close" data-use="term.closeCopy">×</button></header>
+      <p>Press and hold the text, then choose Copy.</p>
+      <textarea readonly aria-label="Selected text" rows="6"></textarea>
+    </dialog>
+    <dialog id="fileMenu" aria-label="Add attachment">
+      <header><h2>Add attachment</h2><button id="cancelFile" aria-label="Close" data-use="term.cancelFile">×</button></header>
+      <button id="choose" data-use="term.choose">Choose file or photo</button>
+      <button id="recent" data-use="term.recent">Recent &amp; saved artifacts</button>
+    </dialog>
     <dialog id="linkBox" aria-labelledby="linkTitle">
       <header>
         <h2 id="linkTitle">Terminal links</h2>
-        <button id="closeLinks" aria-label="Close">×</button>
+        <button id="closeLinks" aria-label="Close" data-use="term.closeLinks">×</button>
       </header>
       <div id="destinations"></div>
     </dialog>
@@ -126,10 +152,11 @@
       <form>
         <header>
           <h2>New session</h2>
-          <button type="button" id="cancel" aria-label="Close">×</button>
+          <button type="button" id="cancel" aria-label="Close" data-use="term.cancel">×</button>
         </header>
         <label
-          >Start with<select id="agent">
+          >Start with<select id="agent" data-use="term.agent">
+            <option value="bopbop">BopBop CLI</option>
             <option value="codex">Codex</option>
             <option value="claude">Claude</option>
             <option value="local">Local model</option>
@@ -137,9 +164,9 @@
           </select></label
         >
         <label id="modelField" hidden
-          >Ollama model<select id="model"></select
+          >Ollama model<select id="model" data-use="term.model"></select
         ></label>
-        <label>Project<select id="project"></select></label>
+        <label>Project<select id="project" data-use="term.project"></select></label>
         <label
           >Session name<input
             id="name"
@@ -151,16 +178,16 @@
             spellcheck="false"
         /></label>
         <p id="problem" role="alert"></p>
-        <button class="primary">Start session</button>
+        <button class="primary" data-use="term.create">Start session</button>
       </form>
     </dialog>
     <dialog id="manageBox">
       <header>
         <h2>Manage session</h2>
-        <button id="closeManage" aria-label="Close">×</button>
+        <button id="closeManage" aria-label="Close" data-use="term.closeManage">×</button>
       </header>
       <p id="which"></p>
-      <button id="rename">Rename</button> <button id="end">End session</button>
+      <button id="rename" data-use="term.rename">Rename</button> <button id="end" data-use="term.end">End session</button>
     </dialog>
     <p id="toast" role="status" hidden></p>
     <dialog id="ask" aria-labelledby="question">
@@ -173,8 +200,8 @@
           autocapitalize="off"
           spellcheck="false"
         />
-        <button value="cancel" autofocus>Cancel</button>
-        <button value="ok">Continue</button>
+        <button value="cancel" autofocus data-use="term.no">Cancel</button>
+        <button value="ok" data-use="term.yes">Continue</button>
       </form>
     </dialog>
   </body>

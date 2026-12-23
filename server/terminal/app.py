@@ -5,6 +5,7 @@ import contextlib
 import io
 import os
 import secrets
+import sqlite3
 import time
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from PIL import Image, ImageOps
 
 import access
 import mux
+import library
 
 ROOT = Path(__file__).parent
 IMAGES = access.STATE / "images"
@@ -23,10 +25,14 @@ upload_lock = asyncio.Lock()
 
 
 async def page(req):
+    if req.path in ("/bopbop.svg", "/bopbop-busy.svg"):
+        return web.FileResponse(ROOT.parents[1] / "static" / req.path[1:])
     paths = {
         "/": "ui/index.html",
         "/inside": "ui/index.html",
         "/app.js": "build/main.js",
+        "/pdf.min.mjs": "build/pdf.min.mjs",
+        "/pdf.worker.min.mjs": "build/pdf.worker.min.mjs",
         "/app.css": "build/main.css",
         "/mark.svg": "ui/mark.svg",
         "/manifest.webmanifest": "ui/manifest.webmanifest",
@@ -88,6 +94,13 @@ async def image(req):
     async with upload_lock:
         raw = await req.read()
         path = await asyncio.to_thread(store_image, raw)
+        if target := req.headers.get("X-Pane"):
+            pane = await mux.target(target)
+            await asyncio.to_thread(
+                library.artifacts.put, library.ROOT, Path(path).read_bytes(), "Image.png",
+                "Terminal · " + pane["pane_current_command"],
+                library.artifacts.project(pane["pane_current_path"]), private=True,
+            )
         return web.json_response(dict(path=path))
 
 
@@ -104,7 +117,7 @@ async def stream(req):
             not token
             or token["expires"] < time.monotonic()
             or not access.valid(token["session"])
-            or (req.cookies.get(access.COOKIE) != token["session"]["cookie"])
+            or access.digest(req.cookies.get(access.COOKIE, "")) != token["session"]["cookie"]
         ):
             await ws.close(code=4001)
             return ws
@@ -210,7 +223,11 @@ async def housekeeping(app):
         while True:
             access.prune()
             expire()
-            await asyncio.sleep(300)
+            try:
+                await asyncio.to_thread(library.sweep)
+            except (OSError, ValueError, sqlite3.Error):
+                app.logger.warning("Private artifact cleanup or import failed")
+            await asyncio.sleep(60)
 
     task = asyncio.create_task(clean())
     yield
@@ -224,6 +241,7 @@ async def stop(app):
 
 
 def build():
+    access.restore_sessions()
     app = web.Application(middlewares=[access.protect], client_max_size=6 * 1024**2)
     app.on_response_prepare.append(access.headers)
     app.cleanup_ctx.append(housekeeping)
@@ -232,12 +250,19 @@ def build():
         "/",
         "/inside",
         "/app.js",
+        "/pdf.min.mjs", "/pdf.worker.min.mjs",
         "/app.css",
         "/mark.svg",
+        "/bopbop.svg",
+        "/bopbop-busy.svg",
         "/manifest.webmanifest",
     ]:
         app.router.add_get(path, page)
     app.router.add_get("/stream", stream)
+    app.router.add_get("/report-frame", library.viewer)
+    app.router.add_post("/usage", library.button_usage)
+    app.router.add_post("/artifacts", library.handle)
+    app.router.add_post("/artifacts/upload", library.handle)
     for path, handler in dict(
         options=access.options,
         verify=access.verify,

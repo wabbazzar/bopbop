@@ -88,7 +88,23 @@ try {
   await p.goto(origin + "/#ticket");
   await click("#auth");
   await expect(p.locator("#list .item")).toHaveCount(2);
-  // Reuse only the disposable in-memory test authorization to check WebKit.
+  const cache = tmp + "/sessions.json";
+  const saved = readFileSync(cache, "utf8");
+  const cookie = (await p.context().cookies()).find(c => c.name === "__Host-terminal");
+  expect(saved).not.toContain(cookie.value);
+  expect(saved).not.toContain(await p.evaluate(() => localStorage.proof));
+  expect(cookie.expires - Date.now()/1000).toBeGreaterThan(43180);
+  const restart = await p.request.post(process.argv[4]+"/restart-sessions");
+  expect(restart.ok()).toBe(true);
+  await p.reload();
+  await expect(p.locator("#list .item")).toHaveCount(2);
+  await p.route(origin + "/roster", r => r.abort(), {times:1});
+  await p.reload();
+  await expect(p.locator("#auth")).toHaveText("Retry connection");
+  await click("#auth");
+  await expect(p.locator("#list .item")).toHaveCount(2);
+  console.log("12-hour session cache, fixed expiration, browser reload and network retry passed");
+  // Reuse only the disposable test authorization to check WebKit.
   const wk = await webkit.launch();
   try {
     const mobile = await wk.newPage({
@@ -116,9 +132,54 @@ try {
         "webkit shared session wraps this complete line of text without moving sideways or hiding its ending",
       );
 
+    const sample = await mobile.screenshot();
+    await mobile
+      .locator("#file")
+      .setInputFiles(
+        ["one.png", "two.png"].map((name) => ({
+          name,
+          mimeType: "image/png",
+          buffer: sample,
+        })),
+      );
+    await expect(mobile.locator("#preview img")).toHaveCount(2);
+    await mobile.locator("#preview .remove").first().tap();
+    await mobile.locator("#preview .remove").tap();
+    await expect(mobile.locator("#preview")).toBeHidden();
     await mobile.locator("#insert").click();
     await expect(mobile.locator(".xterm-rows")).toContainText("webkit");
     await expect(mobile.locator(".xterm-rows")).toContainText("ending");
+    // Let the cleared multiline draft give its rows back to the terminal.
+    await mobile.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          ),
+        ),
+    );
+    await mobile
+      .locator(".xterm-rows > div")
+      .filter({ hasText: "webkit" })
+      .first()
+      .evaluate((row) => {
+        const box = row.getBoundingClientRect();
+        for (const [type, x] of [
+          ["touchstart", 8],
+          ["touchmove", 65],
+          ["touchend", 0],
+        ]) {
+          const e = new Event(type, { bubbles: true, cancelable: true });
+          Object.defineProperty(e, "touches", {
+            value: x ? [{ clientX: box.x + x, clientY: box.y + 5 }] : [],
+          });
+          row.dispatchEvent(e);
+        }
+      });
+    await expect(mobile.locator("#copySelection")).toBeVisible();
+    await expect(mobile.locator("#copySelection")).toBeEnabled();
+    await mobile.locator("#cancelSelection").tap();
+    await expect(mobile.locator("#selection")).toBeHidden();
     await keyboard(mobile, mobile, 390, 844);
     await mobile.locator("#keys button:first-child").click();
     await dismiss(mobile, mobile, 390, 844);
@@ -146,7 +207,22 @@ try {
     await expect(mobile.locator(".xterm-rows")).toContainText("webkit");
     if (process.env.TEST_SHOTS)
       await mobile.screenshot({ path: process.env.TEST_SHOTS + "/webkit.png" });
-    console.log("WebKit terminal input and restoration passed");
+    await mobile.locator("#screen").evaluate((screen) => {
+      for (const [type, x] of [
+        ["touchstart", 320],
+        ["touchmove", 64],
+        ["touchend", 0],
+      ]) {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "touches", {
+          value: x ? [{ clientX: x, clientY: 180 }] : [],
+        });
+        screen.dispatchEvent(event);
+      }
+    });
+    await expect(mobile.locator("#title")).toContainText("atlas");
+    await expect(mobile.locator("#state")).toContainText("Live");
+    console.log("WebKit terminal input, restoration and side swipe passed");
   } finally {
     await wk.close();
   }
@@ -168,6 +244,12 @@ try {
   await shot("list");
   await p.locator(".row").filter({ hasText: "atlas" }).click();
   await expect(p.locator("#state")).toContainText("Live");
+  const icon = p.locator('link[rel="icon"]');
+  await expect(icon).toHaveAttribute("href", "/bopbop.svg");
+  cmd("set-option", "-p", "-t", "atlas", "@bopbop_worker", String(process.pid));
+  await expect(icon).toHaveAttribute("href", "/bopbop-busy.svg");
+  cmd("set-option", "-pu", "-t", "atlas", "@bopbop_worker");
+  await expect(icon).toHaveAttribute("href", "/bopbop.svg");
   await p.locator(".xterm-screen").tap();
   await expect(p.locator("#draft")).toBeFocused();
   await keyboard(p, p, 390, 844);
@@ -196,6 +278,73 @@ try {
   await expect(p.locator(".xterm-rows")).toContainText("hello private shell");
   await dismiss(p, p, 390, 844);
   await shot("mobile");
+  const line = p
+    .locator(".xterm-rows > div")
+    .filter({ hasText: "hello private shell" })
+    .last();
+  await expect(line).toBeVisible();
+  const rowBox = await line.boundingBox();
+  const charWidth =
+    rowBox.width /
+    Number(cmd("display-message", "-p", "-t", "atlas", "#{pane_width}"));
+  const point = (i) => ({
+    x: rowBox.x + charWidth * (i + 0.5),
+    y: rowBox.y + rowBox.height / 2,
+  });
+  const drag = (type, pt) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type: "touch" + type,
+      touchPoints: pt ? [pt] : [],
+    });
+  await p.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", {
+      configurable: true,
+      value: async (text) => {
+        window.selectedCopy = text;
+      },
+    });
+  });
+  await drag("Start", point(2));
+  await expect(p.locator("#copySelection")).toBeVisible();
+  await drag("End");
+  await p.locator("#copySelection").tap();
+  await expect.poll(() => p.evaluate(() => window.selectedCopy)).toBe("hello");
+  await drag("Start", point(0));
+  await drag("Move", point(6));
+  await drag("Move", point(12));
+  await drag("End");
+  await expect(p.locator("#selection")).toBeVisible();
+  const grip = await p.locator("#selectionEnd").boundingBox();
+  const gripCenter = {
+    x: grip.x + grip.width / 2,
+    y: grip.y + grip.height / 2,
+  };
+  await drag("Start", gripCenter);
+  await drag("Move", { x: gripCenter.x + charWidth * 6, y: gripCenter.y });
+  await drag("End");
+  await shot("highlight");
+  await p.locator("#copySelection").tap();
+  await expect
+    .poll(() => p.evaluate(() => window.selectedCopy))
+    .toBe("hello private shell");
+  await p.evaluate(
+    () =>
+      Object.defineProperty(navigator.clipboard, "writeText", {
+        configurable: true,
+        value: async () => {
+          throw Error("denied");
+        },
+      }) && true,
+  );
+  await drag("Start", point(8));
+  await expect(p.locator("#copySelection")).toBeVisible();
+  await drag("End");
+  await p.locator("#copySelection").tap();
+  await expect(p.locator("#copyText textarea")).toHaveValue("private");
+  await p.locator("#copyText button").tap();
+  await expect(p.locator("#copyText textarea")).toHaveValue("");
+  await p.evaluate(() => delete navigator.clipboard.writeText);
+  console.log("Long press, drag, handle adjustment and clipboard text passed");
   const identity = () =>
     cmd("display-message", "-p", "-t", "atlas", "#{pane_pid} #{pane_id}");
   const initial = identity();
@@ -224,34 +373,117 @@ try {
   await shot("smallkeys");
   await dismiss(p, p, 320, 568);
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.evaluate(() => {
-    document.querySelector("#draft").dispatchEvent(
-      new ClipboardEvent("paste", {
-        bubbles: true,
-        clipboardData: (() => {
-          const dt = new DataTransfer(),
-            bytes = Uint8Array.from(
-              atob(
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-              ),
-              (c) => c.charCodeAt(0),
-            );
-          dt.items.add(new File([bytes], "test.png", { type: "image/png" }));
-          return dt;
-        })(),
-      }),
-    );
-  });
-  await expect(p.locator("#preview")).toBeVisible();
+  const pasteImages = async (frame, groups) =>
+    frame.locator("#draft").evaluate((draft, groups) => {
+      for (const colors of groups) {
+        const dt = new DataTransfer();
+        for (const color of colors) {
+          const canvas = document.createElement("canvas");
+          canvas.width = 120;
+          canvas.height = 100;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 120, 100);
+          const bytes = Uint8Array.from(
+            atob(canvas.toDataURL().split(",")[1]),
+            (c) => c.charCodeAt(0),
+          );
+          dt.items.add(
+            new File([bytes], color + ".png", { type: "image/png" }),
+          );
+        }
+        draft.dispatchEvent(
+          new ClipboardEvent("paste", {
+            bubbles: true,
+            cancelable: true,
+            clipboardData: dt,
+          }),
+        );
+      }
+    }, groups);
   await p.locator("#draft").fill("describe this");
+  await pasteImages(p, [["red", "green"], ["blue"]]);
+  await expect(p.locator("#preview img")).toHaveCount(3);
+  await expect(p.locator("#caption")).toHaveText("3 images");
+  await p.getByRole("button", { name: "Remove attachment 2 green.png" }).tap();
+  await expect(p.locator("#draft")).toHaveValue("describe this");
+  await expect(p.locator("#preview img")).toHaveCount(2);
+  await expect(p.locator("#caption")).toHaveText("2 images");
+  await shot("multi-paste");
+  let attempts = 0;
+  await p.route("**/image", (route) =>
+    ++attempts === 2 ? route.abort() : route.continue(),
+  );
+  await click("#send");
+  await expect(p.locator("#toast")).toContainText("Attachment 2 failed");
+  await expect(p.locator("#preview img")).toHaveCount(2);
+  await expect(p.locator("#draft")).toHaveValue("describe this");
+  expect(await pane("atlas")).not.toContain("/images/");
+  await p.unroute("**/image");
+  const imagePaths = [];
+  p.on("response", async (r) => {
+    if (new URL(r.url()).pathname === "/image" && r.ok())
+      imagePaths.push((await r.json()).path);
+  });
   await click("#insert");
-  await expect.poll(() => pane("atlas")).toContain("describe this");
-  const path = (await pane("atlas"))
-    .replaceAll("\n", "")
-    .match(/\/tmp\/[^ ]*\.png/)[0];
-  expect(existsSync(path)).toBeTruthy();
-  expect(readFileSync(path).subarray(1, 4).toString()).toBe("PNG");
+  await expect
+    .poll(async () => (await pane("atlas")).replaceAll("\n", ""))
+    .toContain("describe this");
+  await expect(p.locator("#preview")).toBeHidden();
+  await expect.poll(() => imagePaths.length).toBe(2);
+  const pasted = (await pane("atlas")).replaceAll("\n", "");
+  expect(pasted).toContain(imagePaths.join(" ") + " describe this");
+  const colors = [];
+  for (const path of imagePaths) {
+    expect(existsSync(path)).toBeTruthy();
+    const png = readFileSync(path);
+    expect(png.subarray(1, 4).toString()).toBe("PNG");
+    colors.push(
+      await p.evaluate(async (bytes) => {
+        const img = new Image();
+        img.src = URL.createObjectURL(
+          new Blob([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], {
+            type: "image/png",
+          }),
+        );
+        await img.decode();
+        URL.revokeObjectURL(img.src);
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const pixel = ctx.getImageData(0, 0, 1, 1).data;
+        return pixel[0] > 240 ? "red" : pixel[2] > 240 ? "blue" : "other";
+      }, png.toString("base64")),
+    );
+  }
+  expect(colors).toEqual(["red", "blue"]);
+  console.log(
+    "Multiple pastes, individual removal and ordered tmux delivery passed",
+  );
   await p.locator("#draft").press("Enter");
+  await click("#attach");
+  await click("#recent");
+  await expect(p.locator(".art-open")).toHaveCount(2);
+  await p.locator(".art-open").first().click();
+  await expect(p.locator(".art-preview img")).toBeVisible();
+  await p.getByRole("button", { name: "Attach to terminal" }).click();
+  await expect(p.locator("#preview")).toBeVisible();
+  await click("#preview .remove");
+  await p.locator("#file").setInputFiles({
+    name: "Quarterly report.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("package"),
+  });
+  await expect(p.locator("#attachments")).toContainText("Quarterly report.txt");
+  await click("#insert");
+  await expect.poll(() => pane("atlas")).toContain("transfers/");
+  await p.locator("#draft").press("Enter");
+  await click("#attach");
+  await click("#recent");
+  await expect(p.locator(".art-open")).toHaveCount(3);
+  await expect(p.locator(".art-kind img")).toHaveCount(2);
+  await expect(p.locator(".art-excerpt")).toHaveText("package");
+  await shot("private-artifacts");
+  await p.locator(".art-close").click();
   const url =
     "https://example.org/reports/today/this-is-a-long-address?filter=latest&view=all";
   await p.locator("#draft").fill(url);
@@ -296,21 +528,106 @@ try {
     .locator(".xterm-rows > div")
     .filter({ hasText: "https://example.org" })
     .first();
-  const { x, y } = await printed.boundingBox();
-  await p.mouse.move(x + 80, y + 6);
-  await p.mouse.click(x + 80, y + 6);
+  // Wait for tmux and xterm to finish reflowing the narrow, wrapped URL.
+  await expect(printed).toContainText(url);
+  await expect
+    .poll(async () => {
+      const { x, y } = await printed.boundingBox();
+      await p.mouse.move(x + 80, y - 10);
+      await p.mouse.move(x + 80, y + 6);
+      return p.locator(".xterm-cursor-pointer").count();
+    })
+    .toBe(1);
+  await p.mouse.down();
+  await p.mouse.up();
   await expect(p.locator("#destinations a")).toHaveAttribute("href", url);
   await click("#closeLinks");
   console.log("Link picker, wrapping, isolated tab and terminal clicks passed");
+  await click("#new");
+  await p.selectOption("#agent", "bopbop");
+  await expect(p.locator("#modelField")).toBeHidden();
+  await p.selectOption("#project", "sample");
+  await p.fill("#name", "fixture-bopbop");
+  await click("form .primary");
+  await expect(p.locator("#title")).toContainText("fixture-bopbop");
+  await expect(p.locator(".xterm-rows")).toContainText(
+    /local agent|LOCAL AGENT/,
+  );
+  expect(
+    cmd(
+      "display-message",
+      "-p",
+      "-t",
+      "fixture-bopbop",
+      "#{pane_current_path}",
+    ),
+  ).toBe(tmp + "/sample");
+  await click("#manage");
+  p.once("dialog", (d) => d.accept("fixture-bopbop"));
+  await click("#end");
+  await expect(p.locator("#list .item")).toHaveCount(2);
   await click("#new");
   await p.selectOption("#agent", "local");
   await expect(p.locator("#model")).toBeVisible();
   await shot("new");
   await p.selectOption("#agent", "shell");
   await p.fill("#name", "fixture-shell");
+  await p.setViewportSize({ width: 390, height: 844 });
   await click("form .primary");
   await expect(p.locator("#title")).toContainText("fixture-shell");
   await expect(p.locator("#state")).toContainText("Live");
+  // The roster reorders on attach. A fixed swipe cycle must still reach
+  // each pane exactly once, even if none of them is pinned.
+  const across = async (left, header = false, cancel = false) => {
+    const box = await p
+      .locator(header ? "#desk header" : "#screen")
+      .boundingBox();
+    const pt = (fraction) => ({
+      x: box.x + box.width * (left ? 1 - fraction : fraction),
+      y: box.y + box.height / 2,
+    });
+    await drag("Start", pt(0.2));
+    for (const amount of [0.28, 0.43, 0.6, 0.8]) await drag("Move", pt(amount));
+    if (!header) await expect(p.locator("#swipeTarget")).toBeVisible();
+    if (cancel) await shot("swipe-preview");
+    await drag(cancel ? "Cancel" : "End");
+    await expect(p.locator("#swipeTarget")).toBeHidden();
+  };
+  const checkPane = async (name) => {
+    await expect(p.locator("#title")).toContainText(name);
+    await expect(p.locator("#state")).toContainText("Live");
+    await expect(p.locator("#selection")).toBeHidden();
+  };
+  await across(true, false, true);
+  await checkPane("fixture-shell");
+  const visited = [];
+  for (let i = 0; i < 3; i++) {
+    const before = await p.locator("#title").textContent();
+    await across(true);
+    await expect(p.locator("#title")).not.toHaveText(before);
+    const name = (await p.locator("#title").textContent()).split(" · ")[0];
+    visited.push(name);
+    await checkPane(name);
+  }
+  expect(new Set(visited)).toEqual(
+    new Set(["atlas", "workshop", "fixture-shell"]),
+  );
+  expect(visited[2]).toBe("fixture-shell");
+  await across(false);
+  await checkPane(visited[1]);
+  await across(true, true);
+  await checkPane("fixture-shell");
+  await p.locator("#draft").fill("unsent test");
+  p.once("dialog", (d) => d.dismiss());
+  await across(false);
+  await checkPane("fixture-shell");
+  await expect(p.locator("#draft")).toHaveValue("unsent test");
+  await p.locator("#draft").fill("");
+  console.log(
+    "Sideways swipe, wrap, reverse, title, cancel and draft protection passed",
+  );
+  await p.setViewportSize({ width: 1350, height: 850 });
+  await click("#menu");
   if (await p.locator("#direct").isVisible()) await click("#direct");
   await p.keyboard.type("echo fixture-ok");
   await p.keyboard.press("Enter");
@@ -378,6 +695,7 @@ try {
   console.log("Swipe and return passed in shell and alternate-screen app");
   await click("#lock");
   await expect(p.locator("main")).toBeHidden();
+  expect(existsSync(cache)).toBe(false);
   await click("#auth");
   await expect(p.locator("#state")).toContainText("Live");
   await click("#manage");
@@ -407,10 +725,74 @@ try {
   await inside.locator(".row").filter({ hasText: "workshop" }).click();
   await expect(inside.locator("#state")).toContainText("Live");
   await fits(inside);
+  await expect(inside.locator("#desk header .back-chat")).toBeVisible();
+  await expect(inside.locator(".input > #menu")).toBeVisible();
+  await expect(inside.locator("#desk header #menu")).toHaveCount(0);
   await shot("embedded");
+  await pasteImages(inside, [["red"], ["blue"]]);
+  await expect(inside.locator("#preview img")).toHaveCount(2);
+  await shot("embedded-queue");
+  await inside.locator("#desk .back-chat").tap();
+  await inside.locator('#ask button[value="cancel"]').tap();
+  await expect(inside.locator("#preview img")).toHaveCount(2);
+  await inside.locator("#menu").tap();
+  await expect(inside.locator("aside")).toBeVisible();
+  await inside.locator(".row").filter({ hasText: "workshop" }).click();
+  await expect(inside.locator("#preview img")).toHaveCount(2);
+  await inside.locator("#preview .remove").first().tap();
+  await inside.locator("#preview .remove").tap();
   await keyboard(p, inside, 390, 844);
   await dismiss(p, inside, 390, 844);
   expect(p.url()).toBe(parent);
+  const metrics=[];
+  p.on("request",r=>{if(r.url().endsWith("/usage"))metrics.push(r.postData())});
+  await inside.locator("#draft").fill("/status never-record-this");
+  await inside.locator("#send").tap();
+  await expect(inside.locator("#draft")).toHaveValue("");
+  await inside.locator("#draft").fill("/compact never-record-this");
+  await inside.locator("#insert").tap();
+  await inside.locator("#menu").tap();
+  await inside.locator("#usage").tap();
+  const report=inside.locator(".usage-report");
+  await expect(report).toContainText("2 slash commands");
+  await expect(report).toContainText("/status");
+  await expect(report).toContainText("/compact");
+  await expect(report).toContainText("Sessions → Pane");
+  await expect(report).not.toContainText("workshop");
+  expect(metrics.join("")).toContain("term.send");
+  expect(metrics.join("")).not.toContain("never-record-this");
+  expect(await report.evaluate(d=>d.scrollWidth<=d.clientWidth)).toBe(true);
+  await shot("terminal-usage");
+  await report.getByLabel("Close usage").tap();
+  await inside.locator(".row").filter({hasText:"workshop"}).click();
+  await inside.locator("#desk .back-chat").tap();
+  await expect.poll(() => p.evaluate(() => window.returned)).toBe(true);
+  await p.evaluate(() => { window.returned = false; });
+  const privateRequests = [];
+  p.on("request", r => privateRequests.push(new URL(r.url()).pathname));
+  await p.locator("iframe").evaluate(frame => {
+    frame.src = frame.src.replace("/inside#", "/inside?usage=1#");
+  });
+  await expect(inside.getByRole("heading", {name:"Terminal heat map"})).toBeVisible();
+  await expect(inside.locator(".usage-grid").first()).toBeVisible();
+  expect(privateRequests).not.toContain("/ticket");
+  expect(privateRequests).not.toContain("/roster");
+  await shot("heat-screen");
+  await inside.getByLabel("Close usage").click();
+  await expect.poll(() => p.evaluate(() => window.returned)).toBe(true);
+  console.log("Private heat map opens without a shell or a second passkey prompt");
+  await p.locator("iframe").evaluate(frame => {
+    frame.src = frame.src.replace("?usage=1", "?artifacts=1");
+  });
+  await expect(inside.locator(".artifact-library")).toBeVisible();
+  await expect(inside.getByText("public.txt", { exact: true })).toBeVisible();
+  await inside.getByText("Quarterly report.txt", { exact: true }).click();
+  expect(await p.evaluate(() => window.chosen)).toBeUndefined();
+  await inside.getByRole("button", { name: "Attach to chat" }).click();
+  await expect
+    .poll(() => p.evaluate(() => window.chosen))
+    .toBe("Quarterly report.txt");
+  console.log("Private and household files combined, explicit staging passed");
   (await import("node:fs")).writeFileSync(tmp + "/locked", "");
   await expect(inside.locator("#gate")).toBeVisible({ timeout: 6000 });
   await expect.poll(columns).toBe(212);

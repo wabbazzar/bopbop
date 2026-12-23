@@ -37,6 +37,27 @@ def summary(service, key, sources):
     if not key:
         return None
     path = sources[service]
+    if service == "stirberry":
+        # The preview has one private cookbook. The operator explicitly maps its reader.
+        (raw,) = read(path, """SELECT json_group_array(json_object(
+            'name',substr(json_extract(body,'$.title'),1,120),
+            'date',substr(json_extract(body,'$.date'),1,10),
+            'time',substr(json_extract(body,'$.total_time'),1,180),
+            'steps',json_extract(body,'$.steps'),
+            'ingredients',json_extract(body,'$.ingredients')))
+            FROM (SELECT body FROM recipes ORDER BY json_extract(body,'$.date') DESC LIMIT 300)""")
+        rows=[]
+        for item in json.loads(raw):
+            lines=[]
+            for row in (item["ingredients"] or [])[:60]:
+                if isinstance(row,dict):
+                    row=" ".join(str(row.get(k) or "") for k in ("quantity","item"))
+                if isinstance(row,str):
+                    lines.append(row.strip()[:180])
+            rows.append({"name":item["name"] or "", "date":item["date"] or "",
+                         "time":item["time"] or "", "ingredients":lines,
+                         "steps":[v[:600] for v in (item["steps"] or [])[:30] if isinstance(v,str)]})
+        return {"recipes":rows}
     if service == "jellyfin":
         name, year, stamp, amount = read(
             path,

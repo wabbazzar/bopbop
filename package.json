@@ -26,6 +26,8 @@
   },
   "dependencies": {
     "dompurify": "^3.4.16",
-    "marked": "^18.0.2"
+    "highlight.js": "^11.13.0",
+    "marked": "^18.0.2",
+    "pdfjs-dist": "^6.5.438"
   }
 }

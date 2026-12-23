@@ -25,16 +25,24 @@ def main():
         dest = Path(tmp)
         os.environ.update(
             TERM_OWNER="alpha",
-            TERM_ORIGIN="https://terminal.example.com",
+            BOPBOP_HOME_CLOUD_MEMBERS="alpha beta",
+            BOPBOP_HOME_CLOUD="claude codex openrouter",
+            BOPBOP_BUTTON_USAGE="1", TERM_ORIGIN="https://terminal.example.com",
             TERM_GRANTS=tmp,
             STATE_DIRECTORY=tmp,
-            WEB_ROOT=str(root / "build"),
+            WEB_ROOT=str(root / "server/household/build"),
             ORIGIN="https://localhost",
             FEED=str(dest / "feed"),
         )
         import web
 
         web.bridge = bridge
+
+        def cloud(model, prompt):
+            assert set(json.loads(prompt)) == {"message", "prior_chat","apps"}
+            return {"reply": "Cloud answer"}, 200
+
+        web.cloud_chat = cloud
         # Exercise callback state without using real OAuth, TV or chat credentials.
         linked = set()
 
@@ -51,12 +59,19 @@ def main():
                 linked.discard(name)
                 return {"ok": True}
             if name in linked:
+                from datetime import datetime,timedelta
+                from zoneinfo import ZoneInfo
+                event=(datetime.now(ZoneInfo("America/Chicago"))+timedelta(days=1)).replace(hour=18,minute=0,second=0,microsecond=0)
+                if action=="create":
+                    assert args["draft"]["title"]=="Start Potato gratin"
+                    return {"created":True}
                 return {
                     "ready": True,
                     "linked": True,
                     "account": name + "@example.com",
                     "mail": 3,
-                    "calendar": [],
+                    "calendar": [{"name":"Gallery evening","start":event.isoformat(),"end":(event+timedelta(hours=2)).isoformat()}],
+                    "writable":name=="alpha","binding":"fixture",
                 }
             return {"ready": True}
 
@@ -75,6 +90,7 @@ def main():
                 if name == "alpha"
                 else None,
                 "outing": {"idea": "Dinner at the garden"} if name == "alpha" else {},
+                "stirberry":{"recipes":[{"name":"Potato gratin","time":"1 hour","date":"2026-01-01"}]} if name=="alpha" else None,
                 "shredly": "Workout",
                 "bopthere": "Travel",
                 "quizly": None if name == "beta" else "Study",

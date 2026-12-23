@@ -14,6 +14,8 @@ BindReadOnlyPaths=@ROOT@/jellyfin/config/data:/run/bop-source/j
 BindReadOnlyPaths=@ROOT@/book-library/data:/run/bop-source/f
 BindReadOnlyPaths=/home/@OWNER@/docker/memos/data:/run/bop-source/m
 BindReadOnlyPaths=/home/@OWNER@/.bopbop/data:/run/bop-source/i
+# Enable for an explicitly mapped private cookbook.
+# BindReadOnlyPaths=/home/@OWNER@/.local/state/stirberry:/run/bop-source/recipes
 ProtectHome=tmpfs
 ProtectSystem=strict
 ReadWritePaths=/var/lib/bop-summary

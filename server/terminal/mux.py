@@ -47,7 +47,7 @@ MODELS = [
     "qwen3:30b",
     "phi4-mini:latest",
 ]
-FIELDS = "pid session_id session_created window_id pane_id pane_pid window_active pane_active session_attached window_width window_height window_index pane_index session_activity pane_mode mouse_any_flag mouse_sgr_flag mouse pane_left pane_top pane_width pane_height pane_current_command session_name pane_current_path".split()
+FIELDS = "pid session_id session_created window_id pane_id pane_pid window_active pane_active session_attached window_width window_height window_index pane_index session_activity pane_mode mouse_any_flag mouse_sgr_flag mouse pane_left pane_top pane_width pane_height @bopbop_worker pane_current_command session_name pane_current_path".split()
 FORMAT = "\t".join("#{" + name + "}" for name in FIELDS)
 last_states = {}
 checked = 0
@@ -123,7 +123,10 @@ async def roster(req):
         command = d["pane_current_command"]
         report = last_states.get(d["pane_id"], {})
         state = "unknown"
-        if report.get("agent") == command and report.get("source") == "hook":
+        worker = d["@bopbop_worker"]
+        if worker.isdecimal() and Path("/proc", worker).is_dir():
+            state = "working"
+        elif report.get("agent") == command and report.get("source") == "hook":
             state = report["state"]
         listing.append(
             dict(
@@ -138,8 +141,11 @@ async def roster(req):
                 active=d["window_active"] == d["pane_active"] == "1",
             )
         )
+    import library
     return web.json_response(
-        dict(rows=listing, projects=list(projects()), models=MODELS)
+        dict(rows=listing, projects=list(projects()), models=MODELS, latest=library.latest(),
+             usage=library.usage.enabled(),
+             usageReady=library.usage.enabled() and await asyncio.to_thread(library.usage.unread, library.access.STATE))
     )
 
 
@@ -149,7 +155,11 @@ async def create(req):
     project = projects().get(body["project"])
     if not project or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,35}", name):
         raise web.HTTPBadRequest()
-    choices = {"shell": [], "codex": ["codex"], "claude": ["claude"]}
+    cli = Path(__file__).resolve().parents[2] / "bin" / "bopbop"
+    choices = {
+        "shell": [], "codex": ["codex"], "claude": ["claude"],
+        "bopbop": [str(cli), "local"],
+    }
     if body["agent"] == "local" and body["model"] in MODELS:
         choices["local"] = ["ollama", "run", body["model"]]
     command = choices.get(body["agent"])
