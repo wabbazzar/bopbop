@@ -4,25 +4,24 @@ No dispatcher or autonomous loop: callers own every execution and selection.
 """
 import copy
 import json
-import os
 import re
 import urllib.request
+
+import bopbop_inference as inference
 from bopbop_packs import strict_json, validate_arguments
 
 
 def _request(model, messages, schema, context):
-    payload = {'model': model, 'stream': False, 'format': schema,
-        'think': 'low' if 'gpt-oss' in model else False,
-        'options': {'temperature': 0, 'num_ctx': context, 'num_predict': 1024},
-        'messages': messages}
-    host = os.environ.get('BOPBOP_OLLAMA_HOST', 'http://127.0.0.1:11434').rstrip('/')
-    request = urllib.request.Request(host + '/api/chat', data=json.dumps(payload).encode(),
+    payload = inference.payload(
+        model=model, messages=messages, context=context, maximum=1024,
+        schema=schema, thinking='low' if 'gpt-oss' in model else False)
+    request = urllib.request.Request(inference.endpoint(), data=json.dumps(payload).encode(),
                                      headers={'Content-Type': 'application/json'})
     with urllib.request.urlopen(request, timeout=45) as response:
         raw = response.read(262145)
     if len(raw) > 262144:
         raise ValueError('Suggestion response too large')
-    reply = strict_json(raw.decode())
+    reply = inference.normalize(strict_json(raw.decode()))
     content = reply.get('message', {}).get('content', '')
     if not content.strip():
         raise ValueError('Suggestion did not complete. Add detail or browse with F2.')

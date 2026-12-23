@@ -22,6 +22,7 @@ PAYLOADS = json.loads((Path(__file__).parent / "fixtures" / "agent_hook_payloads
 def state(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_SESSIONS_STATE", str(tmp_path / "state"))
     monkeypatch.delenv("TMUX_PANE", raising=False)
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
     monkeypatch.delenv("CLAUDE_NOTE_FROM", raising=False)
     monkeypatch.delenv("CLAUDE_NOTE_VIA", raising=False)
     return tmp_path / "state"

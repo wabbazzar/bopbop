@@ -734,6 +734,19 @@ class TerminalUI:
             self.append('\n' + self.notice + '\n')
             self.app.invalidate()
 
+    def publish_activity(self, pid):
+        # Only a per-pane worker PID crosses into the private Terminal roster.
+        pane = os.getenv('TMUX_PANE')
+        if not pane or not os.getenv('TMUX'):
+            return
+        try:
+            if pid:
+                self.shell.tmux('set-option', '-p', '-t', pane, '@bopbop_worker', str(pid), check=False)
+            else:
+                self.shell.tmux('set-option', '-pu', '-t', pane, '@bopbop_worker', check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
     async def pump(self):
         try:
             await self.shell.start()
@@ -750,16 +763,26 @@ class TerminalUI:
             checkpoint(self).unlink(missing_ok=True)
             self.refresh_live = True
             self.app.invalidate()
-        while True:
-            if self.worker:
-                for event in self.worker.poll():
-                    self.receive(event)
-                    if not self.worker:
-                        break
-            if self.refresh_pending and not self.worker and not self.file_task:
-                from bopbop_refresh import prepare
-                await prepare(self)
-            await asyncio.sleep(.03)
+        published = None
+        try:
+            while True:
+                active = self.worker or getattr(self, 'suggester', None)
+                pid = active.process.pid if active else None
+                if pid != published:
+                    self.publish_activity(pid)
+                    published = pid
+                if self.worker:
+                    for event in self.worker.poll():
+                        self.receive(event)
+                        if not self.worker:
+                            break
+                if self.refresh_pending and not self.worker and not self.file_task:
+                    from bopbop_refresh import prepare
+                    await prepare(self)
+                await asyncio.sleep(.03)
+        finally:
+            if published:
+                self.publish_activity(None)
 
     def bind_keys(self):
         editing = Condition(lambda: self.app.layout.has_focus(self.input_control))

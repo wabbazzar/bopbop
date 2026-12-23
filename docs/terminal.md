@@ -102,3 +102,12 @@ conversation storage or automatic recovery of later unsaved chat changes.
 
 Existing BopBop processes started before refresh support was installed need one
 normal restart first. Save shell editor work before that initial restart.
+
+
+## Optional Vim ghost suggestions
+
+Install the [native Vim completion package](vim-completion.md) once to use gray
+multiline suggestions in ordinary Vim, inside F10 or anywhere else. **Press `i`
+first:** Ctrl-X then Ctrl-U requests, Ctrl-Y accepts, Ctrl-E dismisses, and Ctrl-G
+then lowercase a toggles automatic suggestions. Auto starts OFF. The Vim status
+line shows the controls. No `:source` command is needed after installation.

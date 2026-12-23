@@ -114,10 +114,23 @@ def test_editing_invalidates_inflight_suggestions(installed, tmp_path):
     try:
         terminal.wait('tool console');terminal.send('old intent');terminal.wait('Finding tool calls')
         assert old_started.wait(2)
+        if terminal.tmux:
+            import subprocess
+            def busy_marker():
+                return subprocess.check_output([
+                    terminal.tmux, '-L', f'bopbop-{terminal.process.pid}',
+                    'display-message', '-p', '#{@bopbop_worker}'
+                ], text=True).strip()
+            assert busy_marker().isdigit()
         terminal.send('\x15new intent');release.set()
         terminal.wait('"limit": 19')
         terminal.send('\r');terminal.wait('"count": 19')
         assert '"count": 3' not in terminal.text
+        if terminal.tmux:
+            deadline=time.monotonic()+2
+            while busy_marker() and time.monotonic()<deadline:
+                time.sleep(.05)
+            assert not busy_marker()
     finally:
         release.set();terminal.close();server.shutdown();server.server_close()
 

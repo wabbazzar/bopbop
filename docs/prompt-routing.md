@@ -1,6 +1,12 @@
 # How BopBop selects prompts
 
-## Native Ollama
+## Native agent
+
+The interactive CLI uses the same prompt assembly for Ollama and local
+OpenAI-compatible servers. `--provider` and `--model` override
+`BOPBOP_LOCAL_PROVIDER` and `BOPBOP_LOCAL_MODEL`. The older
+`BOPBOP_OLLAMA_MODEL` remains the fallback. The provenance block records
+the selected protocol.
 
 `bin/bopbop-local.py:system_prompt()` selects **one base prompt**. The dashboard
 branch assigns a new `parts` list; it replaces the workspace base, not appends to it.
@@ -65,7 +71,7 @@ Start a new session to load new system instructions.
 
 ## Browser, Signal, and external harnesses
 
-Browser and Signal use saved server settings with environment defaults. The
+The private browser and Signal use saved server settings with environment defaults. The
 server freezes settings per turn. `server/runner.py:_build_args()` passes the
 chosen profile to native Ollama via `--profile`; CLI configuration is separate.
 The native JSONL entry point rebuilds its system prompt on each invocation.
@@ -81,3 +87,12 @@ prompt branches above.
 
 Vim completion is a separate request path. Its default Qwen model uses raw
 fill-in-the-middle input from the current buffer, not the chat system prompt.
+
+
+## Household chat
+
+The [household app](pwa.md#household-model-settings) answers direct lookups
+without inference. For chat, `server/household/transcript.py` assembles
+member-specific context and `server/household/bridge.py` supplies the
+household system message and response schema. It uses the same wire formats
+as the CLI without importing workspace instructions, packs or tool dispatch.

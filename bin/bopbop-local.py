@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BopBop local agent using Ollama's native tool calls.
+"""BopBop local agent with native tool calls.
 
 No Codex/Claude harness. The optional terminal UI uses prompt_toolkit; the
 engine uses the standard library. Tools run as the current user.
@@ -22,6 +22,7 @@ import urllib.error
 import urllib.request
 import uuid
 from dataclasses import dataclass, field, asdict
+import bopbop_inference as inference
 from bopbop_splash import show_banner
 from bopbop_packs import Pack, Registry, context_directory, validate_arguments
 from bopbop_tool_ui import (browse_tools, color_json, parse_call, safe_text, show_reference)
@@ -31,7 +32,7 @@ CHAT_EXIT = frozenset({'/exit', 'exit', 'exit()', 'quit', 'quit()'})
 
 SLASH_COMMANDS = (
     ("/help", "Show this list"),
-    ("/status", "Show model, workspace, context, and Ollama load state"),
+    ("/status", "Show model, workspace, context, and provider status"),
     ("/stats", "Show last-turn and current-session usage"),
     ("/tools", "Browse tool references; /tools NAME shows one directly"),
     ("/call", "Call TOOL with JSON arguments; append :: question to ask the model"),
@@ -473,12 +474,10 @@ def chat(model: str, messages: list[dict], context: int, step: int,
     thinking = runtime.thinking
     if thinking is None:
         thinking = ("low" if runtime.profile else "medium") if "gpt-oss" in model.lower() else False
-    payload = {"model": model, "messages": messages, "tools": runtime.tools if allow_tools else [],
-               "stream": True, "think": thinking,
-               "options": {"num_ctx": context, "temperature": 0,
-                           "num_predict": runtime.max_output_tokens}, "keep_alive": "10m"}
-    host = os.environ.get("BOPBOP_OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
-    request = urllib.request.Request(f"{host}/api/chat",
+    payload = inference.payload(
+        model=model, messages=messages, context=context, maximum=runtime.max_output_tokens,
+        tools=runtime.tools if allow_tools else [], stream=True, thinking=thinking, keep_alive="10m")
+    request = urllib.request.Request(inference.endpoint(),
         data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
     runtime.publish('request', request_id=str(uuid.uuid4()), step=step,
                     payload=json.loads(request.data), removed=runtime.pruned)
@@ -496,8 +495,7 @@ def chat(model: str, messages: list[dict], context: int, step: int,
     final = {}
     try:
         with urllib.request.urlopen(request, timeout=300) as response:
-            for line in response:
-                event = json.loads(line)
+            for event in inference.events(response, allow_tools=allow_tools):
                 if first_chunk is None:
                     first_chunk = time.monotonic() - started
                 piece = event.get("message") or {}
@@ -687,6 +685,7 @@ def system_prompt(workspace: pathlib.Path, runtime: AgentRuntime | None = None) 
     # Describe the actual assembly above, rather than asking the model to infer it.
     provenance = {
         "assembly_source": "bin/bopbop-local.py:system_prompt",
+        "provider": inference.provider(),
         "base_prompt": "dashboard" if runtime and runtime.profile else "workspace",
         "profile": runtime.profile if runtime else None,
         "workspace_instruction_files": loaded_files,
@@ -719,7 +718,7 @@ def system_prompt(workspace: pathlib.Path, runtime: AgentRuntime | None = None) 
                  "non-system messages. Saved server conversation files are state, not exact outbound "
                  "HTTP request logs. Claude/Codex wrappers have their own harness prompts; BopBop "
                  "adds pack instructions via --append-system-prompt / developer_instructions and MCP, "
-                 "not via this native Ollama system_prompt function.")
+                 "not via this native system_prompt function.")
     if not runtime or not runtime.profile:
         parts.append("Workspace lookups: to list documents mentioning several words in a directory, "
                      "use files_containing with that directory and all the words together. "
@@ -730,7 +729,7 @@ def system_prompt(workspace: pathlib.Path, runtime: AgentRuntime | None = None) 
                      "Use the bare word without a regex anchor; a prefix such as READ also matches READING in regex mode. "
                      "For a single value or identifier, "
                      "copy just the requested value exactly as spelled in the evidence.")
-    parts.append("Prompt provenance (for this generated native Ollama prompt):\n"
+    parts.append("Prompt provenance (for this generated native prompt):\n"
                  "Tool calls return evidence; they do not select or replace the system prompt. "
                  "This describes the prompt when built, not a claim about a different session or harness.\n"
                  + json.dumps(provenance, ensure_ascii=False, sort_keys=True))
@@ -754,6 +753,9 @@ def show_status(model: str, context: int, workspace: pathlib.Path,
     display.event("  workspace", str(workspace), "strong")
     display.event("  context", f"{context:,} tokens", "strong")
     display.event("  history", f"{len(messages) - 1} messages after system instructions", "strong")
+    if inference.provider() != "ollama":
+        display.event("  provider", inference.endpoint(), "strong")
+        return
     try:
         host = os.environ.get("BOPBOP_OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
         with urllib.request.urlopen(f"{host}/api/ps", timeout=3) as response:
@@ -1252,7 +1254,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("prompt", nargs="*")
     parser.add_argument("--workspace", type=pathlib.Path, default=pathlib.Path.cwd())
-    parser.add_argument("--model", default=os.environ.get("BOPBOP_OLLAMA_MODEL", "gpt-oss:20b"))
+    parser.add_argument("--provider", choices=("ollama", "openai"),
+                        help="local chat protocol (OpenAI-compatible servers use loopback)")
+    parser.add_argument("--model", help="model ID served by the selected provider")
     parser.add_argument("--context", type=int, default=int(os.environ.get("BOPBOP_OLLAMA_CONTEXT", "16384")))
     parser.add_argument("--color", choices=("auto", "always", "never"), default="auto")
     parser.add_argument("--banner", choices=("auto", "static", "off"), default="auto",
@@ -1271,6 +1275,18 @@ def main():
     parser.add_argument("--jsonl", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--session-id", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    # The server's Ollama harness has its own saved settings and session routing.
+    if args.jsonl:
+        os.environ["BOPBOP_LOCAL_PROVIDER"] = "ollama"
+    elif args.provider:
+        os.environ["BOPBOP_LOCAL_PROVIDER"] = args.provider
+    if args.model is None:
+        default = os.environ.get("BOPBOP_OLLAMA_MODEL", "gpt-oss:20b")
+        args.model = default if args.jsonl else os.getenv("BOPBOP_LOCAL_MODEL", default)
+    try:
+        inference.endpoint()
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.ui == "console" and (args.prompt or args.jsonl or not sys.stdin.isatty() or not sys.stdout.isatty()):
         parser.error("tool console requires an interactive terminal")
     if args.show_prompt and (args.prompt or args.jsonl or args.session_id):
