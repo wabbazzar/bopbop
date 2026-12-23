@@ -20,7 +20,7 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     )).toBe(true);
     await p.goto(origin);
     const icon = p.locator('link[rel="icon"]');
-    await expect(icon).toHaveAttribute('href','/bopbop.svg');
+    await expect(icon).toHaveJSProperty('href', origin + '/bopbop.svg');
     for (const path of ['/bopbop.svg','/bopbop-busy.svg']) {
       const file = await p.request.get(origin+path);
       expect(file.headers()['content-type']).toContain('image/svg+xml');
@@ -57,14 +57,14 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
       await click('Terminal');
       const embed=p.locator('iframe.ready');
       await expect(embed).toBeVisible();
-      await expect(icon).toHaveAttribute('href','/bopbop-busy.svg');
+      await expect(icon).toHaveJSProperty('href', origin + '/bopbop-busy.svg');
       expect(p.url()).toBe(origin+'/');
       await p.setViewportSize({width:390,height:844});
       await expect(p.locator('.console-nav')).toHaveCount(0);
       await expect.poll(()=>embed.evaluate(f=>f.clientHeight)).toBe(844);
       await p.frameLocator('iframe').getByText('Back to BopBop').click();
       await expect(p.locator('iframe')).toHaveCount(0);
-      await expect(icon).toHaveAttribute('href','/bopbop.svg');
+      await expect(icon).toHaveJSProperty('href', origin + '/bopbop.svg');
       await p.setViewportSize({width,height});
     }
     await p.locator('.brief-button').click();
@@ -182,10 +182,10 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await p.route('**/api/chat',async route=>{await hold;await route.continue()},{times:1});
     await p.getByLabel('Message', { exact: true }).fill('Hello');
     await click('Send message');
-    await expect(icon).toHaveAttribute('href','/bopbop-busy.svg');
+    await expect(icon).toHaveJSProperty('href', origin + '/bopbop-busy.svg');
     release();
     await expect(p.locator('article')).toHaveText('Local answer');
-    await expect(icon).toHaveAttribute('href','/bopbop.svg');
+    await expect(icon).toHaveJSProperty('href', origin + '/bopbop.svg');
     const face = p.locator('.portrait #pearl-face');
     await expect(face).toHaveAttribute('data-expression','smiling');
     await expect(face.locator('#pearl-open ellipse')).toHaveCount(0);

@@ -245,11 +245,11 @@ try {
   await p.locator(".row").filter({ hasText: "atlas" }).click();
   await expect(p.locator("#state")).toContainText("Live");
   const icon = p.locator('link[rel="icon"]');
-  await expect(icon).toHaveAttribute("href", "/bopbop.svg");
+  await expect(icon).toHaveJSProperty("href", origin + "/bopbop.svg");
   cmd("set-option", "-p", "-t", "atlas", "@bopbop_worker", String(process.pid));
-  await expect(icon).toHaveAttribute("href", "/bopbop-busy.svg");
+  await expect(icon).toHaveJSProperty("href", origin + "/bopbop-busy.svg");
   cmd("set-option", "-pu", "-t", "atlas", "@bopbop_worker");
-  await expect(icon).toHaveAttribute("href", "/bopbop.svg");
+  await expect(icon).toHaveJSProperty("href", origin + "/bopbop.svg");
   await p.locator(".xterm-screen").tap();
   await expect(p.locator("#draft")).toBeFocused();
   await keyboard(p, p, 390, 844);
