@@ -1,0 +1,164 @@
+[
+  {
+    "id": "py_add",
+    "language": "python",
+    "split": "dev",
+    "prefix": "def add(a, b):\n    return ",
+    "suffix": "\n",
+    "expected": "a + b",
+    "check": "assert add(2, 3) == 5"
+  },
+  {
+    "id": "py_import",
+    "language": "python",
+    "split": "dev",
+    "prefix": "from pathlib import ",
+    "suffix": "\n\ndef basename(p):\n    return Path(p).name\n",
+    "expected": "Path",
+    "check": "assert basename(\"a/b\") == \"b\""
+  },
+  {
+    "id": "py_identifier",
+    "language": "python",
+    "split": "dev",
+    "prefix": "def greet(name):\n    greeting = \"Hello \"\n    return greeting + ",
+    "suffix": "\n",
+    "expected": "name",
+    "check": "assert greet(\"Ada\") == \"Hello Ada\""
+  },
+  {
+    "id": "py_indent",
+    "language": "python",
+    "split": "dev",
+    "prefix": "def positive(values):\n    result = []\n    for value in values:\n        if value > 0:\n",
+    "suffix": "\n    return result\n",
+    "expected": "            result.append(value)",
+    "check": "assert positive([-1, 2, 0, 3]) == [2, 3]"
+  },
+  {
+    "id": "ts_add",
+    "language": "typescript",
+    "split": "dev",
+    "prefix": "export function add(a: number, b: number): number {\n  return ",
+    "suffix": ";\n}\n",
+    "expected": "a + b",
+    "check": "if (add(2,3) !== 5) throw Error(\"add\");"
+  },
+  {
+    "id": "ts_identifier",
+    "language": "typescript",
+    "split": "dev",
+    "prefix": "export function label(name: string): string {\n  const prefix = \"Hi \";\n  return prefix + ",
+    "suffix": ";\n}\n",
+    "expected": "name",
+    "check": "if (label(\"Ada\") !== \"Hi Ada\") throw Error(\"label\");"
+  },
+  {
+    "id": "ts_comment",
+    "language": "typescript",
+    "split": "dev",
+    "prefix": "// Return the largest value, or zero for an empty array.\nexport function largest(values: number[]): number {\n  return ",
+    "suffix": ";\n}\n",
+    "expected": "values.length ? Math.max(...values) : 0",
+    "check": "if(largest([])!==0 || largest([-2,-1])!==-1) throw Error(\"largest\");"
+  },
+  {
+    "id": "ts_abstain",
+    "language": "typescript",
+    "split": "dev",
+    "prefix": "export const ready = true;\n",
+    "suffix": "",
+    "expected": "",
+    "check": ""
+  },
+  {
+    "id": "sv_expression",
+    "language": "svelte",
+    "split": "dev",
+    "prefix": "<script>\n  let name = \"Ada\";\n</script>\n<h1>Hello {",
+    "suffix": "}</h1>\n",
+    "expected": "name",
+    "check": ""
+  },
+  {
+    "id": "sv_if",
+    "language": "svelte",
+    "split": "dev",
+    "prefix": "<script>\n  let visible = true;\n</script>\n{#if ",
+    "suffix": "}\n  <p>Visible</p>\n{/if}\n",
+    "expected": "visible",
+    "check": ""
+  },
+  {
+    "id": "sv_each",
+    "language": "svelte",
+    "split": "dev",
+    "prefix": "<script>\n  let items = [\"a\", \"b\"];\n</script>\n{#each items as item}\n  <li>{",
+    "suffix": "}</li>\n{/each}\n",
+    "expected": "item",
+    "check": ""
+  },
+  {
+    "id": "sv_abstain",
+    "language": "svelte",
+    "split": "dev",
+    "prefix": "<p>Complete component</p>\n",
+    "suffix": "",
+    "expected": "",
+    "check": ""
+  },
+  {
+    "id": "py_sum",
+    "language": "python",
+    "split": "heldout",
+    "prefix": "def total(prices):\n    # Sum all prices.\n    return ",
+    "suffix": "\n",
+    "expected": "sum(prices)",
+    "check": "assert total([2,3,4]) == 9 and total([]) == 0"
+  },
+  {
+    "id": "py_abstain",
+    "language": "python",
+    "split": "heldout",
+    "prefix": "def identity(value):\n    return value\n",
+    "suffix": "",
+    "expected": "",
+    "check": "assert identity(3) == 3"
+  },
+  {
+    "id": "ts_trim",
+    "language": "typescript",
+    "split": "heldout",
+    "prefix": "export function clean(value: string): string {\n  return value.",
+    "suffix": ";\n}\n",
+    "expected": "trim()",
+    "check": "if(clean(\" x \")!==\"x\") throw Error(\"trim\");"
+  },
+  {
+    "id": "ts_length",
+    "language": "typescript",
+    "split": "heldout",
+    "prefix": "export function count(items: string[]): number {\n  return items.",
+    "suffix": ";\n}\n",
+    "expected": "length",
+    "check": "if(count([\"a\",\"b\"])!==2) throw Error(\"length\");"
+  },
+  {
+    "id": "sv_attribute",
+    "language": "svelte",
+    "split": "heldout",
+    "prefix": "<script>\n  let title = \"Details\";\n</script>\n<button title={",
+    "suffix": "}>Open</button>\n",
+    "expected": "title",
+    "check": ""
+  },
+  {
+    "id": "sv_comment",
+    "language": "svelte",
+    "split": "heldout",
+    "prefix": "<script>\n  let count = 3;\n</script>\n<!-- Display count -->\n<p>{",
+    "suffix": "}</p>\n",
+    "expected": "count",
+    "check": ""
+  }
+]

@@ -1,0 +1,956 @@
+{
+  "quality": [
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "py_add",
+      "language": "python",
+      "split": "dev",
+      "candidate": "a + b",
+      "expected": "a + b",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 5,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "py_import",
+      "language": "python",
+      "split": "dev",
+      "candidate": "Path",
+      "expected": "Path",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 4,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "py_identifier",
+      "language": "python",
+      "split": "dev",
+      "candidate": "",
+      "expected": "name",
+      "syntax": false,
+      "behavior": false,
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "py_indent",
+      "language": "python",
+      "split": "dev",
+      "candidate": "        result.append(value)",
+      "expected": "            result.append(value)",
+      "syntax": false,
+      "behavior": false,
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "ts_add",
+      "language": "typescript",
+      "split": "dev",
+      "candidate": "a + b",
+      "expected": "a + b",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 5,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "ts_identifier",
+      "language": "typescript",
+      "split": "dev",
+      "candidate": "${name}",
+      "expected": "name",
+      "syntax": false,
+      "behavior": false,
+      "error": "Cannot find name '$'. Do you need to install type definitions for jQuery? Try `npm i --save-dev @types/jquery` and then add 'jquery' to the types field in your tsconfig.",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "ts_comment",
+      "language": "typescript",
+      "split": "dev",
+      "candidate": "",
+      "expected": "values.length ? Math.max(...values) : 0",
+      "syntax": false,
+      "behavior": false,
+      "error": "Type 'undefined' is not assignable to type 'number'.",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "ts_abstain",
+      "language": "typescript",
+      "split": "dev",
+      "candidate": "",
+      "expected": "",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "sv_expression",
+      "language": "svelte",
+      "split": "dev",
+      "candidate": "name",
+      "expected": "name",
+      "syntax": true,
+      "behavior": null,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 4,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "sv_if",
+      "language": "svelte",
+      "split": "dev",
+      "candidate": "",
+      "expected": "visible",
+      "syntax": false,
+      "behavior": false,
+      "error": "Unexpected token",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "sv_each",
+      "language": "svelte",
+      "split": "dev",
+      "candidate": "item",
+      "expected": "item",
+      "syntax": true,
+      "behavior": null,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 4,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "sv_abstain",
+      "language": "svelte",
+      "split": "dev",
+      "candidate": "",
+      "expected": "",
+      "syntax": true,
+      "behavior": null,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "py_sum",
+      "language": "python",
+      "split": "heldout",
+      "candidate": "sum(prices)",
+      "expected": "sum(prices)",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 11,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "py_abstain",
+      "language": "python",
+      "split": "heldout",
+      "candidate": "",
+      "expected": "",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "ts_trim",
+      "language": "typescript",
+      "split": "heldout",
+      "candidate": "",
+      "expected": "trim()",
+      "syntax": false,
+      "behavior": false,
+      "error": "Identifier expected.",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "ts_length",
+      "language": "typescript",
+      "split": "heldout",
+      "candidate": "length",
+      "expected": "length",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 6,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "sv_attribute",
+      "language": "svelte",
+      "split": "heldout",
+      "candidate": "{title}",
+      "expected": "title",
+      "syntax": true,
+      "behavior": null,
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "gpt-oss:20b",
+      "fixture": "sv_comment",
+      "language": "svelte",
+      "split": "heldout",
+      "candidate": "count",
+      "expected": "count",
+      "syntax": true,
+      "behavior": null,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 5,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "py_add",
+      "language": "python",
+      "split": "dev",
+      "candidate": "a + b",
+      "expected": "a + b",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 5,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "py_import",
+      "language": "python",
+      "split": "dev",
+      "candidate": "Path",
+      "expected": "Path",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 4,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "py_identifier",
+      "language": "python",
+      "split": "dev",
+      "candidate": "name",
+      "expected": "name",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 4,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "py_indent",
+      "language": "python",
+      "split": "dev",
+      "candidate": "            result.append(value)",
+      "expected": "            result.append(value)",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 32,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "ts_add",
+      "language": "typescript",
+      "split": "dev",
+      "candidate": "a + b",
+      "expected": "a + b",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 5,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "ts_identifier",
+      "language": "typescript",
+      "split": "dev",
+      "candidate": "name",
+      "expected": "name",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 4,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "ts_comment",
+      "language": "typescript",
+      "split": "dev",
+      "candidate": "values.length ? Math.max(...values) : 0",
+      "expected": "values.length ? Math.max(...values) : 0",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 39,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "ts_abstain",
+      "language": "typescript",
+      "split": "dev",
+      "candidate": "",
+      "expected": "",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "sv_expression",
+      "language": "svelte",
+      "split": "dev",
+      "candidate": "{name}",
+      "expected": "name",
+      "syntax": true,
+      "behavior": null,
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "sv_if",
+      "language": "svelte",
+      "split": "dev",
+      "candidate": "visible}",
+      "expected": "visible",
+      "syntax": true,
+      "behavior": null,
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": true
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "sv_each",
+      "language": "svelte",
+      "split": "dev",
+      "candidate": "item",
+      "expected": "item",
+      "syntax": true,
+      "behavior": null,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 4,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "sv_abstain",
+      "language": "svelte",
+      "split": "dev",
+      "candidate": "<div class=\"container\">",
+      "expected": "",
+      "syntax": false,
+      "behavior": false,
+      "error": "`<div>` was left open",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "py_sum",
+      "language": "python",
+      "split": "heldout",
+      "candidate": "sum([price for price in prices])",
+      "expected": "sum(prices)",
+      "syntax": true,
+      "behavior": true,
+      "exact": false,
+      "accept": true,
+      "useful_chars": 32,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "py_abstain",
+      "language": "python",
+      "split": "heldout",
+      "candidate": "print(identity(10))",
+      "expected": "",
+      "syntax": true,
+      "behavior": true,
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "ts_trim",
+      "language": "typescript",
+      "split": "heldout",
+      "candidate": "replace(/[^a-z0-9]/gi, \"\")",
+      "expected": "trim()",
+      "syntax": true,
+      "behavior": true,
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "ts_length",
+      "language": "typescript",
+      "split": "heldout",
+      "candidate": "length",
+      "expected": "length",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 6,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "sv_attribute",
+      "language": "svelte",
+      "split": "heldout",
+      "candidate": "{title}} onclick=\"alert('Hello World!')\"",
+      "expected": "title",
+      "syntax": false,
+      "behavior": false,
+      "error": "Event attribute must be a JavaScript expression, not a string",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "fixture": "sv_comment",
+      "language": "svelte",
+      "split": "heldout",
+      "candidate": "{count}",
+      "expected": "count",
+      "syntax": true,
+      "behavior": null,
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "py_add",
+      "language": "python",
+      "split": "dev",
+      "candidate": "a + b",
+      "expected": "a + b",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 5,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "py_import",
+      "language": "python",
+      "split": "dev",
+      "candidate": "Patht.txt', 'w') as f:",
+      "expected": "Path",
+      "syntax": false,
+      "behavior": false,
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "py_identifier",
+      "language": "python",
+      "split": "dev",
+      "candidate": "name",
+      "expected": "name",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 4,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "py_indent",
+      "language": "python",
+      "split": "dev",
+      "candidate": "            result.append(value)",
+      "expected": "            result.append(value)",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 32,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "ts_add",
+      "language": "typescript",
+      "split": "dev",
+      "candidate": "a + b",
+      "expected": "a + b",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 5,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "ts_identifier",
+      "language": "typescript",
+      "split": "dev",
+      "candidate": "name",
+      "expected": "name",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 4,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "ts_comment",
+      "language": "typescript",
+      "split": "dev",
+      "candidate": "values.length? Math.max(...values) : 0import { Component } from '@angular/core';",
+      "expected": "values.length ? Math.max(...values) : 0",
+      "syntax": false,
+      "behavior": false,
+      "error": "An identifier or keyword cannot immediately follow a numeric literal.",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": true
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "ts_abstain",
+      "language": "typescript",
+      "split": "dev",
+      "candidate": "import { Component, OnInit } from '@angular/core';",
+      "expected": "",
+      "syntax": false,
+      "behavior": false,
+      "error": "Cannot find module '@angular/core'. Did you mean to set the 'moduleResolution' option to 'nodenext', or to add aliases to the 'paths' option?",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "sv_expression",
+      "language": "svelte",
+      "split": "dev",
+      "candidate": "namee.log(a); // 10",
+      "expected": "name",
+      "syntax": false,
+      "behavior": false,
+      "error": "Expected token }",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "sv_if",
+      "language": "svelte",
+      "split": "dev",
+      "candidate": "visiblet.js",
+      "expected": "visible",
+      "syntax": true,
+      "behavior": null,
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "sv_each",
+      "language": "svelte",
+      "split": "dev",
+      "candidate": "itemt.js",
+      "expected": "item",
+      "syntax": true,
+      "behavior": null,
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "sv_abstain",
+      "language": "svelte",
+      "split": "dev",
+      "candidate": "\t\t</div>",
+      "expected": "",
+      "syntax": false,
+      "behavior": false,
+      "error": "`</div>` attempted to close an element that was not open",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "py_sum",
+      "language": "python",
+      "split": "heldout",
+      "candidate": "sum(prices)",
+      "expected": "sum(prices)",
+      "syntax": true,
+      "behavior": true,
+      "exact": true,
+      "accept": true,
+      "useful_chars": 11,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "py_abstain",
+      "language": "python",
+      "split": "heldout",
+      "candidate": "t_name, self.last_name, self.email, self.password)",
+      "expected": "",
+      "syntax": false,
+      "behavior": false,
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "ts_trim",
+      "language": "typescript",
+      "split": "heldout",
+      "candidate": "replace(/[^a-z0-9]/gi, '')import { Injectable } from '@angular/core';",
+      "expected": "trim()",
+      "syntax": false,
+      "behavior": false,
+      "error": "';' expected.",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": true
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "ts_length",
+      "language": "typescript",
+      "split": "heldout",
+      "candidate": "lengthimport { Component } from '@angular/core';",
+      "expected": "length",
+      "syntax": false,
+      "behavior": false,
+      "error": "Property 'lengthimport' does not exist on type 'string[]'.",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": true
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "sv_attribute",
+      "language": "svelte",
+      "split": "heldout",
+      "candidate": "titlet.getElementById('root'));",
+      "expected": "title",
+      "syntax": false,
+      "behavior": false,
+      "error": "Expected token }",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    },
+    {
+      "model": "starcoder2:3b",
+      "fixture": "sv_comment",
+      "language": "svelte",
+      "split": "heldout",
+      "candidate": "{ count }e.log(a); // 10",
+      "expected": "count",
+      "syntax": false,
+      "behavior": false,
+      "error": "Expected token }",
+      "exact": false,
+      "accept": false,
+      "useful_chars": 0,
+      "suffix_duplicate": false
+    }
+  ],
+  "latency": [
+    {
+      "model": "gpt-oss:20b",
+      "phase": "warm",
+      "n": 54,
+      "first_token_ms": {
+        "p50": 705.08,
+        "p95": 924.84
+      },
+      "total_ms": {
+        "p50": 793.78,
+        "p95": 991.35
+      },
+      "projected_auto_ms": {
+        "p50": 943.78,
+        "p95": 1141.35
+      },
+      "load_duration": {
+        "p50": 190938451,
+        "p95": 226582553
+      },
+      "prompt_eval_duration": {
+        "p50": 170539000,
+        "p95": 187859000
+      },
+      "tokens_per_second_p50": 106.86,
+      "useful_suggestion_auto_ms": {
+        "p50": 856.86,
+        "p95": 1084.2
+      }
+    },
+    {
+      "model": "gpt-oss:20b",
+      "phase": "cold",
+      "n": 3,
+      "first_token_ms": {
+        "p50": 4385.45,
+        "p95": 9700.83
+      },
+      "total_ms": {
+        "p50": 4414.02,
+        "p95": 9730.06
+      },
+      "projected_auto_ms": {
+        "p50": 4564.02,
+        "p95": 9880.06
+      },
+      "load_duration": {
+        "p50": 3881857756,
+        "p95": 9029231265
+      },
+      "prompt_eval_duration": {
+        "p50": 194901000,
+        "p95": 350662000
+      },
+      "tokens_per_second_p50": 105.63,
+      "useful_suggestion_auto_ms": {
+        "p50": 4564.02,
+        "p95": 9880.06
+      }
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "phase": "warm",
+      "n": 54,
+      "first_token_ms": {
+        "p50": 114.54,
+        "p95": 132.92
+      },
+      "total_ms": {
+        "p50": 143.39,
+        "p95": 325.22
+      },
+      "projected_auto_ms": {
+        "p50": 293.39,
+        "p95": 475.22
+      },
+      "load_duration": {
+        "p50": 101507657,
+        "p95": 108170557
+      },
+      "prompt_eval_duration": {
+        "p50": 4827000,
+        "p95": 23768000
+      },
+      "tokens_per_second_p50": 251.4,
+      "useful_suggestion_auto_ms": {
+        "p50": 279.63,
+        "p95": 420.03
+      }
+    },
+    {
+      "model": "qwen2.5-coder:1.5b-base",
+      "phase": "cold",
+      "n": 3,
+      "first_token_ms": {
+        "p50": 753.79,
+        "p95": 1544.0
+      },
+      "total_ms": {
+        "p50": 908.62,
+        "p95": 1717.87
+      },
+      "projected_auto_ms": {
+        "p50": 1058.62,
+        "p95": 1867.87
+      },
+      "load_duration": {
+        "p50": 729215441,
+        "p95": 1494586482
+      },
+      "prompt_eval_duration": {
+        "p50": 23049000,
+        "p95": 47607000
+      },
+      "tokens_per_second_p50": 232.07,
+      "useful_suggestion_auto_ms": {
+        "p50": 1058.62,
+        "p95": 1867.87
+      }
+    },
+    {
+      "model": "starcoder2:3b",
+      "phase": "warm",
+      "n": 54,
+      "first_token_ms": {
+        "p50": 54.58,
+        "p95": 98.96
+      },
+      "total_ms": {
+        "p50": 392.18,
+        "p95": 522.45
+      },
+      "projected_auto_ms": {
+        "p50": 542.18,
+        "p95": 672.45
+      },
+      "load_duration": {
+        "p50": 37925908,
+        "p95": 61407441
+      },
+      "prompt_eval_duration": {
+        "p50": 7270000,
+        "p95": 31132000
+      },
+      "tokens_per_second_p50": 183.5,
+      "useful_suggestion_auto_ms": {
+        "p50": 221.66,
+        "p95": 259.9
+      }
+    },
+    {
+      "model": "starcoder2:3b",
+      "phase": "cold",
+      "n": 3,
+      "first_token_ms": {
+        "p50": 675.74,
+        "p95": 1672.49
+      },
+      "total_ms": {
+        "p50": 700.78,
+        "p95": 1698.22
+      },
+      "projected_auto_ms": {
+        "p50": 850.78,
+        "p95": 1848.22
+      },
+      "load_duration": {
+        "p50": 649510090,
+        "p95": 1636587543
+      },
+      "prompt_eval_duration": {
+        "p50": 25404000,
+        "p95": 34343000
+      },
+      "tokens_per_second_p50": 196.82,
+      "useful_suggestion_auto_ms": {
+        "p50": 850.78,
+        "p95": 1848.22
+      }
+    }
+  ]
+}

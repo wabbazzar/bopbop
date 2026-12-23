@@ -1,6 +1,12 @@
 # 4. Research models for fast code completion
 
-Status: Queued. Start after the ticket 3 test ride. Research/evaluation deliverable.
+Status: Research and contained prototype implemented 2026-10-16 for Vim inside F10.
+Awaiting user test ride and follow-up decision.
+Research/evaluation deliverable; normal Vim and BopBop controls remain unchanged.
+
+Target fixed before benchmarking: warm p95 first useful suggestion under 500 ms,
+including a proposed 150 ms debounce. Prototype is opt-in, buffer-local, and
+uses normal Vim completion acceptance; no normal-session auto-completion is enabled.
 
 ## Question
 
@@ -59,3 +65,47 @@ Let the user compare a few labeled or blinded completion candidates in the
 contained prototype. Record responsiveness and acceptance feedback. Present the
 recommendation and proposed follow-up; implementation of automatic suggestions
 is a subsequent decision.
+
+## Findings and handoff (2026-10-16)
+
+- [Sourced report and measurements](../research/code-completion/report.md).
+- [Reproduction and Vim test ride](../research/code-completion/README.md).
+- Compared installed GPT-OSS with Qwen2.5-Coder 1.5B Base and StarCoder2 3B;
+  18 frozen fixtures, three warm repetitions and three unloaded trials per model.
+- Recommend Qwen for opt-in explicit requests. Real Vim request-to-menu p95 was
+  395 ms; with proposed 150 ms debounce, 545 ms misses the preset target.
+  Svelte delimiter errors and weak abstention also prevent recommending default
+  automatic suggestions. The small held-out set is not production validation.
+- Real Vim inside F10 verified accept/dismiss, saving, yanking/pasting, preserved
+  suffix, invalidation on edit/movement, and debounce. A separate real-Qwen ride
+  accepted and saved a completion. Normal BopBop/Vim configuration is unchanged.
+- [Ticket 006](006-vim-code-completion.md) proposes the next implementation slice;
+  it is not started. User acceptance/responsiveness feedback is still pending.
+
+### Test-ride feedback: missing suggestion (2026-10-16)
+
+The user reported nothing appeared with Ctrl-X Ctrl-U. Earlier live validation
+used a prefilled file and `vim -Nu NONE`, which did not cover the instructions'
+normal-config/new-file workflow. Added actual attached-client Ctrl-X/Ctrl-U
+coverage with normal `vi`, typed new files, three terminal widths, and the
+reported malformed function definition. Six live-Qwen cases displayed and
+accepted suggestions. The user's missing-menu symptom remains unreproduced;
+the syntax typo alone did not prevent a model completion.
+
+Fixed silent feedback: requests now show a pending message; empty output,
+model/request errors, and helper startup/exit failures report a visible message.
+`:BopCompleteStatus` exposes the last status. Instructions explain re-sourcing
+an open buffer and automatic indentation. The user's scratch file was preserved.
+
+Follow-up checks: 230 Python tests passed, one opt-in live benchmark skipped;
+normal-Vim live rides passed separately. Whitespace/leak checks passed. Awaiting
+the user's result from the new diagnostic status to identify their specific failure.
+
+
+### User resolution and next UI slice
+
+The user identified that the original missing suggestion came from not being in
+Insert mode. On 2026-10-16 they approved multiline previews, persistent in-editor
+key hints, and an automatic-suggestion toggle with dismissal. See ticket 006 and
+the updated prototype instructions. The model benchmark remains historical;
+its single-line quality/latency measurements are not relabeled as new results.
