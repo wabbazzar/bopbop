@@ -1,16 +1,35 @@
 # Architecture and maintenance
 
-BopBop has two ways to run an agent: a local Ollama loop and wrappers around
-Claude Code or Codex CLI. The Signal server can select either. The local loop
-also runs directly in a terminal. Keep these entry points distinct while
-sharing the same user-facing context and pack format where applicable.
+BopBop is one personal agent with several interfaces. Coding is a capability
+of the CLI and private agent. Keep each interface's authority explicit.
+
+- The CLI and tool console share native inference with the household bridge.
+  The CLI owns the tool loop. The bridge requests a structured reply with no
+  tools and receives only the member's bounded prompt and optional image.
+- Signal and the private browser share server settings and the runner. Its
+  Ollama harness uses the native loop. Claude Code and Codex run as wrappers.
+- Household chat has separate accounts, history and deployment. The owner can
+  launch this checkout's CLI behind a separate private terminal origin and
+  passkey. Household chat cannot open a shell or call the private gateway.
+  Cloud chat for explicitly enabled members uses independent socket-activated workers.
+  Each receives one bounded text request and one provider credential. Claude
+  and Codex run in empty temporary directories with tools disabled. OpenRouter
+  checks the zero-retention catalog before it can send text.
+  Household app requests are resolved by the web worker against the current
+  member's sources. A model can suggest a lookup or a calendar draft. Only
+  the separate Google worker can insert an explicitly confirmed draft.
+
+Build and test all interfaces from this repository. Install the household
+workers and static output separately as described in [the PWA guide](pwa.md).
+Never point both origins at one API or build directory.
 
 ## Code map
 
 | Area | Owns | Entry points |
 | --- | --- | --- |
 | `bin/bopbop` | CLI routing, installation and health commands | `bopbop`, `bopbop doctor`, `bopbop pack` |
-| `bin/bopbop-local.py` | Ollama requests, conversation turns, built-in tool dispatch, telemetry | `bopbop local`, server Ollama harness |
+| `bin/bopbop_inference.py` | Local model protocols, message and tool call conversion, usage normalization | CLI, tool console, household bridge |
+| `bin/bopbop-local.py` | Native tool loop, conversation turns, built-in tool dispatch, telemetry | `bopbop local`, server Ollama harness |
 | `bin/bopbop_prompt.py` | Plain terminal line editing, history and key decoding | `bopbop local --ui plain` |
 | `bin/bopbop_packs.py` | Pack loading, argument validation, handler execution | Local agent and pack CLI |
 | `bin/bopbop_tool_ui.py` | Human tool references and explicit `/call` parsing | Plain and managed terminals |
@@ -18,8 +37,11 @@ sharing the same user-facing context and pack format where applicable.
 | `bin/bopbop_refresh.py` | Versioned private state, fresh-interpreter reload, CLI targeting and startup recovery | `/refresh`, `bopbop refresh` |
 | `bin/bopbop_worker.py` | A turn's process, event queue, timing and cancellation | Managed terminal |
 | `bin/bopbop_inspector.py`, `bin/bopbop_shell.py` | Bounded evidence snapshots and native shell pane lifecycle | Managed terminal |
+| `bin/bopbop_completion.py`, `bin/bopbop_completion.vim` | Bounded local completion transport and ordinary Vim ghost UI, independent of the agent loop | Native Vim package; see [completion](vim-completion.md) |
 | `server/` | Signal and browser API, backend selection, durable sessions and settings | `bopbop run`, systemd service |
-| `src/`, `static/` | Browser app | `bopbop web` |
+| `server/household/`, `src/household/` | Member chat, summaries, connectors, TV control and local inference bridge | [Household app](pwa.md#household-app) |
+| `server/terminal/` | Owner-only browser terminal and CLI launcher | [Private terminal](household-terminal.md) |
+| `src/routes/`, `src/lib/`, `static/` | Private browser routes and shared components and assets | `bopbop web` |
 | `templates/`, `packs/` | User context templates and installable capabilities | `bopbop init`, `bopbop pack` |
 
 The local agent needs only Python's standard library. `prompt_toolkit` is

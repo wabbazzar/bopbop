@@ -25,12 +25,21 @@ removal and replacement with a native shell; see [terminal usage](../terminal.md
 | [1. Live call help](001-live-call-help.md) | Tool-owned docs beside the command being composed | Accepted |
 | [2. Inspector pane](002-inspector-pane.md) | Results, request context and file/diff inspection | Accepted; editor integration authorized |
 | [3. Neovim connection](003-neovim-connection.md) | Selected code → prompt → reviewable edit in the same session | Retired; replaced with F10 native shell |
-| [4. Completion model research](004-completion-model-research.md) | Evaluate models and training objectives for fast code suggestions | Queued |
+| [4. Completion model research](004-completion-model-research.md) | Evaluate models and training objectives for fast code suggestions | Research/prototype ready; user test ride pending |
 | [5. Refresh command](005-bopbop-refresh-command.md) | Reload BopBop code while preserving chat, draft, and shell | Implemented; 218 tests passed, awaiting user test ride |
+| [6. Optional Vim completion](006-vim-code-completion.md) | Multiline ghost suggestions, key guide and auto toggle in Vim | UI slice and user-wide Vim installation implemented; broader quality work pending |
 
-Ticket 4 is research and a contained evaluation, followed by a recommendation.
-Automatic code suggestions are a later implementation decision. Existing
-schema-driven tool-name menus do not use an LLM and are independent of that work.
+Ticket 4 records the research behind the optional Vim completion in ticket 6.
+The schema-driven tool-name menus work independently of that integration.
+
+## Tool console and independent requests
+
+| Ticket | Deliverable | Status |
+|---|---|---|
+| [7. Tool console](007-tool-console.md) | Review a proposed tool call and run it directly | First local slice ready for a test ride |
+| [8. Agent sessions](008-agent-session-state-and-messaging.md) | Session state and message delivery receipts | Implemented, test ride pending |
+| [9. Artifacts and web text size](009-artifact-library.md) | Share files across sessions and adjust chat text size | Implemented and deployed |
+| [10. Button usage and weekly reviews](010-button-usage.md) | Owner heat maps and layout suggestions | Implemented and deployed |
 
 The standalone agent remains the execution engine. UI references consume tool
 definitions; tools own their schemas, examples and documentation. Exact model

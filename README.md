@@ -1,18 +1,32 @@
 # BopBop
 
-**Your machine's coding agent, reachable from your pocket.**
+**A personal agent for everyday tasks and coding.**
 
-BopBop turns a Claude Code, Codex CLI, or local Ollama install on your computer into a
-personal always-on agent you can text over Signal. Every message you send
-(Note to Self) spawns an agent turn on your machine — with whatever context,
-scripts, and tools you've given it.
+One checkout contains the CLI, Signal, the private browser app and
+[BopBop Home](docs/pwa.md#household-app). The coding assistant is available
+directly in a workspace or through **Terminal → New → BopBop CLI** in the
+owner's [private terminal](docs/household-terminal.md).
 
-```
- phone (Signal)  ──►  signal-cli-rest-api  ──►  bopbop server  ──►  Claude / Codex / Ollama
-                                                      │
-                                                      ▼
-                                              sqlite history
-```
+| Interface | What it can do | Model selection |
+| --- | --- | --- |
+| Household chat | Personal summaries, brief, images and conversation. TV controls are separate. | Local models for all members, optional Claude, Codex and OpenRouter for selected members |
+| CLI and private terminal | Work in a project, use the shell and run enabled tools | Native tools with Ollama or a local OpenAI-compatible server, or launch Claude Code or Codex |
+| Signal and private browser | Run the personal agent with installed context and packs | Saved Ollama, Claude Code or Codex harness |
+
+The household web worker has its own accounts and history. Only the owner
+can open the private terminal on a connected device with a passkey.
+The [installation below](#install) sets up the personal agent. Household
+services have a [separate deployment](docs/pwa.md#household-app).
+
+## Artifacts
+
+Paste a file into the household composer or Terminal, then send it to
+add it to Recent. Open the folder in the web header to browse or reuse
+[Artifacts](docs/pwa.md#artifacts). Star a file to keep it beyond 30 days.
+The [private library](docs/household-terminal.md#private-artifacts) also
+accepts explicit publications such as `bopbop artifact publish report.html`
+from a project directory. Optional personal Signal and Memos attachments
+stay behind the private Terminal unlock.
 
 ## The context-dir idea
 
@@ -30,6 +44,10 @@ messenger, change the onboarding doc.
 For the code map and the rules for keeping the harness small, see
 [Architecture and maintenance](docs/architecture.md). The original local
 harness comparison is preserved under [research](docs/research/local-harness/report.md).
+Contributors and coding agents should start with [AGENTS.md](AGENTS.md) and
+the [development and dependency guide](docs/development.md).
+The [repository philosophy](docs/repository-philosophy.md) defines where every
+kind of file belongs and which files are allowed at root.
 
 ## Q&A regression tests
 
@@ -84,7 +102,7 @@ bin/bopbop doctor    end-to-end health check
 bin/bopbop run       run the server in the foreground (dev)
 bin/bopbop pack      install / list / remove / tools / call / mcp
 bin/bopbop            local Ollama terminal agent (current directory)
-bin/bopbop local      local Ollama terminal agent, accepts --model/--workspace
+bin/bopbop local      native terminal agent, accepts --provider/--model/--workspace
 bin/bopbop agent      configured interactive harness
 bin/bopbop agent claude|codex|ollama   choose interactive harness explicitly
 bin/bopbop web build|dev|test   optional PWA build, local development, browser gates
@@ -102,6 +120,22 @@ remove that file to return to env configuration. `bopbop doctor` checks the
 effective selection. Terminal `bopbop local` / `bopbop agent` continue to use
 their CLI arguments and env settings. Changing the server harness, model, pack,
 or context size starts a fresh agent session for each conversation.
+
+### Local model protocols
+
+Ollama is the default. To use a local server that implements OpenAI Chat
+Completions with function calling, supply its model ID and loopback port.
+
+```bash
+BOPBOP_OPENAI_PORT=1234 bopbop local --provider openai --model my-model
+```
+
+The same option works with `bopbop console` for servers that support JSON
+schema responses. Set `BOPBOP_LOCAL_PROVIDER` and `BOPBOP_LOCAL_MODEL` for
+interactive defaults. The OpenAI-compatible adapter uses a complete response per call
+and connects to `127.0.0.1`. It requires no cloud credentials.
+The server's Ollama harness keeps its own settings. Configure the household
+bridge independently in [household model settings](docs/pwa.md#household-model-settings).
 
 ### Local Ollama agent
 
@@ -162,7 +196,7 @@ menu. Help and navigation run locally; `/call` invokes the model only when a
 | Command | Action |
 |---|---|
 | `/help` | List commands |
-| `/status` | Show model, workspace, context, conversation length, and Ollama load state |
+| `/status` | Show model, workspace, context, conversation length, and provider status |
 | `/stats` | Show last-turn and current-session time, tool calls, and tokens |
 | `/tools` | Browse enabled tool references with arrow keys; `/tools NAME` shows one directly |
 | `/call TOOL {JSON} [:: question]` | Execute a tool directly; optionally give its result to the model with a question |
@@ -559,3 +593,6 @@ public packaging is young. Linux/systemd only for now. Roadmap: macOS
 ## License
 
 MIT
+
+Optional [Vim completion](docs/vim-completion.md) installs for your account and
+works in ordinary Vim from any directory, including the F10 shell.
