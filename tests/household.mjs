@@ -120,9 +120,15 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
       await report.locator('.hm-breakdown button').filter({hasText:/^Settings/}).first().click();
       await expect(report.getByLabel('Map screen')).toHaveValue('Chat');
       await expect(report.locator('.hm-picked b')).toHaveText('Settings');
+      // Returning from Terminal can briefly expose the chat header at phone width.
+      // Artifacts was visible on desktop, but this new user has no earlier chats.
+      await map.locator('[data-heat="nav.artifacts"]').click();
+      await expect(report.locator('.hm-picked strong')).toHaveText('0');
       await report.getByLabel('Screen layout').selectOption('phone');
-      await expect(report.locator('.hm-picked')).toContainText('–');
       await report.getByLabel('Map screen').selectOption('Chat');
+      await map.locator('[data-heat="chat.previous"]').click();
+      await expect(report.locator('.hm-picked strong')).toHaveText('–');
+      await expect(report).toContainText('No data for this control');
       await expect(map.locator('.hm-apps')).toHaveCount(0);
       await shot('usage-phone');
       await click('Close usage');
