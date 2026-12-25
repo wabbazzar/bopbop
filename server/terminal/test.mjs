@@ -62,18 +62,125 @@ try {
       ["-S", tmp + "/tmux", "capture-pane", "-p", "-t", name],
       { encoding: "utf8" },
     );
+  // Only observe binary PTY input during the simulated dictation in this fixture.
+  const recording = new WeakMap();
+  const observeInput = (page) => page.on("websocket", (socket) => {
+    if (new URL(socket.url()).pathname !== "/stream") return;
+    socket.on("framesent", ({ payload }) => {
+      if (Buffer.isBuffer(payload)) recording.get(page)?.push(payload.toString());
+    });
+  });
+  const dictate = async (page, target) => {
+    const helper = page.locator(".xterm-helper-textarea");
+    const frames = [];
+    recording.set(page, frames);
+    await helper.focus();
+    const values = await helper.evaluate(async (field, missingData) => {
+      // A previous terminal command must never become part of a new draft.
+      field.value = "previous input";
+      const initial = field.value.length;
+      const update = async (inputType, text, start = field.value.length, data = text) => {
+        field.setSelectionRange(start, field.value.length);
+        field.dispatchEvent(new KeyboardEvent("keydown", {
+          key: "Unidentified", keyCode: 229, bubbles: true,
+        }));
+        const event = { inputType, data, bubbles: true };
+        field.dispatchEvent(new InputEvent("beforeinput", event));
+        field.setRangeText(text, start, field.value.length, "end");
+        field.dispatchEvent(new InputEvent("input", event));
+        // Allow xterm's deferred keyCode 229 handler to run between edits.
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return document.querySelector("#draft").value;
+      };
+      return [
+        await update("insertText", "speech test", initial, missingData ? null : "speech test"),
+        await update("insertText", "speech test is growing"),
+        await update("insertReplacementText", "speech test revised", initial),
+        await update("insertReplacementText", "speech test revised", initial),
+        await update("insertReplacementText", "final", initial + "speech test ".length, null),
+      ];
+    }, page === p);
+    expect(frames).toEqual([]);
+    expect(values).toEqual([
+      "speech test", "speech test is growing", "speech test revised",
+      "speech test revised", "speech test final",
+    ]);
+    await expect(helper).toBeFocused();
+    await expect(page.locator("#draft")).toBeVisible();
+    expect(await pane(target)).not.toContain("speech test");
+    await page.locator("#insert").tap();
+    await expect(page.locator("#draft")).toBeHidden();
+    await expect(helper).toBeFocused();
+    await page.keyboard.type("!");
+    await expect.poll(() => pane(target)).toContain("speech test final!");
+    expect((await pane(target)).match(/speech test/g)).toHaveLength(1);
+    const paste = (text) => frames[0]?.startsWith("\x1b[200~")
+      ? "\x1b[200~" + text + "\x1b[201~" : text;
+    expect(frames).toEqual([paste("speech test final"), "!"]);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => frames.at(-1)).toBe("\r");
+    frames.length = 0;
+    // A marked replacement can start with a single letter. Enter on the
+    // still-focused phone keyboard should submit the final phrase just once.
+    await helper.evaluate((field) => {
+      for (const data of ["I", "I said", "I said it twice", "I said it twice"]) {
+        field.setRangeText(data, 0, field.value.length, "end");
+        field.dispatchEvent(new InputEvent("input", {
+          inputType: "insertReplacementText", data, bubbles: true,
+        }));
+        if (document.querySelector("#draft").value !== data)
+          throw Error("Missing dictation replacement");
+      }
+    });
+    expect(frames).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#draft")).toBeHidden();
+    await expect.poll(() => pane(target)).toContain("I said it twice");
+    await expect.poll(() => frames.at(-1)).toBe("\r");
+    expect(frames).toEqual([paste("I said it twice"), "\r"]);
+    recording.delete(page);
+  };
+  const checkToolbar = async (frame, phone = true) => {
+    const row = frame.locator(".input button:visible");
+    await expect(row).toHaveCount(phone ? 7 : 6);
+    const buttons = await row.evaluateAll((els) => els.map((b) => ({
+      x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight,
+      fits: b.scrollWidth <= b.clientWidth + 1, id: b.dataset.use,
+    })));
+    expect(buttons.map(b => b.id)).toEqual([
+      "term.attach", "key.slash", "key.dollar", "key.up", "key.down", "term.compose",
+      ...(phone ? ["term.menu"] : []),
+    ]);
+    const first = buttons[0];
+    for (const [i, b] of buttons.entries()) {
+      expect(b.fits).toBe(true);
+      expect(b.y).toBe(first.y);
+      expect(b.h).toBe(first.h);
+      expect(Math.abs(b.w - first.w)).toBeLessThanOrEqual(1);
+      if (i) expect(Math.abs(b.x - buttons[i-1].x - buttons[i-1].w - (phone ? 3 : 4))).toBeLessThanOrEqual(1);
+    }
+  };
   const keyboard = async (page, frame, width, height) => {
     await expect(frame.locator("#keys")).toBeHidden();
-    await frame.locator("#draft").focus();
+    await frame.locator(".xterm-helper-textarea").focus();
     await page.setViewportSize({ width, height: height - 265 });
     const keys = frame.locator("#keys");
     await expect(keys).toBeVisible();
-    await expect(keys.locator("button")).toHaveCount(14);
+    await expect(keys.locator("button")).toHaveCount(13);
+    await checkToolbar(frame);
+    await expect(keys.locator('[data-use="key.shiftLeft"] svg')).toHaveCSS("width", "34px");
+    for (const [lower, upper] of [["up", "left"], ["down", "right"]]) {
+      const box = id => frame.locator(`[data-use="key.${id}"]`).boundingBox();
+      const a = await box(lower), b = await box(upper);
+      expect(a.x).toBeCloseTo(b.x, 0);
+      expect(a.width).toBeCloseTo(b.width, 0);
+      expect(a.height).toBe(b.height);
+    }
     expect(
       await keys.evaluate(
         (el) =>
           el.scrollWidth === el.clientWidth &&
-          el.offsetHeight <= 52 &&
+          el.offsetHeight <= 64 &&
           [...el.children].every(
             (b) => b.scrollWidth <= b.clientWidth && b.offsetHeight >= 24,
           ) &&
@@ -85,6 +192,7 @@ try {
     await page.setViewportSize({ width, height });
     await expect(frame.locator("#keys")).toBeHidden();
   };
+  observeInput(p);
   await p.goto(origin + "/#ticket");
   await click("#auth");
   await expect(p.locator("#list .item")).toHaveCount(2);
@@ -116,15 +224,26 @@ try {
     });
     mobile.setDefaultTimeout(7000);
     expect(columns()).toBe(212);
+    observeInput(mobile);
     await mobile.goto(origin);
     await mobile.locator(".row").filter({ hasText: "workshop" }).click();
     await expect(mobile.locator("#state")).toContainText("Live");
     await fits(mobile);
+    await checkToolbar(mobile);
+    await mobile.getByRole("button", {name: "Arrow down"}).tap();
+    await mobile.getByRole("button", {name: "Arrow up"}).tap();
+    await expect.poll(() => pane("workshop")).toContain("^[[B^[[A");
+    await expect(mobile.locator(".xterm-helper-textarea")).not.toBeFocused();
     await mobile.locator(".xterm-screen").tap();
-    await expect(mobile.locator("#draft")).toBeFocused();
-    await mobile.locator("#direct").tap();
+    await expect(mobile.locator("#draft")).toBeHidden();
     await expect(mobile.locator(".xterm-helper-textarea")).toBeFocused();
-    await mobile.locator("#direct").tap();
+    await mobile.locator("#slash").tap();
+    await mobile.locator("#dollar").tap();
+    await mobile.keyboard.type("native");
+    await expect.poll(() => pane("workshop")).toContain("/$native");
+    await mobile.keyboard.press("Enter");
+    await dictate(mobile, "workshop");
+    await mobile.locator("#compose").tap();
     await expect(mobile.locator("#draft")).toBeFocused();
     await mobile
       .locator("#draft")
@@ -181,6 +300,9 @@ try {
     await mobile.locator("#cancelSelection").tap();
     await expect(mobile.locator("#selection")).toBeHidden();
     await keyboard(mobile, mobile, 390, 844);
+    await mobile.getByRole("button", { name: "Shift + Left Arrow" }).tap();
+    await expect.poll(() => pane("workshop")).toContain("^[[1;2D");
+    await expect(mobile.locator(".xterm-helper-textarea")).toBeFocused();
     await mobile.locator("#keys button:first-child").click();
     await dismiss(mobile, mobile, 390, 844);
     await mobile.setViewportSize({ width: 320, height: 568 });
@@ -198,6 +320,7 @@ try {
     await expect.poll(columns).toBeGreaterThan(64);
     await mobile.setViewportSize({ width: 390, height: 844 });
     await expect.poll(columns).toBeLessThan(60);
+    await mobile.locator("#compose").tap();
     await mobile.locator("#draft").fill("webkit restored");
     await mobile.locator("#insert").click();
     await expect(mobile.locator(".xterm-rows")).toContainText(
@@ -236,10 +359,19 @@ try {
   await desktop.locator(".row").filter({ hasText: "workshop" }).click();
   await expect(desktop.locator("#state")).toContainText("Live");
   await expect(desktop.locator("#keys")).toBeVisible();
-  await expect(desktop.locator("#direct")).toBeHidden();
+  await expect(desktop.locator("#draft")).toBeHidden();
   await expect(desktop.locator(".xterm-helper-textarea")).toBeFocused();
+  await checkToolbar(desktop, false);
+  const bar = desktop.locator("#actions button:visible");
+  await expect(bar).toHaveCount(19);
+  expect(await bar.evaluateAll(buttons => new Set(buttons.map(b=>b.offsetTop)).size)).toBe(1);
   if (process.env.TEST_SHOTS)
     await desktop.screenshot({ path: process.env.TEST_SHOTS + "/desktop.png" });
+  for (const width of [1319, 1100, 960, 768]) {
+    await desktop.setViewportSize({width, height: 800});
+    await checkToolbar(desktop, false);
+    expect(await bar.evaluateAll(buttons => buttons.every(b => b.scrollWidth <= b.clientWidth + 1))).toBe(true);
+  }
   await desktop.close();
   await shot("list");
   await p.locator(".row").filter({ hasText: "atlas" }).click();
@@ -251,9 +383,11 @@ try {
   cmd("set-option", "-pu", "-t", "atlas", "@bopbop_worker");
   await expect(icon).toHaveJSProperty("href", origin + "/bopbop.svg");
   await p.locator(".xterm-screen").tap();
-  await expect(p.locator("#draft")).toBeFocused();
+  await expect(p.locator(".xterm-helper-textarea")).toBeFocused();
   await keyboard(p, p, 390, 844);
   await shot("keyboard");
+  await dictate(p, "atlas");
+  await click("#compose");
   await p.locator("#draft").evaluate((el) => {
     for (const text of [
       "h",
@@ -273,16 +407,20 @@ try {
     }
   });
   expect(await pane("atlas")).not.toContain("hello");
-  await click("#keys button:first-child");
+  await p.getByRole("button", {name: "Minimize draft"}).tap();
+  await expect(p.locator("#compose")).toHaveAccessibleName("Resume draft");
+  await click("#compose");
+  await expect(p.locator("#draft")).toHaveValue("hello private shell");
+  await click("#send");
+  await expect(p.locator("#draft")).toBeHidden();
   await expect.poll(() => pane("atlas")).toContain("hello private shell");
   await expect(p.locator(".xterm-rows")).toContainText("hello private shell");
   await dismiss(p, p, 390, 844);
+  // Wait for cat to echo the submitted line before measuring the drag target.
+  const lines = p.locator(".xterm-rows > div").filter({ hasText: "hello private shell" });
+  await expect(lines).toHaveCount(2);
   await shot("mobile");
-  const line = p
-    .locator(".xterm-rows > div")
-    .filter({ hasText: "hello private shell" })
-    .last();
-  await expect(line).toBeVisible();
+  const line = lines.last();
   const rowBox = await line.boundingBox();
   const charWidth =
     rowBox.width /
@@ -374,7 +512,7 @@ try {
   await dismiss(p, p, 320, 568);
   await p.setViewportSize({ width: 390, height: 844 });
   const pasteImages = async (frame, groups) =>
-    frame.locator("#draft").evaluate((draft, groups) => {
+    frame.locator("#screen").evaluate((draft, groups) => {
       for (const colors of groups) {
         const dt = new DataTransfer();
         for (const color of colors) {
@@ -401,6 +539,7 @@ try {
         );
       }
     }, groups);
+  await click("#compose");
   await p.locator("#draft").fill("describe this");
   await pasteImages(p, [["red", "green"], ["blue"]]);
   await expect(p.locator("#preview img")).toHaveCount(3);
@@ -459,7 +598,7 @@ try {
   console.log(
     "Multiple pastes, individual removal and ordered tmux delivery passed",
   );
-  await p.locator("#draft").press("Enter");
+  await p.locator(".xterm-helper-textarea").press("Enter");
   await click("#attach");
   await click("#recent");
   await expect(p.locator(".art-open")).toHaveCount(2);
@@ -476,7 +615,7 @@ try {
   await expect(p.locator("#attachments")).toContainText("Quarterly report.txt");
   await click("#insert");
   await expect.poll(() => pane("atlas")).toContain("transfers/");
-  await p.locator("#draft").press("Enter");
+  await p.locator(".xterm-helper-textarea").press("Enter");
   await click("#attach");
   await click("#recent");
   await expect(p.locator(".art-open")).toHaveCount(3);
@@ -486,6 +625,7 @@ try {
   await p.locator(".art-close").click();
   const url =
     "https://example.org/reports/today/this-is-a-long-address?filter=latest&view=all";
+  await click("#compose");
   await p.locator("#draft").fill(url);
   await click("#send");
   await expect(p.locator(".xterm-rows")).toContainText("view=all");
@@ -562,6 +702,11 @@ try {
       "#{pane_current_path}",
     ),
   ).toBe(tmp + "/sample");
+  await expect(p.locator("#draft")).toBeHidden();
+  await p.locator(".xterm-screen").tap();
+  await p.locator("#slash").tap();
+  await p.keyboard.type("help");
+  await expect(p.locator(".xterm-rows")).toContainText("/help");
   await click("#manage");
   p.once("dialog", (d) => d.accept("fixture-bopbop"));
   await click("#end");
@@ -617,6 +762,7 @@ try {
   await checkPane(visited[1]);
   await across(true, true);
   await checkPane("fixture-shell");
+  await click("#compose");
   await p.locator("#draft").fill("unsent test");
   p.once("dialog", (d) => d.dismiss());
   await across(false);
@@ -628,7 +774,7 @@ try {
   );
   await p.setViewportSize({ width: 1350, height: 850 });
   await click("#menu");
-  if (await p.locator("#direct").isVisible()) await click("#direct");
+  await p.locator(".xterm-screen").tap();
   await p.keyboard.type("echo fixture-ok");
   await p.keyboard.press("Enter");
   await expect.poll(() => pane("fixture-shell")).toContain("fixture-ok");
@@ -647,6 +793,7 @@ try {
     await expect(p.locator("#jump")).toBeVisible();
   };
   const shell = async (text) => {
+    await click("#compose");
     await p.locator("#draft").fill(text);
     await p.locator("#draft").press("Enter");
   };
@@ -678,6 +825,7 @@ try {
       ),
     )
     .toBeGreaterThan(0);
+  await click("#compose");
   await p.locator("#draft").fill("echo back-live");
   await click("#send");
   await expect.poll(() => pane("fixture-shell")).toContain("back-live");
@@ -720,10 +868,36 @@ try {
   const inside = p.frameLocator("iframe");
   await inside.locator("#auth").click();
   await expect(inside.locator("#list .item")).toHaveCount(2);
+  // Simulate an iPhone relaunch with the partitioned cookie intact but
+  // third-party localStorage gone. The grant alone cannot unlock Terminal.
+  const embeddedSession = () => Object.values(JSON.parse(readFileSync(cache, "utf8")).sessions)[0];
+  const original = embeddedSession();
+  expect(original.login).toBeTruthy();
+  await inside.locator("#gate").evaluate(() => delete localStorage.proof);
+  await p.goto(parent + "?other");
+  await expect(inside.locator("#auth")).toBeVisible();
+  expect(embeddedSession()).toEqual(original);
+  await p.goto(parent);
+  await expect(inside.locator("#list .item")).toHaveCount(2);
+  expect(embeddedSession().expires).toBe(original.expires);
+  expect(embeddedSession().at).toBe(original.at);
+  expect(embeddedSession().proof).not.toBe(original.proof);
+  const used = await p.locator("iframe").evaluate(frame => new URL(frame.src).hash.slice(1));
+  expect(await inside.locator("#gate").evaluate(async (_, launch) => (await fetch("/resume", {
+    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({launch})
+  })).status,used)).toBe(401);
+  console.log("Embedded device proof restored, separate login and replay rejected, deadline unchanged");
   if (!(await inside.locator("aside").isVisible()))
     await inside.locator("#menu").click();
+  // A phone may wake up with a ticket the service has already pruned.
+  let tickets = 0;
+  p.on("request", r => { if (r.url() === origin + "/ticket") tickets++; });
+  await p.route(origin + "/ticket", route => route.fulfill({
+    json: {ticket: "stale-test-ticket"}
+  }), {times:1});
   await inside.locator(".row").filter({ hasText: "workshop" }).click();
   await expect(inside.locator("#state")).toContainText("Live");
+  expect(tickets).toBeGreaterThanOrEqual(2);
   await fits(inside);
   await expect(inside.locator("#desk header .back-chat")).toBeVisible();
   await expect(inside.locator(".input > #menu")).toBeVisible();
@@ -746,9 +920,14 @@ try {
   expect(p.url()).toBe(parent);
   const metrics=[];
   p.on("request",r=>{if(r.url().endsWith("/usage"))metrics.push(r.postData())});
+  await inside.locator("#dollar").tap();
+  await p.keyboard.type("private-input");
+  await p.keyboard.press("Enter");
+  await inside.locator("#compose").tap();
   await inside.locator("#draft").fill("/status never-record-this");
   await inside.locator("#send").tap();
   await expect(inside.locator("#draft")).toHaveValue("");
+  await inside.locator("#compose").tap();
   await inside.locator("#draft").fill("/compact never-record-this");
   await inside.locator("#insert").tap();
   await inside.locator("#menu").tap();
@@ -761,8 +940,28 @@ try {
   await expect(report).not.toContainText("workshop");
   expect(metrics.join("")).toContain("term.send");
   expect(metrics.join("")).not.toContain("never-record-this");
+  expect(metrics.join("")).not.toContain("private-input");
   expect(await report.evaluate(d=>d.scrollWidth<=d.clientWidth)).toBe(true);
+  const keysMap=report.locator(".hm-keys [data-heat]");
+  await expect(keysMap).toHaveCount(13);
+  await expect(report.locator(".hm-fixed [data-heat]")).toHaveCount(7);
+  expect(await keysMap.evaluateAll(keys=>new Set(keys.map(k=>k.offsetTop)).size)).toBe(2);
+  // This tap was in WebKit before the first device locked its session.
+  // Reading the report here must include it in the same server-side total.
+  for (const [key, count] of [["slash", "1"], ["dollar", "2"], ["up", "1"], ["down", "1"], ["shiftLeft", "1"], ["left", "0"]])
+    await expect(report.locator(`.hm-canvas [data-heat="key.${key}"] strong`)).toHaveText(count);
   await shot("terminal-usage");
+  await report.getByLabel("Map screen").selectOption("Draft");
+  await report.locator('.hm-canvas [data-heat="term.send"]').tap();
+  await expect(report.locator(".hm-picked b")).toHaveText("Send");
+  await report.getByLabel("Map screen").selectOption("Sessions");
+  await report.locator('.hm-canvas [data-heat="term.lock"]').tap();
+  await expect(report.locator(".hm-picked b")).toHaveText("Lock");
+  await report.getByLabel("Map screen").selectOption("Terminal");
+  await report.getByLabel("Screen layout").selectOption("wide");
+  await expect(report.locator('.hm-canvas [data-heat="key.slash"] strong')).toHaveText("1");
+  await expect(report.locator('.hm-canvas [data-heat="key.dollar"] strong')).toHaveText("0");
+  expect(await keysMap.evaluateAll(keys=>new Set(keys.map(k=>k.offsetTop)).size)).toBe(1);
   await report.getByLabel("Close usage").tap();
   await inside.locator(".row").filter({hasText:"workshop"}).click();
   await inside.locator("#desk .back-chat").tap();
@@ -774,7 +973,7 @@ try {
     frame.src = frame.src.replace("/inside#", "/inside?usage=1#");
   });
   await expect(inside.getByRole("heading", {name:"Terminal heat map"})).toBeVisible();
-  await expect(inside.locator(".usage-grid").first()).toBeVisible();
+  await expect(inside.locator(".hm-keys")).toBeVisible();
   expect(privateRequests).not.toContain("/ticket");
   expect(privateRequests).not.toContain("/roster");
   await shot("heat-screen");
@@ -795,11 +994,33 @@ try {
   console.log("Private and household files combined, explicit staging passed");
   (await import("node:fs")).writeFileSync(tmp + "/locked", "");
   await expect(inside.locator("#gate")).toBeVisible({ timeout: 6000 });
+  await inside.locator("#gate").evaluate(() => delete localStorage.proof);
+  await p.goto(parent);
+  await expect(inside.locator("#auth")).toBeVisible();
   await expect.poll(columns).toBe(212);
   expect(identity()).toBe(initial);
   console.log(
     "Passkey, real tmux, image delivery, reload, new shell, lock and sign-in passed",
   );
+  expect((await p.request.post(process.argv[4]+"/household-auth")).ok()).toBe(true);
+  const authCalls=[];
+  p.on("request",r=>{if(/\/(options|verify|resume)$/.test(r.url()))authCalls.push(r.url())});
+  await p.goto(origin+"/#invalid");
+  await expect(p.locator("#auth")).toHaveText("Open BopBop");
+  await p.goto(parent);
+  await expect(inside.locator("#list .item")).toHaveCount(2);
+  const previous=await p.locator("iframe").evaluate(el=>el.src);
+  await p.context().clearCookies();
+  await inside.locator("#gate").evaluate(()=>localStorage.clear());
+  await p.locator("iframe").evaluate((el,url)=>el.src=url,previous);
+  await expect(inside.locator("#guide")).toContainText("signed-in BopBop");
+  await p.reload();
+  await expect(inside.locator("#list .item")).toHaveCount(2);
+  if (!(await inside.locator("aside").isVisible())) await inside.locator("#menu").click();
+  await inside.locator("#lock").click();
+  await expect(inside.locator("#guide")).toContainText("signed-in BopBop");
+  expect(authCalls).toHaveLength(0);
+  console.log("Household launch without passkeys, fresh iPhone storage, replay rejection and Lock passed");
 } finally {
   await browser.close();
 }

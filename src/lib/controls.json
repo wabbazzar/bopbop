@@ -9,7 +9,13 @@
   },
   "Terminal input": {
     "term.attach": "Attach",
-    "term.direct": "Direct input",
+    "key.slash": "Slash (/)",
+    "key.dollar": "Dollar sign ($)",
+    "key.up": "↑",
+    "key.down": "↓",
+    "term.compose": "Draft",
+    "term.fold": "Minimize draft",
+    "term.direct": "Direct input (retired)",
     "term.insert": "Insert",
     "term.send": "Send",
     "term.menu": "Sessions",
@@ -25,13 +31,12 @@
     "key.tab": "Tab",
     "key.alt": "Alt",
     "key.stop": "Ctrl+C",
-    "key.prefix": "Prefix",
-    "key.left": "←",
-    "key.up": "↑",
-    "key.down": "↓",
-    "key.right": "→",
     "key.copy": "Copy",
     "key.paste": "Paste",
+    "key.prefix": "Prefix",
+    "key.left": "←",
+    "key.right": "→",
+    "key.shiftLeft": "Shift + Left Arrow",
     "key.history": "History"
   },
   "Terminal output": {
@@ -79,6 +84,7 @@
     "chat.brief": "Morning brief",
     "chat.view": "View attachment",
     "chat.confirm": "Review event",
+    "chat.note": "Save recipe note",
     "chat.calendar": "Open Calendar",
     "chat.enable": "Calendar settings",
     "chat.remove": "Remove file",
@@ -106,6 +112,7 @@
     "app.jellyfin": "Jellyfin",
     "app.immich": "Immich",
     "app.folio": "Folio",
+    "app.naughtybot": "NaughtyBot",
     "app.memos": "Memos",
     "app.signal": "Signal"
   },
@@ -117,6 +124,7 @@
     "setup.jellyfin": "Jellyfin",
     "setup.immich": "Immich",
     "setup.folio": "Folio",
+    "setup.naughtybot": "NaughtyBot",
     "setup.memos": "Memos",
     "setup.signal": "Signal"
   },
@@ -128,6 +136,7 @@
     "service.jellyfin": "Jellyfin",
     "service.immich": "Immich",
     "service.folio": "Folio",
+    "service.naughtybot": "NaughtyBot",
     "service.memos": "Memos",
     "service.signal": "Signal"
   },
@@ -144,6 +153,7 @@
     "settings.tv": "TV switch",
     "settings.size": "Text size",
     "settings.model": "Chat model",
+    "settings.specialist": "App advice model",
     "settings.delete": "Delete history",
     "settings.review": "Example form",
     "settings.example": "Save example"
@@ -197,6 +207,8 @@
     "file.html": "Run report"
   },
   "Usage report": {
+    "usage.screen": "Map screen",
+    "usage.breakdown": "Control list",
     "usage.period": "Period",
     "usage.layout": "Layout",
     "usage.close": "Close"
@@ -285,6 +297,8 @@
     "/background": "/background",
     "/stop": "/stop",
     "/search": "/search",
+    "/web": "/web",
+    "/naughtybot": "/naughtybot",
     "/mention": "/mention",
     "/personality": "/personality",
     "/realtime": "/realtime",

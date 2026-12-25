@@ -2,7 +2,7 @@
 
 The household header offers the operator a Terminal shortcut. The private web app
 opens in a full-height frame inside the household page. The back arrow in
-the pane header returns to chat. On phones the menu beside **Send** opens
+the pane header returns to chat. On phones the menu beside **Draft** opens
 Sessions. From Sessions, tap **BopBop** to return to chat. The private origin
 owns all terminal data and input. Anyone operating it has a real shell with the desktop user's
 privileges. Its service must stay off the public origin.
@@ -10,36 +10,65 @@ privileges. Its service must stay off the public origin.
 ## Operation
 
 Open the shortcut within the owner account on a connected Tailscale device.
-On first use choose Unlock with passkey and register the owner passkey within
+By default, choose Unlock with passkey and register the owner passkey within
 90 seconds of launch. Reopen the shortcut if the first launch expired.
 A synced passkey can be used on another device. Terminal Lock revokes all
 terminal browser sessions. Signing out of the owner account on the public
-site sends a revocation through a file timestamp. Each browser session expires 12 hours after passkey verification.
-Activity and service restarts leave that deadline unchanged. A locked or
-signed-out session, a host reboot, an explicit service stop or loss of the
-browser cookie or device proof requires another unlock. A separate browser
-or standalone tab can have different storage from the embedded view.
+site sends a revocation through a file timestamp. Each browser session lasts up to 12 hours.
+Activity, reconnects and service restarts leave that deadline unchanged.
+If the embedded browser loses its local storage, reopen Terminal from the
+same household login. The private service can restore the device proof
+while the original session cookie is valid. A lock, sign-out, host reboot,
+explicit service stop or loss of that cookie requires another unlock.
+A separate browser or standalone tab can have different storage.
 Use **Retry connection** after a network error to reuse the current session.
+
+### Household login without a passkey
+
+Set `TERM_AUTH=household` on the private Terminal service to use the
+signed-in household owner and Tailscale owner identity without WebAuthn.
+Anyone with both can operate the shell. Terminal exchanges a fresh 90-second
+launch grant for a private session automatically. Used grants cannot be
+replayed. Browser storage loss requires opening the shortcut again.
+Lock revokes active sessions and outstanding grants. A signed-in owner can
+launch again immediately. Sign out of BopBop to end household access.
+A standalone browser with no valid session must start from BopBop.
+Removing the setting restores passkey verification. Changing modes
+invalidates saved Terminal sessions and leaves enrolled credentials intact.
 
 - Select a pane or create a named session for BopBop CLI, Claude, Codex, an
   installed Ollama model or the shell. **BopBop CLI** launches this checkout's
   `bin/bopbop local` in the selected project and uses the operator's CLI
   settings. **Local model** runs the selected model directly through Ollama. Projects are direct subdirectories of the code
   directory or Home. The launcher uses the installed CLI's normal permissions.
-- On touch screens, tap the terminal or Message to type or dictate. Use
-  the iPhone keyboard mic or Wispr in this field. The keyboard can revise
-  text until you send it. Terminal never requests microphone access.
-  Tap >_ for direct keystrokes such as single-letter agent responses.
-  Tap Message to return to drafting. Desktop terminals still accept direct
-  input. On phones the shortcuts appear with the onscreen keyboard.
-- Paste, drop or choose multiple files, together or one after another.
-  The strip above Message shows their count and order. Scroll across the
+- Tap the terminal to type directly into the running program. The **/** and
+  **$** buttons type one character at the cursor without pressing Return.
+  **↑** and **↓** send arrow keys without opening the keyboard. Use them
+  for agent menus or prompt history. On phones, the other shortcuts appear
+  with the onscreen keyboard. Tap **⇧←** beside the horizontal arrows
+  to send Shift+Left when an agent asks a question. The running program
+  decides how to handle it. The shortcut never presses Enter.
+- Open **Draft** for dictation, multiline editing or paste review. Use the
+  iPhone keyboard mic or Wispr here so replacements stay editable until
+  insertion. Terminal never requests microphone access. Tap the terminal
+  or minimize the draft to return to direct typing. A dot on **Draft** indicates
+  text or attachments waiting in this pane. Direct Enter leaves them alone.
+- If you start dictating directly in the terminal on a phone, a replacement
+  or several characters arriving together will open **Draft**. Review the
+  latest wording there, then tap **Insert** or **Send**. A keyboard suggestion
+  can also open Draft. Single keystrokes go straight to the terminal, so
+  open Draft first if your keyboard dictates one character at a time.
+- Pasting text into the terminal or adding files opens Draft. Paste, drop
+  or choose multiple files, together or one after another. The strip above
+  Draft shows their count and order. Scroll across the
   previews and tap × to remove an individual file. Insert and Send wait
   for every attachment to finish preparing. If a transfer fails, check
   Artifacts for any files already uploaded. The terminal receives the paths
   together in one paste after every transfer succeeds.
-- Send and Enter submit the draft. Shift+Enter adds a
-  newline. Insert pastes without pressing Return. Multiline pastes require
+- In Draft, Send and Enter submit the draft. Shift+Enter adds a newline.
+  Insert pastes without pressing Return. Both actions paste at the current
+  terminal cursor, preserving text already typed there. The draft closes
+  after insertion. Multiline pastes require
   confirmation because a shell can execute pasted lines. Swipe down on the
   terminal to see earlier messages. History also scrolls up. Back to live
   returns to current output.
@@ -139,8 +168,19 @@ completed week at startup and each Central date change. The
 [weekly review](pwa.md#button-usage-and-weekly-reviews) stays on the private
 origin even when Terminal is embedded in chat.
 
-Insert and Send count a leading slash command in a text-only draft once at
-insertion. A count does not establish that the foreground application ran it.
+The private service combines usage from all authorized browsers by screen
+width. Use the screen picker to inspect Terminal, Draft, Sessions, New session,
+Manage, Output, Attach, Artifacts and File viewer. The phone map shows
+the seven fixed controls below two rows of keyboard shortcuts. The wide
+map shows the session list on the left and Sessions in the header. The map uses placeholders for
+the pane and output. Tapping a key in the map inspects its counts without
+typing anything. See [map controls and colors](pwa.md#button-usage-and-weekly-reviews).
+
+The **/** and **$** buttons count as shortcut presses. **⇧←** has its
+own count separate from **←**. The tracker never examines the following
+keystrokes. Insert and Send count a leading slash
+command in a text-only draft once at insertion. A count does not establish
+that the foreground application ran it.
 Direct input, raw terminal traffic, shell history, pane names, native CLI
 sessions and command arguments are outside the tracker.
 
@@ -152,7 +192,9 @@ sessions and command arguments are outside the tracker.
    virtual environment, then run `npm ci` and `npm run build`. The main project
    supplies Playwright. Run fixture.py using that environment. It starts a
    temporary loopback TLS site, a separate tmux server and a virtual passkey.
-   Keep the test fixture out of service units.
+   Keep the test fixture out of service units. After changing control IDs,
+   restart the Terminal service to load the new catalog alongside the UI.
+   The server rejects an entire usage batch if it includes an unknown ID.
 2. Install the user unit from templates/household/bop-terminal.service.
    Set TERM_LOGIN to the exact permitted Tailscale user login, TERM_ORIGIN
    to the HTTPS Serve origin including port, TERM_PARENT to the exact HTTPS
@@ -187,9 +229,16 @@ document denies framing. The household shell permits only the private
 origin in frame-src. The shell checks the frame source and origin before accepting readiness
 or activity messages. After readiness it subscribes to a working or idle
 signal for the selected pane. Pane names, commands and output stay inside
-the frame. The embedded passkey flow uses
-a Secure, HttpOnly, partitioned cookie and the existing device proof. A
-browser without embedded authentication can open the standalone terminal
+the frame. The embedded passkey flow uses a Secure, HttpOnly, partitioned
+cookie and a device proof. [WebKit can discard embedded local storage](https://webkit.org/tracking-prevention/).
+At unlock, Terminal records a hash of the household login binding in the
+validated launch grant. To replace a missing proof, the private frame must
+present both its original cookie and a fresh grant from that login through
+the owner-only Tailscale gateway. A grant expires after 90 seconds and can
+restore the proof once. Recovery rotates the proof, leaves both expiry
+clocks intact and sends no private credentials to the parent.
+An expired WebSocket ticket triggers a new handshake.
+A browser without embedded authentication can open the standalone terminal
 from the unlock screen. Allow access to the local network when prompted.
 
 The disposable fixture exercises a separate parent site, passkey unlock,
@@ -208,14 +257,20 @@ Midnight #101225 is the work surface, slate #1b1e37 groups controls,
 snow #f2f2ff is primary text, lavender #b6adff marks actions, mint #74e4bc
 shows a live connection and amber #ffc781 marks intervention. Controls use
 a 44px minimum height and 12px radius except for the compact keyboard
-shortcuts. The 14 shortcuts fit in two 24px rows with 4px total spacing.
+shortcuts. The phone row has seven equal columns for Attach, /, $, ↑, ↓,
+Draft and Sessions. With the keyboard open all three rows use 30px keys
+with 3px gaps. Enter spans two columns. Left and Right align above Up
+and Down, followed by Shift+Left and History. At 1024px of available pane width the controls
+fit on one line.
 No animated transitions are needed.
 
 The desktop sidebar becomes a separate session view below 741px. Browser
-checks covered 1350 × 850, 390 × 844 and 320 × 568. The narrowest view
-revealed wrapping in the message hint, which was shortened. The fixture
+checks covered 1350 × 850, 390 × 844 and 320 × 568. The fixture
 exercises Chromium WebAuthn and reuses the temporary session in WebKit for
-input and reload. Tests also simulate keyboard height changes, replacement
-text, a wrapped web link and an isolated destination tab. Physical iPhone
+direct input and reload. A new browser session checks the same symbol
+presses in the server report. Both browsers simulate growing and corrected
+dictation starting in the terminal. The fixture checks outgoing input and
+tmux for a single final paste, then checks ordinary typing. Tests also cover
+keyboard height changes, a wrapped web link and an isolated destination tab. Physical iPhone
 dictation, passkey enrollment and Wi-Fi to cellular transitions require
 device testing.

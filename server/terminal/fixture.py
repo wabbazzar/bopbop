@@ -118,6 +118,9 @@ async def run(root):
     access.RP = urlsplit(access.ORIGIN).hostname
 
     async def shell(req):
+        login = "other" if "other" in req.query else "owner"
+        launch = access.digest(login) + "." + os.urandom(32).hex()
+        (root / access.digest(launch)).touch()
         return web.Response(
             content_type="text/html",
             text=f"""<meta name="viewport" content="width=device-width,initial-scale=1">
@@ -135,7 +138,7 @@ async def run(root):
           e.source.postMessage('chat-files',e.origin,[channel.port2]);
         }}
         </script>
-        <iframe style="position:fixed;inset:0;width:100%;height:100%;border:0" src="{access.ORIGIN}/inside#ticket"
+        <iframe style="position:fixed;inset:0;width:100%;height:100%;border:0" src="{access.ORIGIN}/inside#{launch}"
         allow="publickey-credentials-get; publickey-credentials-create"></iframe>""",
         )
 
@@ -159,6 +162,15 @@ async def run(root):
         return web.json_response({"ok": True})
 
     parent = web.Application()
+    async def household_auth(req):
+        access.sessions.clear()
+        access.restore_sessions()
+        assert not access.sessions and not access.SESSION_FILE.exists()
+        access.HOUSEHOLD = True
+        access.KEY.unlink()
+        return web.json_response({"ok": True})
+
+    parent.router.add_post("/household-auth", household_auth)
     parent.router.add_post("/restart-sessions", restart_sessions)
     parent.router.add_get("/app", shell)
     host = web.AppRunner(parent, access_log=None)
