@@ -1,0 +1,50 @@
+project_name = "bopbop"
+branch = "main"
+
+[paths]
+result_dir = "tmp"
+worktree_dir = "tmp/worktrees"
+
+[build]
+# Approval builds use the read-only verification workflow. The external
+# agent queue can publish unfinished branches after a failure.
+ticket_mode = false
+ticket_trigger = "approval"
+wall_clock_sec = 3600
+forbidden_paths = [".agents/**", ".github/**", ".githooks/**", "*.db", ".env", "build/**", "server/*/build/**"]
+
+[release]
+test_cmd = "python3 scripts/verify.py all"
+typecheck = "npm run check"
+
+[medic]
+can_merge = false
+restart_systemd = false
+
+[[medic.checks]]
+name = "terminal-release-drift"
+cmd = "python3 scripts/terminal-release.py check"
+timeout_sec = 60
+restart_action = "notify"
+
+[write_ticket]
+context_files = ["AGENTS.md", "docs/vocabulary.md", "docs/repository-philosophy.md", "docs/architecture.md", "docs/development.md", ".agents/gates.md", "docs/tickets/README.md"]
+ticket_dir = "docs/tickets/pending"
+archive_dir = "docs/tickets/complete"
+backlog_dir = "docs/tickets/freezer"
+scan_dirs = ["docs/tickets", "docs/tickets/pending", "docs/tickets/complete", "docs/tickets/freezer"]
+lifecycle_dirs = true
+id_width = 3
+types = ["bug", "feature", "refactor", "chore", "docs", "test"]
+point_scale = [1, 2, 3, 5]
+phase_point_cap = 5
+commit_types = ["feat", "fix", "docs", "refactor", "test", "chore"]
+commit_scopes = ["cli", "engine", "terminal", "server", "signal", "pwa", "household", "tools", "docs", "dev"]
+test_cmds = ["python3 scripts/verify.py", "git diff --check", "bash scripts/leak-check.sh --staged"]
+viewport = "320px and 390px phones, desktop, keyboard open and closed"
+sections = ["Outcome", "Verification", "Ledger"]
+house_rules = """
+Use the exact headings and metadata in docs/tickets/pending/README.md.
+A proposed ticket is not approval. Status Ready requires recorded owner approval.
+Gate each phase on its observable user outcome. Keep deployment and acceptance separate.
+"""

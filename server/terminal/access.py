@@ -29,6 +29,7 @@ ORIGIN = os.environ["TERM_ORIGIN"]
 RP = urlsplit(ORIGIN).hostname
 OWNER = os.environ["TERM_LOGIN"]
 PARENT = os.environ.get("TERM_PARENT", "")
+HOUSEHOLD = os.getenv("TERM_AUTH") == "household"
 RUN = Path(os.environ["TERM_GRANTS"])
 STATE = Path(os.environ["TERM_STATE"])
 STATE.mkdir(exist_ok=True, parents=True, mode=0o700)
@@ -48,6 +49,8 @@ def digest(value):
 
 
 def binding():
+    if HOUSEHOLD:
+        return digest(json.dumps([OWNER, ORIGIN, PARENT, "household"]))
     key = json.loads(KEY.read_text())
     return digest(json.dumps([OWNER, ORIGIN, PARENT, key["id"], key["public"]]))
 
@@ -70,7 +73,7 @@ def restore_sessions():
         return
     try:
         saved = json.loads(SESSION_FILE.read_text())
-        if KEY.exists() and saved["binding"] == binding():
+        if (HOUSEHOLD or KEY.exists()) and saved["binding"] == binding():
             for key, item in saved["sessions"].items():
                 if key == item["cookie"] and current(item):
                     sessions[key] = item
@@ -140,7 +143,9 @@ async def protect(request, handler):
                 raise web.HTTPBadRequest()
         elif request.path != "/image" and request.content_type != "application/json":
             raise web.HTTPBadRequest()
-        if request.path not in ("/options", "/verify"):
+        if HOUSEHOLD and request.path in ("/options", "/verify", "/resume"):
+            raise web.HTTPForbidden()
+        if request.path not in ("/options", "/verify", "/resume", "/entry"):
             request["session"] = authenticated(request)
     try:
         return await handler(request)
@@ -187,20 +192,81 @@ def prune():
         save_sessions()
 
 
+def launch_grant(launch):
+    if not isinstance(launch, str):
+        return None
+    marker = RUN / digest(launch)
+    try:
+        issued = marker.stat().st_mtime_ns
+    except FileNotFoundError:
+        return None
+    if issued <= max(revoked(), time.time_ns() - 90_000_000_000):
+        return None
+    login, sep, _ = launch.partition(".")
+    return (digest(login) if sep and len(login) == 64 else None, issued)
+
+
+async def entry(req):
+    if not HOUSEHOLD:
+        return web.json_response({"passkey": True})
+    body = await req.json()
+    launch = body.get("launch")
+    grant = launch_grant(launch)
+    info = dict(passkey=False, parent=PARENT)
+    if not PARENT or not grant or not grant[0]:
+        return web.json_response(info)
+    # Only the household worker can create a launch. Consume it once,
+    # even across service restarts. Keep the grant out of logs and storage.
+    used = STATE / "launches"
+    used.mkdir(mode=0o700, exist_ok=True)
+    for path in used.iterdir():
+        if path.stat().st_mtime < time.time() - 120:
+            path.unlink(missing_ok=True)
+    cutoff = used / "locked"
+    if cutoff.exists() and grant[1] <= cutoff.stat().st_mtime_ns:
+        return web.json_response(info)
+    try:
+        (used / digest(launch)).touch(mode=0o600, exist_ok=False)
+    except FileExistsError:
+        return web.json_response(info)
+    prune()
+    try:
+        session = authenticated(req)
+    except web.HTTPUnauthorized:
+        session = None
+    if session and session.get("login") == grant[0]:
+        return web.json_response(info)
+    return issue(body.get("embedded") is True, grant[0], **info)
+
+
+async def resume(req):
+    # WebKit can discard the embedded origin's localStorage on app exit.
+    # Require both its original HttpOnly cookie and a *new* owner launch
+    # from the same household login. Never renew either expiration clock.
+    session = sessions.get(digest(req.cookies.get(COOKIE, "")))
+    grant = launch_grant((await req.json()).get("launch"))
+    if (
+        not PARENT or not valid(session) or not grant or not grant[0]
+        or session.get("login") != grant[0]
+        or grant[1] <= session.get("resumed", session["at"])
+    ):
+        raise web.HTTPUnauthorized()
+    proof = secrets.token_urlsafe()
+    session.update(proof=digest(proof), resumed=grant[1])
+    save_sessions()
+    return web.json_response(dict(proof=proof))
+
+
 async def options(req):
     body = await req.json()
     prune()
     if len(challenges) >= 24:
         raise web.HTTPTooManyRequests()
     register = not KEY.exists()
+    embedded = bool(PARENT and body.get("embedded") is True)
+    grant = launch_grant(body.get("launch"))
     if register:
-        grant = hashlib.sha256(body.get("launch", "").encode()).hexdigest()
-        marker = RUN / grant
-        try:
-            issued = marker.stat().st_mtime_ns
-        except FileNotFoundError:
-            raise web.HTTPPreconditionRequired() from None
-        if issued <= max(revoked(), time.time_ns() - 90_000_000_000):
+        if not grant:
             raise web.HTTPPreconditionRequired()
         obj = generate_registration_options(
             rp_id=RP,
@@ -221,7 +287,8 @@ async def options(req):
         )
     ref = secrets.token_urlsafe()
     challenges[ref] = dict(
-        embedded=bool(PARENT and body.get("embedded") is True),
+        embedded=embedded,
+        login=grant[0] if embedded and grant else None,
         challenge=obj.challenge,
         register=register,
         expires=time.monotonic() + 90,
@@ -268,28 +335,35 @@ async def verify(req):
     tmp = KEY.with_suffix(".new")
     tmp.write_text(json.dumps(key))
     tmp.replace(KEY)
+    return issue(check["embedded"], check["login"])
+
+
+def issue(embedded, login, **info):
     cookie, proof = secrets.token_urlsafe(), secrets.token_urlsafe()
     key_id = digest(cookie)
     sessions[key_id] = dict(
-        cookie=key_id, proof=digest(proof), at=time.time_ns(),
+        cookie=key_id, proof=digest(proof), at=time.time_ns(), login=login,
         expires=time.monotonic() + SESSION_TTL,
     )
     save_sessions()
-    res = web.json_response(dict(proof=proof))
+    res = web.json_response(dict(proof=proof, **info))
     res.set_cookie(
         COOKIE,
         cookie,
         max_age=SESSION_TTL,
         secure=True,
         httponly=True,
-        partitioned=check["embedded"],
-        samesite="None" if check["embedded"] else "Strict",
+        partitioned=embedded,
+        samesite="None" if embedded else "Strict",
         path="/",
     )
     return res
 
 
 async def lock(req):
+    if HOUSEHOLD:
+        (STATE / "launches").mkdir(mode=0o700, exist_ok=True)
+        (STATE / "launches" / "locked").touch(mode=0o600)
     if SESSION_FILE:
         SESSION_FILE.unlink(missing_ok=True)
     sessions.clear()

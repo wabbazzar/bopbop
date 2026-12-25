@@ -107,26 +107,23 @@
               ＋
             </button>
             <input type="file" id="file" multiple hidden />
+            <div id="shortcuts" hidden>
+              <button id="slash" data-use="key.slash" aria-label="Slash">/</button>
+              <button id="dollar" data-use="key.dollar" aria-label="Dollar sign">$</button>
+              <button id="compose" data-use="term.compose" aria-controls="draft">Draft</button>
+            </div>
             <textarea
               id="draft"
-              aria-label="Message"
-              placeholder="Message"
+              aria-label="Draft text"
+              placeholder="Draft"
               rows="1"
               maxlength="10000"
               autocapitalize="off"
               spellcheck="false"
             ></textarea>
-            <button
-              id="direct"
-              hidden
-              aria-pressed="false"
-              aria-label="Direct terminal input"
-              title="Direct terminal input"
-             data-use="term.direct">
-              &gt;_
-            </button>
-            <button id="insert" data-use="term.insert">Insert</button
-            ><button id="send" class="primary" data-use="term.send">Send</button>
+            <button id="insert" data-use="term.insert">Insert</button>
+            <button id="send" class="primary" data-use="term.send">Send</button>
+            <button id="direct" hidden data-use="term.direct" aria-label="Minimize draft" title="Minimize draft">⌄</button>
           </div>
         </div>
       </section>

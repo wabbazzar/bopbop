@@ -123,3 +123,75 @@ Use `bin/bopbop doctor` for installation health and `ollama ps` for actual model
 placement after a live request. GPU support is an Ollama/host concern; do not
 hard-code a developer's GPU into the agent. Keep machine-specific diagnostics
 and benchmark artifacts under ignored `tmp/`.
+
+## Verification by change
+
+The [gate table](../.agents/gates.md) is the agent checklist. Run
+`python3 scripts/verify.py --plan --base <base-commit>` in the worktree.
+Remove `--plan` to execute. The default base is HEAD and a clean checkout
+runs all checks. Select `core`, `household`, `terminal`, `pwa`, `policy`
+or `all` to request an explicit scope. CI retains the per-interface checks.
+The verification workflow runs the full suite when a ticket enters Ready on main,
+weekly and on a manual build request for a Ready ticket and reviewed main SHA. It has read-only
+repository permissions. It cannot publish, deploy or accept work.
+
+Install dependencies as above. The default Python interpreters for tests
+are server/.venv, server/household/.venv and server/terminal/.venv, with
+the invoking Python as fallback. Override them with absolute executable
+paths in BOPBOP_TEST_PYTHON, BOPBOP_HOUSEHOLD_PYTHON and
+BOPBOP_TERMINAL_PYTHON. Browser checks copy sources into a disposable
+directory, use locked npm installs and run builds sequentially. Install the
+Playwright browsers first. The temporary index includes non-ignored new
+files in the leak scan. Keep scratch work under tmp/.
+
+Use [the ticket template](tickets/pending/README.md) for new tickets.
+The repository pre-commit hook validates staged ticket metadata and runs
+the existing privacy check. Use `python3 scripts/tickets.py --staged` to
+inspect the pending commit separately from local edits.
+Shipyard supplies the gate and writing conventions. Keep its unattended
+code writer disabled here. Its failure handler can publish a work-in-progress
+branch. Approval triggers a read-only verification build in GitHub Actions.
+The optional Shipyard installation owns runner schedules and skill links.
+Keep developer paths out of the tracked configuration. Check its integration
+with `bash "$SHIPYARD/agents/build/runner.sh" --project "$PWD" --check-config`.
+
+## Private Terminal releases
+
+Use the [Terminal installation guide](household-terminal.md#deployment)
+for identity, runtime directory, HTTPS proxy and the dedicated Python 3.14
+environment. Install uv, npm and Playwright. From the source repository,
+prepare an approved local commit by its full SHA. The first activation
+installs a user service override for the release and session registry.
+The base service and its private site file remain installed.
+
+```sh
+python3 scripts/terminal-release.py prepare "$sha"
+python3 scripts/terminal-release.py activate "$sha"
+python3 scripts/terminal-release.py check "$sha"
+```
+
+Preparation exports committed files only, installs a CLI renderer, checks
+the service dependencies and builds and exercises the candidate under
+a disposable HTTPS server with its own tmux socket. The installed user
+service uses the same dedicated service venv for each release. Plan any
+dependency update separately and retain a compatible rollback environment.
+Prepare a second known-good version before a first cutover and supply
+`--fallback "$previous_sha"` to activate when available. Failed probes
+restore the prior link or remove the first override. A later successful
+switch retains the last version for `python3 scripts/terminal-release.py rollback`.
+Never remove a release still used by a running pane.
+
+The check compares the process directory, override, manifest, dependency
+versions and HTTPS assets. To monitor drift, install a private copy of `scripts/terminal-release.py`
+as `~/.local/share/bop-terminal/check-release.py` so the monitor survives
+rollback to a release that predates the script. Install the matching
+`templates/household/bop-terminal-check.{service,timer}` under the user
+systemd directory, then run `systemctl --user daemon-reload` and
+`systemctl --user enable --now bop-terminal-check.timer`. Failures appear
+in the user journal. Monitoring performs no repair or external delivery.
+A bare check detects drift against the active release. Pass the expected
+SHA to also detect a different approved release.
+
+Record the revision, runtime probe and prior version per affected service
+in the ticket. Private PWA, household worker, Signal and CLI installations
+have separate deployment procedures. A Terminal activation leaves them alone.

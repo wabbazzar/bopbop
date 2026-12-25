@@ -20,3 +20,7 @@ playwright-report/
 
 # Local probes and scratch work; durable findings belong under docs/research/.
 /tmp/
+
+# Machine-local links to the optional Shipyard installation
+/.agents/skills/
+/.claude/skills/

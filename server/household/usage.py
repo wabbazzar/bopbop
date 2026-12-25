@@ -1,4 +1,4 @@
-"""Owner-only control counts. Each service keeps a separate local database."""
+"""Owner-only control counts. Each service aggregates all its clients in SQLite."""
 
 import json
 import os
@@ -77,6 +77,8 @@ def advice(stats, layout):
     def eligible(k):
         return not k.startswith(("/", "usage.", "pair.")) and k not in (
             "term.usage",
+            "term.direct",  # Retired, but still present in older clients and reports.
+            "term.fold",
             "settings.usage",
             "settings.terminalUsage",
             "term.end",
@@ -177,13 +179,13 @@ def advice(stats, layout):
     if commands:
         k = commands[0]
         binding = (
-            "a dedicated shortcut key above Message"
+            "a dedicated shortcut key beside the prompt"
             if layout == "phone"
             else "a configurable Ctrl+Alt+J shortcut"
         )
         tips.append(
             f"Try {binding} to insert {k} into an empty draft. "
-            f"You used it {stats[k][0]} times. Leave Send manual."
+            f"You used it {stats[k][0]} times. Leave submission manual."
         )
     elif active:
         keys = [k for k in active if k.startswith("key.") and stats[k][0] >= 4]

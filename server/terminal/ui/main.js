@@ -139,6 +139,7 @@ $("#usage").onclick = () => {
   void tracking?.report();
 };
 let retrySession = false;
+let household = "";
 function gate() {
   retrySession = false;
   $("#auth").textContent = "Unlock with passkey";
@@ -159,6 +160,12 @@ function gate() {
   $("#guide").textContent = libraryOnly
     ? "Unlock to include your private files."
     : "Unlock with your passkey for up to 12 hours.";
+  if (household) {
+    $("#auth").hidden = embedded;
+    $("#auth").textContent = "Open BopBop";
+    $("#separate").hidden = true;
+    $("#guide").textContent = "Open Terminal from your signed-in BopBop account.";
+  }
   $("#list").replaceChildren();
   rows = [];
   current = "";
@@ -174,6 +181,10 @@ $("#auth").onclick = async () => {
   try {
     if (retrySession) {
       await open();
+      return;
+    }
+    if (household) {
+      location.assign(household);
       return;
     }
     const data = await api("options", { launch, embedded });
@@ -320,6 +331,13 @@ async function refresh() {
 async function open() {
   retrySession = false;
   try {
+    const entry = await api("entry", { launch, embedded });
+    if (!entry.passkey) {
+      household = entry.parent;
+      if (entry.proof) localStorage.proof = entry.proof;
+    } else if (embedded && launch && !localStorage.proof) {
+      localStorage.proof = (await api("resume", { launch })).proof;
+    }
     if (heatOnly) {
       await api("usage", { status: true });
       $("#gate").hidden = true;
@@ -346,6 +364,7 @@ async function open() {
     gate();
     if (e.status !== 401) {
       retrySession = true;
+      $("#auth").hidden = false;
       $("#auth").textContent = "Retry connection";
       $("#guide").textContent = heatOnly && e.status === 403
         ? "Terminal heat maps are unavailable."
@@ -424,6 +443,7 @@ function clearDraft() {
   for (const item of staged) if (item.url) URL.revokeObjectURL(item.url);
   staged = [];
   showAttachments();
+  editDraft(false);
 }
 // Browsers suppress native confirm/prompt inside a cross-origin frame.
 function ask(message, initial) {
@@ -470,7 +490,6 @@ function shutdown() {
   removeSelection?.();
   removeSelection = null;
   links.reset();
-  direct(false);
   generation++;
   clearTimeout(retry);
   if (ws) {
@@ -636,31 +655,46 @@ const links = setupLinks();
 const touch = matchMedia("(pointer:coarse)");
 const mobile = () =>
   touch.matches || (phone.matches && navigator.maxTouchPoints > 0);
-let raw = false;
-function direct(on) {
-  raw = on;
-  $("#direct").setAttribute("aria-pressed", String(on));
+// Direct typing belongs to xterm. Dictation needs an editable range until
+// the keyboard finishes replacing words, so offer a separate draft on demand.
+function editDraft(open, focus = true) {
+  $("#actions").classList.toggle("drafting", open);
+  draft.hidden = $("#insert").hidden = $("#send").hidden = $("#direct").hidden = !open;
+  $("#shortcuts").hidden = open;
+  $("#preview").hidden = !open || !staged.length;
+  if (open) {
+    draft.oninput();
+    if (focus) draft.focus({ preventScroll: true });
+  } else {
+    const saved = !!(draft.value || staged.length);
+    $("#compose").classList.toggle("saved", saved);
+    $("#compose").ariaLabel = saved ? "Resume draft" : "Draft";
+  }
 }
-function focusTerminal() {
-  direct(true);
-  term?.focus();
-}
+$("#compose").onclick = () => editDraft(true);
+// Older bundles use this control to toggle direct input. Track the new
+// single-purpose return to the terminal separately from those past taps.
+$("#direct").dataset.use = "term.fold";
 $("#direct").onclick = () => {
-  if (raw) draft.focus();
-  else focusTerminal();
+  editDraft(false);
+  term?.focus();
 };
-draft.onfocus = () => direct(false);
-// A dictation keyboard edits a single range repeatedly. Forwarding each
-// provisional value to the PTY loses replacements and repeats prefixes.
-screen.addEventListener(
-  "focus",
-  (e) => {
-    if (mobile() && !raw && e.target === term?.textarea) {
-      draft.focus({ preventScroll: true });
+screen.addEventListener("focusin", (e) => {
+  if (e.target === term?.textarea && !draft.hidden) editDraft(false);
+});
+for (const id of ["slash", "dollar"]) {
+  const button = $("#" + id);
+  button.onpointerdown = (e) => e.preventDefault();
+  button.onclick = () => {
+    term?.focus();
+    // These buttons always insert a literal symbol, even after a modifier.
+    if (ctrl || alt) {
+      ctrl = alt = false;
+      keys();
     }
-  },
-  true,
-);
+    write(button.textContent);
+  };
+}
 let frame,
   fullHeight = innerHeight,
   lastWidth = innerWidth;
@@ -672,12 +706,8 @@ function keyboard(height) {
   const raised =
     fullHeight - height > Math.min(140, Math.max(85, fullHeight * 0.16));
   const keys = $("#keys");
-  if (!keys.hidden && mobile() && !raised && raw) {
-    term?.blur();
-    direct(false);
-  }
+  if (!keys.hidden && mobile() && !raised) term?.blur();
   keys.hidden = mobile() && !raised;
-  $("#direct").hidden = !mobile();
 }
 function resize() {
   cancelAnimationFrame(frame);
@@ -725,6 +755,70 @@ function write(text) {
   pending++;
   return true;
 }
+// Phone keyboards can replace an entire phrase several times during speech.
+// Keep the keyboard on its original field so a focus change can't stop the mic.
+// Mirror only the new range into Draft, never the helper's earlier contents.
+function bindTerminalInput(terminal) {
+  const field = terminal.textarea;
+  let revision, editStart;
+  // Some keyboards omit InputEvent.data. Remember only the offset, so we
+  // can recover the inserted text without copying an earlier terminal line.
+  field.addEventListener("beforeinput", (e) => {
+    editStart = e.inputType.startsWith("insert") ? field.selectionStart : undefined;
+  });
+  function capture(e) {
+    if (draft.hidden) revision = undefined;
+    if (terminal !== term || e.target !== field || !mobile()) return;
+    const text = e.data ??
+      (editStart == null ? "" : field.value.slice(editStart, field.selectionStart));
+    editStart = undefined;
+    if (!revision) {
+      if (e.isComposing || !text) return;
+      const replacement = /dictation|replacement/i.test(e.inputType);
+      if (!replacement && !/^.{2}/su.test(text)) return;
+      if (!field.value.endsWith(text)) return;
+      revision = { start: field.value.length - text.length, base: draft.value };
+      editDraft(true, false);
+    }
+    if (e.type === "input") e.stopPropagation();
+    const { base } = revision;
+    // Some keyboards send each growing hypothesis as a fresh insertion.
+    const previous = draft.value.slice(base.length);
+    if (text && field.value.endsWith(text)) {
+      const start = field.value.length - text.length;
+      if (start < revision.start || (previous && text.length > 1 && text.startsWith(previous)))
+        revision.start = start;
+    }
+    const value = base + field.value.slice(revision.start);
+    draft.value = value.slice(0, draft.maxLength);
+    draft.oninput();
+    draft.scrollTop = draft.scrollHeight;
+    if (value.length > draft.maxLength) toast("Draft limit reached. Review before sending.");
+  }
+  terminal.element.addEventListener("input", capture, true);
+  terminal.element.addEventListener("compositionend", capture, true);
+  field.addEventListener("blur", () => { revision = editStart = undefined; });
+  for (const event of ["keydown", "keypress", "keyup"]) {
+    terminal.element.addEventListener(event, (e) => {
+      if (!revision || draft.hidden) return;
+      e.stopPropagation();
+      if (event === "keydown" && e.key === "Enter" && !e.isComposing && !e.shiftKey) {
+        e.preventDefault();
+        if (!e.repeat) {
+          draft.focus();
+          submitDraft(true);
+        }
+      }
+    }, true);
+  }
+  terminal.onData((text) => {
+    // xterm can also emit a deferred copy of a keyboard edit after keyCode 229.
+    if (terminal !== term) return;
+    if (mobile() && !draft.hidden && !inserting && !text.startsWith("\x1b")) return;
+    write(text);
+  });
+}
+let inserting = false;
 async function connect(takeover = false) {
   shutdown();
   if (!current || main.hidden || document.hidden) return;
@@ -758,7 +852,7 @@ async function connect(takeover = false) {
       toast,
       neighbor,
     );
-    term.onData(write);
+    bindTerminalInput(term);
     term.onScroll(() => {
       updateJump();
     });
@@ -781,7 +875,7 @@ async function connect(takeover = false) {
         attempts = 0;
         status("Live", true);
         resize();
-        if (!mobile() && !draft.value) term.focus();
+        if (!mobile() && draft.hidden) term.focus();
       }
       if (msg.ack) pending = Math.max(0, pending - 1);
       if (msg.cols) {
@@ -898,6 +992,33 @@ setInterval(() => {
   if (current || libraryOnly || library?.open || Date.now() - lastList >= 10000)
     update();
 }, 2500);
+const arrows = {
+  up: ["A", "M12 20V4m-7 7 7-7 7 7"],
+  down: ["B", "M12 4v16m-7-7 7 7 7-7"],
+  right: ["C", "M4 12h16m-7-7 7 7-7 7"],
+  left: ["D", "M20 12H4m7-7-7 7 7 7"],
+  shiftLeft: ["1;2D", "M2 13 11 4l9 9h-5v7H7v-7z M43 12H27m7-7-7 7 7 7"],
+};
+function arrow(direction) {
+  const [code, path] = arrows[direction];
+  const button = el("button", "", "arrow");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const shifted = direction === "shiftLeft";
+  svg.setAttribute("viewBox", shifted ? "0 0 46 24" : "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const line = document.createElementNS(svg.namespaceURI, "path");
+  line.setAttribute("d", path);
+  svg.append(line);
+  button.append(svg);
+  button.dataset.use = "key." + direction;
+  button.setAttribute("aria-label", shifted ? "Shift + Left Arrow" : "Arrow " + direction);
+  if (shifted) button.title = "Shift + Left Arrow";
+  button.onpointerdown = (e) => e.preventDefault();
+  // Navigate a picker without raising the phone keyboard or losing focus.
+  button.onclick = () => write("\x1b[" + code);
+  return button;
+}
+$("#compose").before(arrow("up"), arrow("down"));
 function keys() {
   const actions = [
     ["Enter", "\r"],
@@ -906,30 +1027,25 @@ function keys() {
     ["Tab", "\t"],
     ["Alt"],
     ["^C", "\x03"],
-    ["Prefix", "\x02"],
-    ["←", "\x1b[D"],
-    ["↑", "\x1b[A"],
-    ["↓", "\x1b[B"],
-    ["→", "\x1b[C"],
     ["Copy"],
     ["Paste"],
+    ["Prefix", "\x02"],
+    ["left"],
+    ["right"],
+    ["shiftLeft"],
     ["History"],
   ];
   const bar = $("#keys");
   bar.replaceChildren(
     ...actions.map(([label, sequence]) => {
+      if (label in arrows) return arrow(label);
       const b = el("button", label === "History" ? "Hist" : label);
-      const keysByLabel = { "^C":"stop", "←":"left", "→":"right", "↑":"up", "↓":"down" };
-      b.dataset.use = "key." + (keysByLabel[label] || label.toLowerCase());
       if (label === "History") b.setAttribute("aria-label", label);
+      b.dataset.use = "key." + (label === "^C" ? "stop" : label.toLowerCase());
       if (["Ctrl", "Alt"].includes(label))
         b.ariaPressed = String(label === "Ctrl" ? ctrl : alt);
       b.onpointerdown = (e) => e.preventDefault();
       b.onclick = async () => {
-        if (label === "Enter") {
-          if (!submitting) submitDraft(true);
-          return;
-        }
         if (sequence) {
           write(sequence);
           return;
@@ -956,7 +1072,7 @@ function keys() {
           if (label === "Ctrl") ctrl = !ctrl;
           else alt = !alt;
           keys();
-          focusTerminal();
+          term?.focus();
         }
       };
       return b;
@@ -976,14 +1092,15 @@ $("#recent").onclick = () => {
   browse();
 };
 function updateSubmit() {
-  const blocked = !live || submitting || staged.some((item) => !item.data);
+  const blocked = !live || submitting || (!draft.value && !staged.length) ||
+    staged.some((item) => !item.data);
   $("#send").disabled = $("#insert").disabled = blocked;
 }
 
 function showAttachments() {
   const count = staged.length;
   const list = $("#attachments");
-  $("#preview").hidden = !count;
+  $("#preview").hidden = draft.hidden || !count;
   const images = staged.every((item) => item.image);
   $("#caption").textContent = count
     ? count + (images ? " image" : " file") + (count === 1 ? "" : "s")
@@ -1041,6 +1158,7 @@ function stage(file, ref) {
     ref,
   };
   staged = [...staged, item];
+  editDraft(true);
   showAttachments();
   const list = $("#attachments");
   list.scrollLeft = list.scrollWidth;
@@ -1096,10 +1214,9 @@ $("#file").onchange = (e) => {
 function appendPaste(text) {
   const room = draft.maxLength - draft.value.length;
   draft.value += text.slice(0, room);
-  draft.oninput();
-  draft.focus();
+  editDraft(true);
   if (text.length > room)
-    toast("Message limit reached. Only part of the paste fits.");
+    toast("Draft limit reached. Only part of the paste fits.");
 }
 async function pasteClipboard() {
   const pane = current;
@@ -1131,8 +1248,8 @@ async function pasteClipboard() {
     }
   } catch {
     if (current !== pane) return;
-    draft.focus();
-    toast("Paste into the message box.");
+    editDraft(true);
+    toast("Paste into the draft.");
   }
 }
 main.addEventListener(
@@ -1158,6 +1275,7 @@ main.ondrop = (e) => {
   for (const file of e.dataTransfer.files) stage(file);
 };
 draft.oninput = () => {
+  updateSubmit();
   draft.style.height = "auto";
   draft.style.height = Math.min(100, draft.scrollHeight + 2) + "px";
 };
@@ -1184,10 +1302,7 @@ async function submitDraft(send) {
     );
     return;
   }
-  if (!batch.length && !text) {
-    if (send) write("\r");
-    return;
-  }
+  if (!batch.length && !text) return;
   submitting = true;
   let transferring = 0;
   $("#send").disabled = $("#insert").disabled = true;
@@ -1204,6 +1319,7 @@ async function submitDraft(send) {
       live &&
       selected === generation &&
       pane === current &&
+      !draft.hidden &&
       batch === staged &&
       text === draft.value;
     if (!unchanged()) return;
@@ -1253,10 +1369,16 @@ async function submitDraft(send) {
       return;
     }
     if (scrollSteps || copying) $("#jump").click();
-    term.paste(input);
+    inserting = true;
+    try {
+      term.paste(input);
+    } finally {
+      inserting = false;
+    }
     if (!batch.length) tracking?.command(input);
     if (send) write("\r");
     clearDraft();
+    term?.focus();
     if (!send) toast("Inserted. Press Enter to submit.");
   } catch (e) {
     if (e.status === 401) gate();

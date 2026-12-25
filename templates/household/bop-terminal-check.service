@@ -1,0 +1,8 @@
+[Unit]
+Description=Check private Terminal release files and running version
+After=bop-terminal.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B %h/.local/share/bop-terminal/check-release.py check
+TimeoutStartSec=60

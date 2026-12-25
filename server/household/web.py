@@ -296,7 +296,9 @@ def launch_terminal():
     for marker in grants.glob("?" * 64):
         if marker.stat().st_mtime < time.time() - 90:
             marker.unlink(missing_ok=True)
-    launch = secrets.token_urlsafe(32)
+    # Bind independent, short-lived launches to this browser login. Only
+    # the digest of the complete grant gets a marker in the shared directory.
+    launch = digest("terminal-launch:" + g.token) + "." + secrets.token_urlsafe(32)
     (grants / digest(launch)).touch(mode=0o600)
     return {"url": os.environ["TERM_ORIGIN"] + "/#" + launch}
 
