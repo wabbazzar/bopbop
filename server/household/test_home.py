@@ -570,6 +570,18 @@ class Home(unittest.TestCase):
         )
         data = self.call("usage", {"report": True}).json["periods"][0]
         self.assertEqual(data["phone"]["counts"]["chat.send"], [2, 1, 1])
+        # A different browser signs in independently, without shared cookies.
+        first, headers = self.client, self.headers.copy()
+        self.client = web.app.test_client()
+        login = self.call("login", {"name": "alpha", "password": "test password long enough"})
+        self.headers["X-Session"] = login.json["csrf"]
+        self.assertNotEqual(self.headers["X-Session"], headers["X-Session"])
+        batch = [["phone", "chat.send", 3, 0], ["wide", "chat.send", 7, 2]]
+        self.assertEqual(self.call("usage", {"batch": batch}).status_code, 200)
+        self.client, self.headers = first, headers
+        data = self.call("usage", {"report": True}).json["periods"][0]
+        self.assertEqual(data["phone"]["counts"]["chat.send"], [5, 1, 1])
+        self.assertEqual(data["wide"]["counts"]["chat.send"], [7, 1, 2])
         self.call("logout", {})
         self.login("beta")
         self.assertFalse(self.call("profile").json["usage"])
@@ -594,6 +606,10 @@ class Home(unittest.TestCase):
                             ["phone", "term.links", 5, 5],
                             ["phone", "term.larger", 0, 0],
                             ["phone", "term.lock", 0, 0],
+                            ["phone", "term.direct", 100, 100],
+                            ["phone", "usage.layout", 100, 100],
+                            ["wide", "key.dollar", 0, 0],
+                            ["wide", "key.slash", 5, 0],
                             ["phone", "/compact", 1, 0],
                             ["phone", "pair.termRecent", 1, 0],
                         ],
@@ -613,6 +629,13 @@ class Home(unittest.TestCase):
             self.assertIn("hold + to open Recent", tips)
             self.assertIn("Larger text", tips)
             self.assertNotIn("Lock", tips)
+            self.assertNotIn("Direct input", tips)
+            self.assertNotIn("Layout", tips)
+            self.assertIn("Links", tips)
+            self.assertNotIn("Dollar sign", tips)
+            wide = " ".join(previous["wide"]["tips"])
+            self.assertIn("Dollar sign", wide)
+            self.assertIn("Slash", wide)
             usage.weekly(root, monday + timedelta(days=36))
             with usage.database(root) as db:
                 for table in ("weeks", "counts"):
@@ -633,6 +656,10 @@ class Home(unittest.TestCase):
             self.assertTrue(self.call("profile").json["terminal"])
             launch = self.call("terminal", {}).json["url"].split("#")[1]
             self.assertTrue((base / web.digest(launch)).exists())
+            second = self.call("terminal", {}).json["url"].split("#")[1]
+            self.assertEqual(launch.split(".")[0], second.split(".")[0])
+            self.assertNotEqual(launch, second)
+            self.assertNotIn(self.headers["X-Session"], launch)
             self.call("logout", {})
             self.assertTrue((base / "locked").exists())
             self.login("beta")

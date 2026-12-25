@@ -9,7 +9,13 @@
   },
   "Terminal input": {
     "term.attach": "Attach",
-    "term.direct": "Direct input",
+    "key.slash": "Slash (/)",
+    "key.dollar": "Dollar sign ($)",
+    "key.up": "↑",
+    "key.down": "↓",
+    "term.compose": "Draft",
+    "term.fold": "Minimize draft",
+    "term.direct": "Direct input (retired)",
     "term.insert": "Insert",
     "term.send": "Send",
     "term.menu": "Sessions",
@@ -25,13 +31,12 @@
     "key.tab": "Tab",
     "key.alt": "Alt",
     "key.stop": "Ctrl+C",
-    "key.prefix": "Prefix",
-    "key.left": "←",
-    "key.up": "↑",
-    "key.down": "↓",
-    "key.right": "→",
     "key.copy": "Copy",
     "key.paste": "Paste",
+    "key.prefix": "Prefix",
+    "key.left": "←",
+    "key.right": "→",
+    "key.shiftLeft": "Shift + Left Arrow",
     "key.history": "History"
   },
   "Terminal output": {
@@ -197,6 +202,8 @@
     "file.html": "Run report"
   },
   "Usage report": {
+    "usage.screen": "Map screen",
+    "usage.breakdown": "Control list",
     "usage.period": "Period",
     "usage.layout": "Layout",
     "usage.close": "Close"

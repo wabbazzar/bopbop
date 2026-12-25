@@ -1,5 +1,10 @@
 # BopBop tickets
 
+Use the [ticket workflow and template](pending/README.md) for new work.
+[017. Verification and release isolation](pending/017_chore_verification.md)
+records the development gates, Terminal rollout and outstanding phone check.
+The original numbered records below keep their links and test-ride decisions.
+
 2026-12-05 product pivot: [7. Tool console](007-tool-console.md) is the next
 active milestone. The approved destination is describe/type → choose a tool
 call → execute → direct result. Earlier ticket statuses remain historical

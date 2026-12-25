@@ -113,10 +113,12 @@ async def stream(req):
     try:
         first = await ws.receive_json(timeout=6)
         token = access.tickets.pop(first["ticket"], None)
+        if not token or token["expires"] < time.monotonic():
+            # A stale one-use ticket needs a new handshake, not a passkey.
+            await ws.close(code=4002)
+            return ws
         if (
-            not token
-            or token["expires"] < time.monotonic()
-            or not access.valid(token["session"])
+            not access.valid(token["session"])
             or access.digest(req.cookies.get(access.COOKIE, "")) != token["session"]["cookie"]
         ):
             await ws.close(code=4001)
@@ -224,6 +226,10 @@ async def housekeeping(app):
             access.prune()
             expire()
             try:
+                await asyncio.to_thread(library.review_buttons)
+            except (OSError, ValueError, sqlite3.Error):
+                app.logger.warning("Private button review failed")
+            try:
                 await asyncio.to_thread(library.sweep)
             except (OSError, ValueError, sqlite3.Error):
                 app.logger.warning("Private artifact cleanup or import failed")
@@ -264,7 +270,9 @@ def build():
     app.router.add_post("/artifacts", library.handle)
     app.router.add_post("/artifacts/upload", library.handle)
     for path, handler in dict(
+        entry=access.entry,
         options=access.options,
+        resume=access.resume,
         verify=access.verify,
         lock=access.lock,
         roster=mux.roster,

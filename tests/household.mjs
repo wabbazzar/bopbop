@@ -106,10 +106,25 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
       await expect(p.getByRole('button',{name:'Chat heat map'})).toBeInViewport();
       await click('Chat heat map');
       const report=p.locator('.usage-report');
-      await expect(report.locator('.usage-grid')).not.toHaveCount(0);
-      await expect(report.locator('.usage-grid div').filter({hasText:'Settings'}).first().locator('strong')).toHaveText(/^[1-9]/);
+      const map=report.locator('.hm-canvas');
+      await expect(map.locator('[data-heat="nav.settings"] strong')).toHaveText(/^[1-9]/);
+      await expect(map.locator('[data-use]')).toHaveCount(0);
       await expect(report).not.toContainText('Shared walk');
       await shot('usage');
+      await map.locator('[data-heat="chat.send"]').click();
+      await expect(report.locator('.hm-picked b')).toHaveText('Send');
+      await report.getByLabel('Map screen').selectOption('Settings');
+      await map.locator('[data-heat="settings.logout"]').click();
+      await expect(report.locator('.hm-picked b')).toHaveText('Sign out');
+      await report.getByText('All controls',{exact:true}).click();
+      await report.locator('.hm-breakdown button').filter({hasText:/^Settings/}).first().click();
+      await expect(report.getByLabel('Map screen')).toHaveValue('Chat');
+      await expect(report.locator('.hm-picked b')).toHaveText('Settings');
+      await report.getByLabel('Screen layout').selectOption('phone');
+      await expect(report.locator('.hm-picked')).toContainText('–');
+      await report.getByLabel('Map screen').selectOption('Chat');
+      await expect(map.locator('.hm-apps')).toHaveCount(0);
+      await shot('usage-phone');
       await click('Close usage');
       await p.route('https://terminal.example.com/inside?usage=1',route=>route.fulfill({
         contentType:'text/html',body:`<script>

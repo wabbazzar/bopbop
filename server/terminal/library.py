@@ -107,8 +107,16 @@ async def button_usage(req):
         raise web.HTTPBadRequest() from None
 
 
-def sweep():
+def review_buttons():
     global last_review
+    # A failed optional import must not prevent the weekly button review.
+    today = usage.day()
+    if today != last_review:
+        usage.weekly(access.STATE, today)
+        last_review = today
+
+
+def sweep():
     for path in TRANSFERS.glob("*"):
         if path.stat().st_mtime < time.time() - 86400:
             path.unlink(missing_ok=True)
@@ -118,10 +126,6 @@ def sweep():
         sync_memos(
             ROOT, Path(os.environ["TERM_MEMOS_DB"]), int(os.environ["TERM_MEMOS_OWNER"])
         )
-    today = usage.day()
-    if today != last_review:
-        usage.weekly(access.STATE, today)
-        last_review = today
 
 
 def transfer(name, data):

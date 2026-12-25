@@ -133,12 +133,29 @@ by default. Other members have no tracker or report access. Choose **Terminal** 
 shortcut, private access and its own opt-in. Closing it returns to Settings.
 Keep `buttons.db` in each service's state directory out of backups.
 
+Each service combines the owner's devices in its own server database.
+The reports group by viewport width, so rotating or resizing a browser
+can change the layout bucket. Opening a report from another device shows
+the same saved totals. No device identifier enters the usage database.
 Compare Phone (through 740 CSS pixels) and Wide over seven days or up to four
-completed Monday–Sunday weeks in Central time. Darker cells mean more uses.
-Zero means a control was visible at least once. A dot marks a new review.
+completed Monday–Sunday weeks in Central time. Pick the screen you want to
+inspect. The map recreates the layout using generic content and the shared
+control catalog. Hover, focus or tap a button to inspect its press count,
+share of presses, days seen and top-third presses without activating it.
+Blue through coral indicates increasing usage on a square-root scale.
+The peak is shared across screens for the selected layout and period,
+excluding report controls, commands and pairs. Zero means a control was
+visible without a press. A dash means there is no recorded data.
+Use **All controls** to locate a recorded button on the map. Slash commands
+and two-step actions have their own rankings. A dot marks a new review.
 The daily review timer generates the previous week's recommendations on
-Monday, with catch-up when opening the report. Suggestions are computed
-locally and leave the layout and key bindings unchanged.
+Monday, with catch-up when opening the report. The server generates
+suggestions and leaves the layout and key bindings unchanged. A control
+can be suggested for moving into More after at least three visible days
+with zero presses and 15 eligible presses across that layout. Frequent
+high reaches, repeated commands and common action pairs can suggest new
+shortcuts. Only presses and explicit submissions provide evidence for
+these suggestions. Direct terminal typing is excluded.
 
 The browser batches counts by fixed action ID, including selected pairs
 used within six seconds and presses on controls in the upper third.

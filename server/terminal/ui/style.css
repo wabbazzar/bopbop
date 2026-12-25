@@ -252,45 +252,104 @@ footer {
 #actions {
   border-top: 1px solid var(--line);
   flex: none;
+  /* Keep the fixed controls aligned with the keyboard row at every width. */
+  --columns: 6;
+  --key-gap: 4px;
+  --key-height: 44px;
+  --key-size: 13px;
 }
-#keys {
+#actions:not(.drafting) {
   display: grid;
-  grid-template-columns: repeat(14, minmax(0, 1fr));
-  gap: 4px;
-  padding: 5px 8px 1px;
+  gap: var(--key-gap);
+  padding: 5px 6px;
 }
-#keys button {
+#actions.drafting #keys {
+  display: none;
+}
+#shortcuts {
+  display: contents;
+}
+#keys,
+#actions:not(.drafting) .input {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: var(--key-gap);
   padding: 0;
-  border-radius: 9px;
-  font:
-    600 14px ui-monospace,
-    monospace;
 }
-@container (max-width: 900px) {
-  #keys {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 2px;
-    padding: 2px 4px 0;
-  }
-  #keys button {
-    min-height: 24px;
-    font-size: 12px;
-    line-height: 1;
-    border-radius: 6px;
-  }
-}
-@container (max-width: 370px) {
-  #keys button {
-    font-size: 11px;
-  }
-}
-#direct {
-  width: 40px;
+#actions:not(.drafting) button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--key-height);
   padding: 0;
-  font:
-    600 16px ui-monospace,
-    monospace;
+  border-radius: 8px;
+  font: 600 var(--key-size)/1 ui-monospace, monospace;
+  touch-action: manipulation;
 }
+#actions:not(.drafting) button:active {
+  background: #393556;
+  border-color: var(--accent);
+}
+#actions:not(.drafting) :is(#attach, #menu, #compose) {
+  color: var(--accent);
+  background-color: #242340;
+}
+#actions:not(.drafting) #attach { font-size: 20px; }
+#actions:not(.drafting) :is(#slash, #dollar) {
+  font: 600 17px/1 system-ui, sans-serif;
+}
+#actions:not(.drafting) #compose {
+  position: relative;
+  font-family: system-ui, sans-serif;
+}
+#keys [data-use="key.shiftLeft"] svg { width: 34px; }
+.arrow svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#compose.saved::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+#keys { --columns: 7; }
+#keys [data-use="key.enter"] { grid-column: span 2; }
+@container (max-width: 759px) {
+  #actions:has(#keys:not([hidden])) { --key-height: 32px; }
+}
+@container (min-width: 760px) {
+  #keys { --columns: 13; }
+  #keys [data-use="key.enter"] { grid-column: auto; }
+}
+@container (min-width: 1024px) {
+  #actions:not(.drafting):has(#keys:not([hidden])) {
+    grid-template-columns: repeat(19, minmax(0, 1fr));
+  }
+  #keys:not([hidden]) { grid-column: span 13; }
+  #actions:not(.drafting) #keys:not([hidden]) + .input { grid-column: span 6; }
+}
+@media (max-width: 740px) {
+  #actions {
+    --columns: 7;
+    --key-gap: 3px;
+    --key-size: clamp(11px, 3.2vw, 13px);
+  }
+  #actions:not(.drafting) { padding: 4px; }
+  #actions:has(#keys:not([hidden])) { --key-height: 30px; }
+  #actions:not(.drafting) .input #menu svg { width: 18px; height: 18px; }
+}
+#direct { width: 36px; padding: 0; font-size: 20px; }
 #links {
   display: grid;
   place-items: center;
@@ -474,17 +533,13 @@ main.closed aside {
     padding: 3px 4px 4px;
     gap: 4px;
   }
-  #keys:not([hidden]) + .input {
-    padding-top: 0;
-  }
-  .input #menu {
+  #actions.drafting .input #menu {
     width: 42px;
     background: transparent;
     border: none;
     padding: 0;
   }
-  .input #attach { width: 40px; }
-  .input #direct { width: 36px; }
+  #actions.drafting .input #attach { width: 40px; }
   .input #draft { padding-inline: 8px; }
   .input #insert, .input #send { padding-inline: 7px; }
   #screen {
