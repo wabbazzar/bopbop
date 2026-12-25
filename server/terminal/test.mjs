@@ -12,7 +12,9 @@ try {
     hasTouch: true,
   });
   p.setDefaultTimeout(6500);
-  p.on("pageerror", (e) => console.log("page error", e.message));
+  const errors = [];
+  const observeErrors = page => page.on("pageerror", e => errors.push(e.message));
+  observeErrors(p);
   p.on("response", (r) => {
     if (r.status() >= 400)
       console.log("status", r.status(), new URL(r.url()).pathname);
@@ -224,6 +226,7 @@ try {
     });
     mobile.setDefaultTimeout(7000);
     expect(columns()).toBe(212);
+    observeErrors(mobile);
     observeInput(mobile);
     await mobile.goto(origin);
     await mobile.locator(".row").filter({ hasText: "workshop" }).click();
@@ -355,6 +358,7 @@ try {
     viewport: { width: 1350, height: 850 },
     storageState: await p.context().storageState(),
   });
+  observeErrors(desktop);
   await desktop.goto(origin);
   await desktop.locator(".row").filter({ hasText: "workshop" }).click();
   await expect(desktop.locator("#state")).toContainText("Live");
@@ -505,6 +509,15 @@ try {
   }
   expect((await pane("atlas")).match(/hello private shell/g).length).toBe(2);
   expect(await pane("workshop")).not.toContain("hello private shell");
+  // Reconnect must neither replay dictated input nor install a second writer.
+  expect((await pane("atlas")).match(/I said it twice/g)).toHaveLength(2);
+  await p.locator(".xterm-helper-textarea").focus();
+  await p.keyboard.type("rejoined");
+  await expect.poll(() => pane("atlas")).toContain("rejoined");
+  expect((await pane("atlas")).match(/rejoined/g)).toHaveLength(1);
+  await p.keyboard.press("Enter");
+  await expect.poll(async () => (await pane("atlas")).match(/rejoined/g)?.length).toBe(2);
+  await expect(p.locator("#draft")).toBeHidden();
   await p.setViewportSize({ width: 320, height: 568 });
   await shot("narrow");
   await keyboard(p, p, 320, 568);
@@ -1020,6 +1033,7 @@ try {
   await inside.locator("#lock").click();
   await expect(inside.locator("#guide")).toContainText("signed-in BopBop");
   expect(authCalls).toHaveLength(0);
+  expect(errors, "uncaught Terminal browser errors").toEqual([]);
   console.log("Household launch without passkeys, fresh iPhone storage, replay rejection and Lock passed");
 } finally {
   await browser.close();
