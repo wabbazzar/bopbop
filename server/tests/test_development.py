@@ -129,3 +129,33 @@ def test_model_comparison_rejects_partial_changed_or_swapped_failures(tmp_path):
     original = evaluation.workspace_digest(tmp_path)
     path.write_text("changed")
     assert original != evaluation.workspace_digest(tmp_path)
+
+
+def test_approval_triggers_once_on_entry_into_ready(tmp_path):
+    import subprocess
+
+    def git(*args):
+        return subprocess.check_output(["git", "-c", "user.name=Fixture",
+                                        "-c", "user.email=fixture@example.invalid",
+                                        "-c", "commit.gpgsign=false", *args],
+                                       cwd=tmp_path, text=True).strip()
+
+    git("init", "-q")
+    path = tmp_path / "docs/tickets/pending/017_bug_example.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("Status: Proposed\n")
+    git("add", ".")
+    git("commit", "-qm", "propose")
+    base = git("rev-parse", "HEAD")
+    path.write_text("Status: Ready\nApproval: 2026-12-25 owner\n")
+    git("commit", "-qam", "approve")
+    assert tickets.newly_ready(tmp_path, base)
+    base = git("rev-parse", "HEAD")
+    path.write_text(path.read_text() + "Extra context\n")
+    git("commit", "-qam", "context")
+    assert not tickets.newly_ready(tmp_path, base)
+    path.write_text("Status: Ready\n")
+    git("add", ".")
+    path.write_text("Status: Ready\nDeployment: Pending\nAcceptance: Pending\n")
+    with pytest.raises(ValueError, match="Deployment"):
+        tickets.staged(tmp_path)

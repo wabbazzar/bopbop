@@ -6,7 +6,9 @@ result_dir = "tmp"
 worktree_dir = "tmp/worktrees"
 
 [build]
-ticket_mode = true
+# Approval builds use the read-only verification workflow. The external
+# agent queue can publish unfinished branches after a failure.
+ticket_mode = false
 ticket_trigger = "approval"
 wall_clock_sec = 3600
 forbidden_paths = [".agents/**", ".github/**", ".githooks/**", "*.db", ".env", "build/**", "server/*/build/**"]

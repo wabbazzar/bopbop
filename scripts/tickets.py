@@ -3,6 +3,8 @@
 import argparse
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1] / "docs/tickets"
 FOLDERS = {"pending": {"Proposed", "Ready", "In progress", "Verified"},
@@ -43,16 +45,46 @@ def check(root, approved=None):
                 ready.add(match[1])
             if folder == "complete" and "Pending" in fields.values():
                 raise ValueError(f"{path}: unresolved deployment or acceptance")
-    if approved and approved not in ready:
+    if approved is not None and approved not in ready:
         raise ValueError("Expected the ID of an approved Ready ticket")
     return len(seen)
+
+
+def staged(repo):
+    """Validate the index even when the worktree has additional edits."""
+    names = subprocess.check_output(["git", "ls-files", "-z", "docs/tickets"], cwd=repo)
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in names.decode().split("\0"):
+            if name.endswith(".md"):
+                target = Path(tmp) / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(subprocess.check_output(["git", "show", ":" + name], cwd=repo))
+        return check(Path(tmp) / "docs/tickets")
+
+
+def newly_ready(repo, base):
+    """Only build on entry into Ready, never for a routine ledger edit."""
+    if not re.fullmatch(r"[0-9a-f]{40}", base):
+        raise ValueError("Expected a full previous commit")
+    if base == "0" * 40:
+        return []
+    diff = subprocess.check_output(
+        ["git", "diff", "--unified=0", "--no-renames", base, "HEAD", "--",
+         "docs/tickets/pending/[0-9][0-9][0-9]*.md"], cwd=repo, text=True)
+    return [line for line in diff.splitlines() if line == "+Status: Ready"]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ready", help="Require an explicitly approved ticket ID")
+    parser.add_argument("--approved-since", help="Print true on transition to Ready since this commit")
+    parser.add_argument("--staged", action="store_true", help="Check the exact pre-commit snapshot")
     args = parser.parse_args()
     try:
-        print(check(ROOT, args.ready), "ticket records checked")
+        count = staged(ROOT.parents[1]) if args.staged else check(ROOT, args.ready)
+        if args.approved_since:
+            print("true" if newly_ready(ROOT.parents[1], args.approved_since) else "false")
+        else:
+            print(count, "ticket records checked")
     except ValueError as exc:
         parser.error(str(exc))

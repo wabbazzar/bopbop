@@ -81,6 +81,7 @@ def browsers(stage, selected, core):
     if "terminal" in selected:
         folder = stage / "server/terminal"
         term = python("TERMINAL", ROOT / "server/terminal/.venv/bin/python")
+        run(term, "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 14) else 'Terminal needs Python 3.14+')")
         run(*install, cwd=folder)
         run("npm", "run", "build", cwd=folder)
         run(term, "-B", "fixture.py", cwd=folder)
@@ -118,6 +119,9 @@ def main():
         run("bash", "-n", name)
     core = python("TEST", ROOT / "server/.venv/bin/python")
     if "core" in selected:
+        for tool in ("tmux", "vim"):
+            if not shutil.which(tool):
+                sys.exit(f"Missing {tool}, cannot verify the managed terminal")
         run(core, "-m", "pytest", "-q", "-rs", "server/tests",
             PATH=str(Path(core).parent) + os.pathsep + os.environ["PATH"])
     if selected.intersection(("pwa", "household", "terminal")):

@@ -4,5 +4,5 @@ After=bop-terminal.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -B %h/.local/share/bop-terminal/current/scripts/terminal-release.py check
+ExecStart=/usr/bin/python3 -B %h/.local/share/bop-terminal/check-release.py check
 TimeoutStartSec=60

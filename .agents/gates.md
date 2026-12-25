@@ -5,7 +5,7 @@ before editing. Start a focused branch in a clean worktree. Record the base
 commit, failing interaction and relevant baseline. Never clean someone else's
 changes or build into an installed service. Use the
 [ticket workflow](../docs/tickets/pending/README.md) for multi-step work.
-Shipyard may build an owner-approved Ready ticket. Do not merge, publish,
+Moving an approved ticket to Ready on main triggers verification. Do not merge, publish,
 restart a service or deploy on the strength of a ticket alone.
 
 ## Before merging

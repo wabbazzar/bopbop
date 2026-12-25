@@ -1,7 +1,7 @@
 # 017 — Verification and release isolation
 
-Status: In progress
-Deployment: Pending
+Status: Verified
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-25 owner request for all six development recommendations
 
@@ -32,3 +32,17 @@ on the public file tasks. An exact identifier contained a nonbreaking
 hyphen. The separate holdout pilot passed 4/4. No model default changed.
 For the test ride, dictate directly on a phone, correct a word, insert once
 and reconnect. Confirm the phrase appears once and ordinary typing resumes.
+
+The private Terminal now runs the isolated local release c23ba06.
+Its process directory and served files matched. The rollback target is
+5c89018. Both include the direct-input tests. A failed keyboard resize
+check blocked an intermediate candidate. Waiting for the actual full
+viewport before simulating the keyboard fixed the test timing. The
+independent 15-minute user timer passed its first check. Other services
+kept their installations.
+
+Shipyard skill links and gate configuration were checked locally.
+The read-only GitHub workflow runs on approval and weekly once published.
+Hosted execution remains unverified. The unattended Shipyard writer is
+disabled because its failure path can push unfinished work. Owner
+acceptance and the physical phone check remain pending.

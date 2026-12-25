@@ -20,11 +20,14 @@ permissions:
   contents: read
 jobs:
   policy:
+    outputs:
+      approved: ${{ steps.approval.outputs.approved }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -38,9 +41,16 @@ jobs:
           [[ "$TICKET" =~ ^[0-9]{3}$ ]]
           python scripts/tickets.py --ready "$TICKET"
       - run: python scripts/verify.py policy
+      - id: approval
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          approved=$(python scripts/tickets.py --approved-since "$BEFORE")
+          echo "approved=$approved" >> "$GITHUB_OUTPUT"
 
   isolated-build:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    if: needs.policy.outputs.approved == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     needs: policy
     runs-on: ubuntu-latest
     timeout-minutes: 30

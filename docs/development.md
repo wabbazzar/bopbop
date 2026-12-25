@@ -131,8 +131,8 @@ The [gate table](../.agents/gates.md) is the agent checklist. Run
 Remove `--plan` to execute. The default base is HEAD and a clean checkout
 runs all checks. Select `core`, `household`, `terminal`, `pwa`, `policy`
 or `all` to request an explicit scope. CI retains the per-interface checks.
-The verification workflow also runs the full suite weekly and on a manual
-build request for a Ready ticket and reviewed main SHA. It has read-only
+The verification workflow runs the full suite when a ticket enters Ready on main,
+weekly and on a manual build request for a Ready ticket and reviewed main SHA. It has read-only
 repository permissions. It cannot publish, deploy or accept work.
 
 Install dependencies as above. The default Python interpreters for tests
@@ -145,8 +145,12 @@ Playwright browsers first. The temporary index includes non-ignored new
 files in the leak scan. Keep scratch work under tmp/.
 
 Use [the ticket template](tickets/pending/README.md) for new tickets.
-Shipyard's approval queue considers only approved items linked to Ready
-tickets in pending/. Its dirty-checkout and busy-session checks still apply.
+The repository pre-commit hook validates staged ticket metadata and runs
+the existing privacy check. Use `python3 scripts/tickets.py --staged` to
+inspect the pending commit separately from local edits.
+Shipyard supplies the gate and writing conventions. Keep its unattended
+code writer disabled here. Its failure handler can publish a work-in-progress
+branch. Approval triggers a read-only verification build in GitHub Actions.
 The optional Shipyard installation owns runner schedules and skill links.
 Keep developer paths out of the tracked configuration. Check its integration
 with `bash "$SHIPYARD/agents/build/runner.sh" --project "$PWD" --check-config`.
@@ -178,7 +182,9 @@ switch retains the last version for `python3 scripts/terminal-release.py rollbac
 Never remove a release still used by a running pane.
 
 The check compares the process directory, override, manifest, dependency
-versions and HTTPS assets. To monitor drift, install the matching
+versions and HTTPS assets. To monitor drift, install a private copy of `scripts/terminal-release.py`
+as `~/.local/share/bop-terminal/check-release.py` so the monitor survives
+rollback to a release that predates the script. Install the matching
 `templates/household/bop-terminal-check.{service,timer}` under the user
 systemd directory, then run `systemctl --user daemon-reload` and
 `systemctl --user enable --now bop-terminal-check.timer`. Failures appear
