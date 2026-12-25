@@ -163,6 +163,11 @@ try {
     }
   };
   const keyboard = async (page, frame, width, height) => {
+    // Let Terminal record the full-height viewport after rotation. If two
+    // resizes land in one animation frame it sees only the keyboard height.
+    await expect.poll(() => frame.locator("body").evaluate(body =>
+      body.style.getPropertyValue("--height") === (visualViewport?.height || innerHeight) + "px",
+    )).toBe(true);
     await expect(frame.locator("#keys")).toBeHidden();
     await frame.locator(".xterm-helper-textarea").focus();
     await page.setViewportSize({ width, height: height - 265 });
