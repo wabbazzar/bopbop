@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the private Terminal release every fifteen minutes
+
+[Timer]
+OnStartupSec=3min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

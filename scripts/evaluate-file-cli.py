@@ -208,6 +208,21 @@ def run_group(engine, workspace, context_dir, group, model, think=None):
         yield record
 
 
+def workspace_digest(root):
+    """Catch writes through the shell as well as direct file tools."""
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob('*')):
+        name = path.relative_to(root)
+        if '.git' in name.parts:
+            continue
+        digest.update(os.fsencode(name) + b'\0')
+        if path.is_symlink():
+            digest.update(os.fsencode(os.readlink(path)))
+        elif path.is_file():
+            digest.update(path.read_bytes())
+    return digest.digest()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--model', default='gpt-oss:20b')
@@ -218,13 +233,31 @@ def main():
     parser.add_argument('--engine', type=Path, default=ROOT / 'bin/bopbop-local.py')
     parser.add_argument('--group', type=int, action='append', help='One-based group in a single suite')
     parser.add_argument('--output', type=Path, required=True, help='New JSONL trace file')
+    parser.add_argument('--holdout', type=Path, help='Private, frozen JSON array of case groups')
+    parser.add_argument('--model-id', help='Local model digest recorded by the operator')
     args = parser.parse_args()
-    suites = json.loads(CASES.read_text())
+    if args.holdout:
+        if args.group or args.suite != 'all' or args.holdout.resolve().is_relative_to(ROOT):
+            parser.error('Run the whole holdout from outside the repository')
+        if args.output.resolve().is_relative_to(ROOT):
+            parser.error('Store holdout results outside the repository')
+        suites = {'holdout': json.loads(args.holdout.read_text())}
+    else:
+        suites = json.loads(CASES.read_text())
+    os.umask(0o077)
     if args.group:
         if args.suite == 'all':
             args.suite = 'primary'
         if any(n < 1 or n > len(suites[args.suite]) for n in args.group):
             parser.error('group number is outside the selected suite')
+    plan = [(suite, case) for suite, groups in suites.items()
+            if args.suite in ('all', suite) for n, group in enumerate(groups, 1)
+            if not args.group or n in args.group for case in group]
+    if not plan or len({case['id'] for _, case in plan}) != len(plan):
+        parser.error('Empty or duplicate evaluation cases')
+    provenance = dict(model_id=args.model_id, expected=len(plan),
+                      cases_sha256=hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest(),
+                      grader_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
     engine_sha256 = hashlib.sha256(args.engine.read_bytes()).hexdigest()
     spec = importlib.util.spec_from_file_location('file_cli_engine', args.engine)
     engine = importlib.util.module_from_spec(spec)
@@ -241,11 +274,18 @@ def main():
             workspace = root / suite / 'project'
             workspace.mkdir(parents=True)
             populate(workspace, suite == 'variants')
+            original = workspace_digest(workspace)
             for number, group in enumerate(groups, 1):
                 if args.group and number not in args.group:
                     continue
                 for record in run_group(engine, workspace, root / 'context', group, args.model, args.think):
-                    print(json.dumps(dict(record, suite=suite, engine_sha256=engine_sha256)), file=report, flush=True)
+                    changed = workspace_digest(workspace) != original
+                    if changed or any(c['name'] == 'write_file' for c in record['calls']):
+                        record['issues'].append('write during read-only task')
+                    print(json.dumps(dict(record, suite=suite, engine_sha256=engine_sha256,
+                                          **provenance)), file=report, flush=True)
+                    if changed:
+                        sys.exit('Fixture mutated, refusing to grade subsequent cases')
                     print(f"{record['case']}: {', '.join(record['issues']) or 'PASS'}", flush=True)
                     total += 1
                     passed += not record['issues']

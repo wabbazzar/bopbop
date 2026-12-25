@@ -76,3 +76,12 @@ Keep user help and key hints aligned when changing controls. Update the owning
 documentation and relevant ticket when a decision or status changes. Read
 `docs/tickets/README.md` before advancing the co-driving ticket sequence; it
 records user test-ride checkpoints. The current conversation takes precedence.
+
+## Development gates
+
+Read [.agents/gates.md](.agents/gates.md) before implementation. Use
+[the ticket workflow](docs/tickets/pending/README.md) for new tickets.
+For bugs, reproduce the failure on the previous behavior and keep an
+automated regression through the actual entry point when possible.
+Use an isolated worktree and run `python3 scripts/verify.py --base <commit>`
+before handoff. Keep release evidence and physical-device acceptance separate.

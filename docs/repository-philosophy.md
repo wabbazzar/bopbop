@@ -77,3 +77,12 @@ Python dependency manifests live with their owners: `bin/requirements.txt`
 and `server/requirements*.txt`. No loose notes, screenshots, test output,
 scratch scripts, or experiment directories belong at root. Ignored dependency
 folders and the deployed `build/` remain runtime/tooling state, not source files.
+
+## Development automation
+
+Shipyard discovers project policy in `.agents/config.toml` and
+[verification gates](../.agents/gates.md). Keep shared skills, private
+work-item records, machine paths and runner configuration outside source
+control. Local skill links are ignored. New numbered tickets use
+[the lifecycle folders](tickets/pending/README.md). Original ticket links
+remain stable. Versioned release directories belong to the installation.

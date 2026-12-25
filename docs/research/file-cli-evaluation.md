@@ -127,3 +127,35 @@ The five extra checks compare facts and tool evidence. In one response the
 model copied `cedar-19` correctly in a JSON excerpt and used a nonbreaking
 hyphen in its prose. This distinction matters when copying an identifier.
 The recorded command and direct file-list response preserve the tool's text.
+
+## Comparing releases
+
+Keep the model tag, digest from `ollama list`, reasoning setting, grader
+and case set fixed when changing engine code. Use a clean worktree per
+revision and record the Git commit alongside each trace. Run the public
+battery twice before tuning. Record each failure by case even if overall
+success stays constant. Use a fresh private directory and new filenames.
+
+```sh
+python3 scripts/evaluate-file-cli.py --model-id "$model_digest" --output "$results/candidate.jsonl"
+python3 scripts/compare-evaluations.py "$results/candidate.jsonl" --baseline "$results/baseline.jsonl"
+```
+
+The evaluator exits nonzero for any failed case. Compare completed runs
+even when the baseline has known failures. The comparison blocks partial
+runs, mixed provenance, changed cases or grader, newly failing cases and
+read-only tasks that write. Review failed calls, total calls, tokens and
+duration alongside correctness. Costs remain unknown without a provider
+receipt. The file snapshot detects persistent changes to the synthetic
+workspace outside .git. It cannot detect transient writes and provides no
+sandbox. Use disposable, isolated environments with no production secrets.
+Keep raw outputs private.
+
+Before changing a model default, freeze a separate JSON array of question
+groups in the same format as the primary array. Keep the questions,
+expectations and output files outside the checkout. Use only synthetic data
+from the primary workspace. Run the whole set with
+`--holdout "$results/holdout.json"` on both revisions after tuning is
+frozen. Compare these two holdout traces separately. Keep the answers out
+of tuning, rotate exposed cases and investigate changes across repetitions
+before deciding to promote. A small pilot verifies the machinery only.
