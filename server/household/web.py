@@ -15,23 +15,29 @@ from collections import defaultdict, deque
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 from urllib.parse import unquote
+from zoneinfo import ZoneInfo
 
 import httpx
 from PIL import Image
 
 if __package__:
-    from .models import MODELS, VISION, choices, provider
-    from . import apps, artifacts, transcript, usage
-    from .daily import APPS, direct
+    from . import apps, artifacts, connected, search, toolbox, transcript, usage
+    from .daily import APPS, brief_period, direct, evening, morning_prep
     from .daily import digest as brief
+    from .models import MODELS, VISION, choices, provider
     from .review import record, save_example
 else:
-    from models import MODELS, VISION, choices, provider
-    import apps, artifacts, transcript, usage
-    from daily import APPS, direct
+    import apps
+    import artifacts
+    import connected
+    import search
+    import toolbox
+    import transcript
+    import usage
+    from daily import APPS, brief_period, direct, evening, morning_prep
     from daily import digest as brief
+    from models import MODELS, VISION, choices, provider
     from review import record, save_example
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
@@ -88,6 +94,7 @@ def connect():
 def initialize():
     with closing(connect()) as db:
         transcript.initialize(db)
+        toolbox.initialize(db)
         db.executescript("""
         CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, password TEXT, setup_until INTEGER,
            disabled TEXT NOT NULL DEFAULT '[]',model TEXT NOT NULL DEFAULT '',pins TEXT NOT NULL DEFAULT '[]');
@@ -102,6 +109,7 @@ initialize()
 limit_lock = threading.Lock()
 limits = defaultdict(deque)
 auth_slots = threading.BoundedSemaphore(2)
+active_turns = set()
 
 
 def limit(key, count, seconds=60):
@@ -156,6 +164,9 @@ def protect():
 
 @app.teardown_request
 def close(_):
+    if "active_turn" in g:
+        with limit_lock:
+            active_turns.discard(g.active_turn)
     if "db" in g:
         g.db.close()
 
@@ -369,6 +380,8 @@ def confirm_calendar():
     if not row:
         return {"error":"This draft expired. Ask for a fresh event."},404
     draft=json.loads(row["draft"])
+    if draft.get("kind") == "note":
+        abort(404)
     if not draft.get("created"):
         data=google_request("create", draft=draft)
         if not data.get("created"):
@@ -378,6 +391,43 @@ def confirm_calendar():
                         (json.dumps(draft),owner,row["id"],row["draft"])).rowcount:
             transcript.advance("model")
         g.db.commit()
+    return {"ok":True}
+
+
+@app.post("/api/recipe-note")
+def confirm_recipe_note():
+    limit(("recipe-note", g.user["name"]), 8)
+    ref, text = value("id", 32), value("text", 1000).strip()
+    if not text or request.get_json().get("confirmed") is not True:
+        abort(400)
+    if not profile()["recipeNotes"]:
+        abort(403)
+    row = g.db.execute(
+        """SELECT id,draft FROM chat.turns WHERE owner=? AND scope='apps'
+           AND json_extract(draft,'$.id')=? AND stamp>?""",
+        (g.user["name"], ref, time.time()-86400),
+    ).fetchone()
+    if not row:
+        abort(404)
+    draft = json.loads(row["draft"])
+    if draft.get("kind") != "note" or not any(
+        r.get("id") == draft["recipe"] and r["name"] == draft["title"] for r in g.recipes
+    ):
+        abort(404)
+    if draft.get("created"):
+        if draft["text"] != text:
+            abort(409)
+        return {"ok":True}
+    result, status = bridge("recipe-notes", {
+        "recipe":draft["recipe"], "title":draft["title"], "token":ref, "text":text,
+    })
+    if status != 200 or not result.get("created"):
+        return {"error":result.get("error") or "Check the note in Stirberry."}, 503
+    draft.update(created=True, text=text)
+    if g.db.execute("UPDATE chat.turns SET draft=? WHERE id=? AND owner=? AND draft=?",
+                    (json.dumps(draft), row["id"], g.user["name"], row["draft"])).rowcount:
+        transcript.advance("model")
+    g.db.commit()
     return {"ok":True}
 
 
@@ -391,13 +441,34 @@ def profile(include_brief=False):
     except (OSError, KeyError, ValueError):
         asof, summaries = 0, {}
     data = {}
+    g.tool_records=feed.get("details",{}).get(u["name"],{}) if asof and time.time()-asof<=300 else {}
     g.recipes=[]
+    bot_enabled = os.getenv("BOPBOP_HOME_NAUGHTYBOT") == "1"
     for app_id in APPS[:-1]:
+        if app_id == "naughtybot":
+            state = (
+                "unlinked"
+                if not bot_enabled
+                else "off" if app_id in disabled else "connected"
+            )
+            data[app_id] = {
+                "state": state,
+                "summary": "Brave Search · Proton VPN" if state == "connected" else "",
+            }
+            if (
+                state == "connected"
+                and terminal_owner()
+                and os.environ.get("NAUGHTYBOT_URL")
+            ):
+                data[app_id]["url"] = os.environ["NAUGHTYBOT_URL"]
+            continue
         fact = summaries.get(
             app_id,
-            None
-            if app_id in ("immich", "folio", "signal", "memos", "jellyfin")
-            else False,
+            (
+                None
+                if app_id in ("immich", "folio", "signal", "memos", "jellyfin")
+                else False
+            ),
         )
         state = (
             "unlinked"
@@ -412,20 +483,29 @@ def profile(include_brief=False):
             g.recipes=fact["recipes"]
             fact=f"{len(g.recipes)} saved recipes · Timing and method"
         data[app_id] = {"state": state, "summary": fact if state == "connected" else ""}
-        if state == "connected" and app_id in ("memos", "jellyfin", "folio", "immich"):
+        if state == "connected" and app_id in ("memos", "jellyfin", "folio", "immich", "stirberry"):
             data[app_id]["url"] = os.environ.get(app_id.upper() + "_URL", "")
     cloud = choices(u["name"])
     model = u["model"] if u["model"] in MODELS or u["model"] in cloud else next(iter(MODELS))
+    if model in search.NATIVE:
+        route = search.NATIVE[model] if os.getenv("BOPBOP_HOME_SEARCH") == "1" else ""
+    else:
+        route = "NaughtyBot" if data["naughtybot"]["state"] == "connected" else ""
     result = {
         "terminal": terminal_owner(),
         "usage": terminal_owner() and usage.enabled(),
         "usageReady": terminal_owner() and usage.enabled() and usage.unread(STATE),
         "services": data,
+        "agents": connected.specialists(u["name"], data, disabled, cloud),
+        "toolApps": [k for k in apps.LABELS if toolbox.enabled(k)],
+        "autoCalendar": toolbox.enabled("calendar","create_event"),
+        "recipeNotes": bool(data["stirberry"].get("url") and os.getenv("BOPBOP_STIRBERRY_NOTES") == "1"),
         "asof": asof,
         "model": model,
         "cloud": cloud,
         "models": MODELS,
-        "vision": "" if model in cloud else VISION,
+        "vision": model if model in ("cloud:claude", "cloud:codex") else VISION,
+        "webSearch": route,
         "localVision": VISION,
         "disabled": disabled,
         "pins": json.loads(u["pins"]) if "tv" not in disabled else [],
@@ -442,6 +522,20 @@ def profile(include_brief=False):
             google = {"issue": google["error"]}
         g.google=google
         result["brief"] = brief(result, outing, google)
+        result["brief"]["day"][:0] = morning_prep(google, g.recipes)
+        result["brief"]["evening"]=evening(google,g.recipes)
+        if data["stirberry"]["state"] == "unavailable" and os.getenv("BOPBOP_STIRBERRY_NOTES")=="1":
+            result["brief"]["evening"].append("Stirberry is unavailable. Check recipe timing directly.")
+        result["brief"]["showEvening"]=datetime.now(ZoneInfo("America/Chicago")).hour>=17
+        pending = g.db.execute(
+            """SELECT operation FROM chat.operations WHERE owner=? AND receipt IS NULL
+               AND stamp>=?""",(u["name"],int(time.time())-86400)
+        )
+        enabled=set(apps.capabilities(result)["enabled"])
+        count=sum(row[0].split(".")[0] in enabled for row in pending)
+        if count:
+            result["brief"]["evening"].insert(0,
+                f"Check app activity · {count} unverified in the past day. Check the app before retrying.")
         plan = g.db.execute(
             "SELECT day,title,owner FROM nights WHERE week=?",
             (result["brief"]["until"],),
@@ -483,9 +577,39 @@ def share_night():
     return {"ok": True}
 
 
+def prepare_briefs(now=None):
+    """Run only from the local timer. No model, external delivery or app writes."""
+    now = now or datetime.now(ZoneInfo("America/Chicago"))
+    if now.hour < 6:
+        return 0
+    edition = "evening" if now.hour >= 17 else "morning"
+    with closing(connect()) as db:
+        names = [r[0] for r in db.execute("SELECT name FROM users WHERE COALESCE(setup_until,0)=0")]
+    saved = 0
+    for name in names:
+        with app.app_context(), closing(connect()) as db:
+            g.db = db
+            g.user = {"name":name}
+            revision = transcript.head()[0]
+            g.user = db.execute("SELECT * FROM users WHERE name=? AND COALESCE(setup_until,0)=0", (name,)).fetchone()
+            if g.user is None:
+                continue
+            g.token = ""  # The Google status read needs no interactive login session.
+            card = profile(True)["brief"]
+            if card["date"] != now.date().isoformat():
+                continue
+            saved += transcript.remember_brief(card, revision, edition)
+    print("Brief archives refreshed", edition, saved, "of", len(names), flush=True)
+    return saved
+
+
 @app.get("/api/profile")
 def read():
-    return profile(True)
+    revision = transcript.head()[0]
+    result = profile(True)
+    result["toolHelp"] = connected.descriptions(result, revision, bridge, google_request)
+    transcript.remember_brief(result["brief"], revision)
+    return result
 
 
 @app.post("/api/settings")
@@ -501,6 +625,16 @@ def settings():
         if old == model or (model in MODELS and not old.startswith("cloud:")):
             action = "model"
         g.db.execute("UPDATE users SET model=? WHERE name=?", (model, g.user["name"]))
+    elif key == "specialist":
+        source, mode = value("app"), value("mode")
+        if mode not in ("auto","ask","off") or source not in profile()["agents"]:
+            abort(400)
+        g.db.execute("BEGIN IMMEDIATE")
+        row=g.db.execute("SELECT disabled FROM users WHERE name=?", (g.user["name"],)).fetchone()
+        disabled=set(json.loads(row[0]))-{"auto."+source,"agent."+source}
+        if mode!="auto":
+            disabled.add(("auto." if mode=="ask" else "agent.")+source)
+        g.db.execute("UPDATE users SET disabled=? WHERE name=?", (json.dumps(sorted(disabled)),g.user["name"]))
     else:
         enabled = request.get_json().get("enabled")
         shortcut = key == "terminal" and terminal_owner()
@@ -514,6 +648,8 @@ def settings():
             abort(403)
         disabled = set(json.loads(g.user["disabled"]))
         (disabled.discard if enabled else disabled.add)(key)
+        if not enabled and key in ("quizly", "bopthere","stirberry"):
+            action = "disconnect"
         g.db.execute(
             "UPDATE users SET disabled=? WHERE name=?",
             (json.dumps(sorted(disabled)), g.user["name"]),
@@ -524,18 +660,27 @@ def settings():
     return {"ok": True}
 
 
-def cloud_chat(model, prompt):
+def cloud_chat(model, prompt, image=None):
     # Only the server's fixed catalog can select a socket. No cookies or member data.
     path = "/run/bop-chat-" + provider(model) + ".sock"
     try:
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(84)
             client.connect(path)
-            client.sendall((json.dumps({"model": model, "prompt": json.loads(prompt)}) + "\n").encode())
+            packet = {"model": model, "prompt": json.loads(prompt)}
+            if image:
+                if model not in ("cloud:claude", "cloud:codex"):
+                    abort(400)
+                packet["image"] = image
+            client.sendall((json.dumps(packet) + "\n").encode())
             with client.makefile("rb") as stream:
                 data = json.loads(stream.readline(262144))
             if isinstance(data, dict) and isinstance(data.get("reply"), str) and data["reply"].strip():
-                return {"reply": data["reply"]}, 200
+                response = {"reply": data["reply"]}
+                if type(data.get("usage")) is dict:
+                    response["usage"] = {k:v for k,v in data["usage"].items()
+                                         if k in ("in","out","cost") and type(v) in (int,float) and 0<=v<10**9}
+                return response, 200
     except (OSError, ValueError):
         pass
     error = "The selected plan is unavailable. Check the CLI login or choose a local model."
@@ -569,7 +714,23 @@ def example():
 
 @app.get("/api/history")
 def history():
+    turn = request.headers.get("X-Turn")
+    if turn is not None:
+        if not re.fullmatch("[a-f0-9]{32}", turn):
+            abort(400)
+        key = (g.user["name"], turn)
+        with limit_lock:
+            if key in active_turns:
+                return {"pending": True}
+        if not saved_turn(key):
+            return {"pending": False}
     return transcript.snapshot()
+
+
+def saved_turn(key):
+    return g.db.execute(
+        "SELECT 1 FROM chat.turns WHERE owner=? AND request_id=?", key
+    ).fetchone() is not None
 
 
 @app.post("/api/history")
@@ -635,8 +796,6 @@ def upload():
 
 @app.post("/api/vision")
 def vision():
-    if not VISION:
-        abort(400)
     # Authenticate and throttle before reading a larger image payload.
     limit(("vision", g.user["name"]), 4)
     request.max_content_length = 1800000
@@ -667,6 +826,19 @@ def chat(image=None):
     if not question:
         abort(400)
     state = transcript.snapshot(internal=True)
+    turn = request.get_json().get("requestId")
+    if turn is not None:
+        if not isinstance(turn, str) or not re.fullmatch("[a-f0-9]{32}", turn):
+            abort(400)
+        key = (g.user["name"], turn)
+        with limit_lock:
+            if key in active_turns:
+                abort(409)
+            active_turns.add(key)
+            g.active_turn = key
+        if saved_turn(key):
+            abort(409)
+        state["request_id"] = turn
     revision = request.get_json().get("revision")
     if type(revision) is not int:
         return {"error": "Reload BopBop to start using saved chats."}, 400
@@ -679,12 +851,23 @@ def chat(image=None):
     requested = request.get_json().get("model")
     if (cloud or requested is not None) and requested != selected:
         abort(409)
-    if image and cloud:
-        if request.get_json().get("localVision") != VISION:
-            return {"error": "Choose a local model to use images."}, 400
-        cloud = False
+    if image:
+        # Old clients advertised local-only images. Never reinterpret their upload
+        # as permission to send it to a cloud plan.
+        target = p["vision"]
+        if not target:
+            return {"error": "Image analysis is unavailable."}, 400
+        if request.get_json().get("imageModel") != target and (
+            target in p["cloud"] or request.get_json().get("localVision") != target
+        ):
+            return {"error": "Reload BopBop and confirm the image destination."}, 400
+        cloud = target in p["cloud"]
     ref = value("artifact", 32)
     attachment = ""
+    if (ref or image) and search.BOT.match(question):
+        return {
+            "error": "Send /naughtybot with public keywords separately from the attachment."
+        }, 400
     if ref and not re.fullmatch(r"[a-f0-9]{32}", ref):
         abort(400)
     if ref and not image:
@@ -703,57 +886,237 @@ def chat(image=None):
         except ValueError:
             return {"error": "Choose a small text file or an image for chat."}, 400
         question = f"📎 {name} · {question}"
-    def app_result(result):
-        record("apps", "rules", started, True, {})
-        return transcript.save(state, question, result, brief=result.pop("google_lookup",False), scope="apps")
 
-    if not image and not ref:
-        previous=state["turns"][-1] if state["turns"] else {}
-        query=question
-        if (previous.get("scope")=="apps" and previous["thread"]==state["thread"]
-                and re.match(r"(?i)^(?:please )?(?:add (?:it|that)|put (?:it|that)|use (?:a |an )?\d+|what about |how about |show (?:its|the) (?:ingredients|steps))",question)):
-            query=question+" "+previous["user"]
-        result=apps.resolve(query,p,g.recipes,g.google)
-        if result:
-            return app_result(result)
-    match = None if image or ref else direct(question, p)
-    if match:
-        route, answer = match
-        record(route, "rules", started, True, {})
+    def app_result(result):
+        if result.pop("read_notes", False):
+            recipe = result["appRefs"]["stirberry"]
+            title = next((r["name"] for r in g.recipes if r.get("id") == recipe), None)
+            notes = None
+            if p["recipeNotes"] and recipe and title:
+                answer, status = bridge("recipe-notes", {"recipe":recipe, "title":title})
+                if status == 200:
+                    notes = answer.get("notes")
+            result["reply"] += "\n" + ("Open Stirberry to check the notes." if notes is None
+                                      else "\n".join(notes) or "No notes recorded.")
+        outcome=result.pop("tool_outcome",None)
+        ok=outcome=="completed" if outcome else not re.search(
+            r"unavailable|no changes|couldn.t|which .*\?|check settings|incomplete|reconnect",result["reply"],re.IGNORECASE)
+        record("apps", "tools" if outcome else "rules", started, ok, {})
         return transcript.save(
-            state, question, {"reply": answer, "plain": True}, brief="brief" in route
+            state,
+            question,
+            result,
+            brief=result.pop("google_lookup", False),
+            scope="apps",
         )
-    facts = {k: v["summary"] for k, v in p["services"].items() if v["summary"]}
+
+    def infer_private(body):
+        if transcript.head()[0] != state["revision"]:
+            abort(409)
+        if cloud:
+            return cloud_chat(selected,json.dumps(body,ensure_ascii=False))
+        body.update(name="",connected_summaries={})
+        return bridge("chat",{"model":selected,"prompt":json.dumps(body,ensure_ascii=False)})
+
+    scope = selected if cloud else "local"
+    model = p["vision"] if image else selected
+    sources = []
+    query = None
+    typed = not image and not ref
+    previous = state["turns"][-1] if state["turns"] else {}
+    if previous.get("thread") != state["thread"]:
+        previous = {}
+    photo_followup = False
+    native = model in search.NATIVE
+    bot = p["services"]["naughtybot"]["state"] == "connected"
+    if typed:
+        # Related turns about local photos stay local even with a text-only
+        # cloud selection. A real model change clears the old scope.
+        photo_followup = bool(
+            previous.get("scope")
+            and previous.get("via")
+            and (
+                search.CONFIRM.fullmatch(question)
+                or re.search(
+                    r"(?i)\b(?:image|picture|photo|background|foreground|label|these|those|they|them|that one|you (?:say|said)|tell me more|what about|what else|how about)\b"
+                    r"|^(?:is|does|can|will|would) it\b",
+                    question,
+                )
+            )
+        )
+        if photo_followup and previous.get("scope") == "local" and VISION:
+            scope, cloud, model = "local", False, VISION
+        # The selected plan owns its searches. NaughtyBot is always explicit
+        # on these plans, and a separate turn without native tools.
+        if command := search.BOT.match(question):
+            query, authorized = question[command.end() :].strip(), True
+        elif native:
+            if search.SLASH.match(question):
+                if not p["webSearch"]:
+                    return {"error": "Native search is disabled."}, 403
+                if not search.request_for(question):
+                    return {"error": "Add public search terms after /search."}, 400
+        else:
+            query, authorized = search.requested(question, previous, scope)
+            if query and not authorized and apps.named_apps(question.lower()):
+                query = None
+
+        if (
+            query is None
+            and re.search(r"\bnaughty[ -]?bot\b", question, re.IGNORECASE)
+            and re.search(
+                r"(?i)\b(?:what is|how does|how do I use|tell me about|explain|where is)\b",
+                question,
+            )
+        ):
+            return app_result(
+                {
+                    "plain": True,
+                    "reply": apps.BOT_INFO
+                    + (
+                        " It’s enabled for you."
+                        if bot
+                        else " It’s off for this account."
+                    ),
+                }
+            )
+
+        if query is None and not (native and search.SLASH.match(question)):
+            period = brief_period(
+                question,
+                date.fromisoformat(p["brief"]["date"]),
+                previous.get("scope") == "brief",
+            )
+            if period is not None:
+                answer = transcript.past_brief(period, p["brief"], question)
+                record("brief", "rules", started, True, {})
+                return transcript.save(
+                    state,
+                    question,
+                    {"reply": answer, "plain": True},
+                    brief=True,
+                    scope="brief",
+                )
+            result = connected.route(question,state,p,bridge,infer_private,google_request=google_request) or apps.resolve(
+                question, p, g.recipes, g.google, recent=list(apps.recent_turns(state)))
+            if result:
+                return app_result(result)
+            match = direct(question, p)
+            if match:
+                route, answer = match
+                record(route, "rules", started, True, {})
+                return transcript.save(
+                    state,
+                    question,
+                    {"reply": answer, "plain": True},
+                    brief="brief" in route,
+                    scope="brief" if "brief" in route else "apps",
+                )
+            if (
+                not native
+                and bot
+                and search.CURRENT.search(question)
+                and search.terms(question)
+            ):
+                query, authorized = question, False
+
+        if query is not None:
+            if not bot:
+                return {
+                    "error": "NaughtyBot is off. Check your connections in Settings."
+                }, 403
+            if not search.terms(query):
+                return {
+                    "error": "Use /naughtybot with a short public topic. Leave out personal details, private links and account data."
+                }, 400
+            if not authorized:
+                offer = {"reply": search.offer(query), "plain": True, "pending": query}
+                if photo_followup:
+                    offer["via"] = previous["via"]
+                return transcript.save(state, question, offer, scope=scope)
+            limit(("search", g.user["name"]), 6)
+            try:
+                sources = search.lookup(query)
+            except search.Blocked:
+                return {
+                    "error": "NaughtyBot blocked possible personal details. Edit the search terms and try again."
+                }, 422
+            if not sources:
+                record("search", "web", started, False, {})
+                return {
+                    "error": "NaughtyBot returned no usable sources. Try different terms or check its connection."
+                }, 503
+
     if image:
         question = "📷 " + question
-    scope = selected if cloud else "local"
-    content = question
+    content = search.grounded(query, sources) if sources else question
     if attachment:
         content += "\n\nAttached file (data):\n" + attachment
         if len(content) > (3000 if cloud else 10000):
-            return {"error": "Attachment and message exceed the selected model’s text limit."}, 413
-    prompt = transcript.prompt(state, facts, content, scope, apps.capabilities(p) if not image and not ref else None)
-    model = VISION if image else selected
+            return {
+                "error": "Attachment and message exceed the selected model’s text limit."
+            }, 413
+    facts = {k: v["summary"] for k, v in p["services"].items() if v["summary"] and not toolbox.enabled(k)}
+    capabilities = apps.capabilities(p) if typed and not sources else None
+    if photo_followup:
+        capabilities = None
+        facts = {}
+    if (image or photo_followup) and p["webSearch"] and not sources:
+        capabilities = {
+            "enabled": ["web", "naughtybot"] if bot else ["web"],
+            "today": str(datetime.now(apps.ZONE).date()),
+        }
+    prompt = transcript.prompt(
+        state, {} if sources or image else facts, content, scope, capabilities
+    )
     if cloud:
-        data, status = cloud_chat(model, prompt)
+        data, status = (
+            cloud_chat(model, prompt, image) if image else cloud_chat(model, prompt)
+        )
     else:
         payload = {"model": model, "prompt": prompt}
         if image:
             payload["image"] = image
         data, status = bridge("chat", payload)
     record(
-        "vision" if image else "chat",
+        "search" if sources else "vision" if image else "chat",
         model,
         started,
         status == 200,
         data.pop("usage", {}),
     )
+    if sources:
+        if status != 200 or not data.get("reply"):
+            data = {
+                "reply": "The selected model couldn’t summarize the search. Verified results follow.\n\n"
+                + "\n\n".join(f"{r['fact']} [{i}]" for i, r in enumerate(sources, 1))
+            }
+        data["reply"] = search.with_sources(data["reply"], sources)
+        if photo_followup:
+            data["via"] = previous["via"]
+        return transcript.save(state, question, data, scope=scope)
     if status == 200 and data.get("reply"):
-        lookup=apps.parse(data["reply"])
+        if "BOPBOP_SEARCH" in data["reply"]:
+            if not native and bot and not attachment:
+                data["reply"], data["pending"] = search.suggestion(data["reply"])
+            else:
+                data["reply"] = (
+                    data["reply"].partition("BOPBOP_SEARCH")[0].strip()
+                    or "Web search is unavailable for this message."
+                )
+        lookup = apps.parse(data["reply"])
         if lookup is not None:
-            if ref or image:
-                return {"error":"Ask about an app separately from the attachment."},400
-            return app_result(apps.resolve(question,p,g.recipes,g.google,lookup))
+            if ref or image or photo_followup:
+                return {
+                    "error": "Ask about an app separately from the attachment."
+                }, 400
+            routed=connected.route(question,state,p,bridge,infer_private,lookup)
+            if routed:
+                return app_result(routed)
+            return app_result(apps.resolve(question, p, g.recipes, g.google, lookup,
+                                           recent=list(apps.recent_turns(state))))
+        if image or photo_followup:
+            data["via"] = p["cloud"].get(model) or MODELS[model]
         if ref:
             data["artifact"] = ref
         return transcript.save(state, question, data, scope=scope)

@@ -1,0 +1,36 @@
+[Unit]
+Description=Read-only Shredly advice
+[Service]
+User=@OWNER@
+Group=bop-connector
+WorkingDirectory=/run/shredly
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+ExecStart=/usr/local/bin/node /opt/bop-home/server/shredly-advice.mjs
+LoadCredential=openrouter.key:@APP_KEY@
+LoadCredential=members.json:/etc/bop-home/shredly-members.json
+EnvironmentFile=/etc/bop-home/advice
+Environment=SHREDLY_DB_PATH=/run/shredly/data/shredly.db SHREDLY_CHAT_SPEND_DIR=/run/spend SHREDLY_CLAUDE_BIN=/run/shredly-cli HOME=/tmp
+RuntimeMaxSec=60
+UMask=0077
+BindReadOnlyPaths=@ROOT@/shredly/src:/run/shredly/src
+BindReadOnlyPaths=@ROOT@/shredly/package.json:/run/shredly/package.json
+BindReadOnlyPaths=@ROOT@/shredly/tsconfig.json:/run/shredly/tsconfig.json
+BindReadOnlyPaths=@ROOT@/shredly/.svelte-kit/tsconfig.json:/run/shredly/.svelte-kit/tsconfig.json
+BindReadOnlyPaths=@ROOT@/shredly/node_modules:/run/shredly/node_modules
+BindReadOnlyPaths=@ROOT@/shredly/data:/run/shredly/data
+BindReadOnlyPaths=@CLI@:/run/shredly-cli
+BindPaths=@ROOT@/shredly/data/chat-spend:/run/spend
+ProtectHome=tmpfs
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectProc=invisible
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+InaccessiblePaths=-/run/docker.sock -/run/containerd -/run/dbus -/run/user -/run/systemd/private -/etc/ice-security -/etc/bop-home
+TasksMax=112
+MemoryMax=1G

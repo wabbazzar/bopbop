@@ -1,23 +1,33 @@
 # Architecture and maintenance
 
+The [personal assistant product draft](personal-assistant.md) records the
+proposed direction for household app use, memory and delegation.
+
 BopBop is one personal agent with several interfaces. Coding is a capability
 of the CLI and private agent. Keep each interface's authority explicit.
 
 - The CLI and tool console share native inference with the household bridge.
   The CLI owns the tool loop. The bridge requests a structured reply with no
-  tools and receives only the member's bounded prompt and optional image.
+  tools and receives the member's bounded prompt and optional image.
+  Separate bridge routes handle legacy note reviews and scoped cookbook tools.
 - Signal and the private browser share server settings and the runner. Its
   Ollama harness uses the native loop. Claude Code and Codex run as wrappers.
 - Household chat has separate accounts, history and deployment. The owner can
-  launch this checkout's CLI behind a separate private terminal origin and
-  passkey. Household chat cannot open a shell or call the private gateway.
+  launch this checkout's CLI behind a private terminal origin and
+  Tailscale owner check. The default requires a passkey. Household login
+  mode requires a fresh owner launch to establish a terminal session. Household chat cannot open a shell or call the private gateway.
   Cloud chat for explicitly enabled members uses independent socket-activated workers.
   Each receives one bounded text request and one provider credential. Claude
-  and Codex run in empty temporary directories with tools disabled. OpenRouter
+  and Codex run in empty temporary directories. Ordinary Chat can enable
+  native search. Private result turns have web tools disabled. OpenRouter
   checks the zero-retention catalog before it can send text.
   Household app requests are resolved by the web worker against the current
-  member's sources. A model can suggest a lookup or a calendar draft. Only
-  the separate Google worker can insert an explicitly confirmed draft.
+  member's sources. Legacy lookups return direct answers. The optional
+  [household tool pilot](pwa.md#household-tool-pilot) uses `connected.py`
+  for intent and app adapters, `toolbox.py` for validated calls and receipts,
+  and the isolated `connector.py` worker for account-bound MCP access. Models
+  can propose scoped reads. Only server-resolved requests can execute writes.
+  The Google worker alone inserts personal events with a separate grant.
 
 Build and test all interfaces from this repository. Install the household
 workers and static output separately as described in [the PWA guide](pwa.md).
@@ -39,7 +49,7 @@ Never point both origins at one API or build directory.
 | `bin/bopbop_inspector.py`, `bin/bopbop_shell.py` | Bounded evidence snapshots and native shell pane lifecycle | Managed terminal |
 | `bin/bopbop_completion.py`, `bin/bopbop_completion.vim` | Bounded local completion transport and ordinary Vim ghost UI, independent of the agent loop | Native Vim package; see [completion](vim-completion.md) |
 | `server/` | Signal and browser API, backend selection, durable sessions and settings | `bopbop run`, systemd service |
-| `server/household/`, `src/household/` | Member chat, summaries, connectors, TV control and local inference bridge | [Household app](pwa.md#household-app) |
+| `server/household/`, `src/household/` | Member chat, personal brief archive, scoped image routing, native and NaughtyBot web search, connectors, TV control and local inference bridge | [Household app](pwa.md#household-app) |
 | `server/terminal/` | Owner-only browser terminal and CLI launcher | [Private terminal](household-terminal.md) |
 | `src/routes/`, `src/lib/`, `static/` | Private browser routes and shared components and assets | `bopbop web` |
 | `templates/`, `packs/` | User context templates and installable capabilities | `bopbop init`, `bopbop pack` |

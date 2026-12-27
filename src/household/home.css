@@ -111,6 +111,9 @@ dialog textarea.sample{display:block;width:100%;padding:10px;min-height:100px;bo
 .settings-grid .row div{line-height:1.25}
 .settings-grid .row b{font-size:0.9375rem}
 .settings-grid .row p{font-size:0.8125rem;margin-top:1px}
+.settings-grid .specialist{padding:10px 0 14px 47px;border-bottom:1px solid var(--line)}
+.settings-grid .specialist label{font-size:.875rem;font-weight:600}
+.settings-grid .specialist select{display:block;width:100%;min-height:44px;margin:6px 0}
 .settings-grid .row i{width:36px;height:36px}
 .settings-grid .row:first-of-type{margin-top:7px}
 .settings-grid [role=switch]{flex:none;position:relative;width:51px;height:44px;border:0;padding:0;background:none;box-shadow:none}
@@ -171,6 +174,8 @@ nav button{white-space:nowrap}
 .calendar-draft a{display:block;font-weight:650;padding:10px 0}
 .calendar-draft .link{min-height:0;padding:0;font-size:inherit;text-decoration:underline}
 .calendar-draft small{color:var(--muted)}.calendar-draft .primary{margin-top:6px}
+.calendar-draft textarea{width:100%;min-width:0;min-height:5.5em;padding:10px;resize:vertical;line-height:1.4}
+.app-source{display:block;width:fit-content;padding:12px 0 4px;font-size:.94rem}
 .stirberry{background:#ffdee9;color:#9d3153}
 
 .conversation .question, .conversation article {

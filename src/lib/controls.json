@@ -84,6 +84,7 @@
     "chat.brief": "Morning brief",
     "chat.view": "View attachment",
     "chat.confirm": "Review event",
+    "chat.note": "Save recipe note",
     "chat.calendar": "Open Calendar",
     "chat.enable": "Calendar settings",
     "chat.remove": "Remove file",
@@ -111,6 +112,7 @@
     "app.jellyfin": "Jellyfin",
     "app.immich": "Immich",
     "app.folio": "Folio",
+    "app.naughtybot": "NaughtyBot",
     "app.memos": "Memos",
     "app.signal": "Signal"
   },
@@ -122,6 +124,7 @@
     "setup.jellyfin": "Jellyfin",
     "setup.immich": "Immich",
     "setup.folio": "Folio",
+    "setup.naughtybot": "NaughtyBot",
     "setup.memos": "Memos",
     "setup.signal": "Signal"
   },
@@ -133,6 +136,7 @@
     "service.jellyfin": "Jellyfin",
     "service.immich": "Immich",
     "service.folio": "Folio",
+    "service.naughtybot": "NaughtyBot",
     "service.memos": "Memos",
     "service.signal": "Signal"
   },
@@ -149,6 +153,7 @@
     "settings.tv": "TV switch",
     "settings.size": "Text size",
     "settings.model": "Chat model",
+    "settings.specialist": "App advice model",
     "settings.delete": "Delete history",
     "settings.review": "Example form",
     "settings.example": "Save example"
@@ -292,6 +297,8 @@
     "/background": "/background",
     "/stop": "/stop",
     "/search": "/search",
+    "/web": "/web",
+    "/naughtybot": "/naughtybot",
     "/mention": "/mention",
     "/personality": "/personality",
     "/realtime": "/realtime",

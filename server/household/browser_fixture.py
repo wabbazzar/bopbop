@@ -13,6 +13,12 @@ from werkzeug.serving import make_server
 
 
 def bridge(route, body):
+    if route == "recipe-notes":
+        assert body["recipe"] == "gratin" and body["title"] == "Potato gratin"
+        if "text" in body:
+            assert body["text"] == "Check the crust" and len(body["token"]) == 32
+            return {"created":True},200
+        return {"notes":["Check the crust"]},200
     if route == "chat":
         mood = "winking" if json.loads(body["prompt"])["message"] == "Wink" else "alert"
         return {"reply": f"<emote>{mood}</emote>Local answer"}, 200
@@ -24,7 +30,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         dest = Path(tmp)
         os.environ.update(
-            TERM_OWNER="alpha",
+            BOPBOP_HOME_TOOLS="quizly shredly",
+            BOPBOP_HOME_AGENTS=json.dumps({"shredly":{"members":["alpha"],"route":"app-zdr","model":"Sample model","name":"Coach"}}),
+            STIRBERRY_URL="https://cookbook.example.com", BOPBOP_STIRBERRY_NOTES="1",
+            TERM_OWNER="alpha", BOPBOP_HOME_SEARCH="1", BOPBOP_HOME_NAUGHTYBOT="1",
             BOPBOP_HOME_CLOUD_MEMBERS="alpha beta",
             BOPBOP_HOME_CLOUD="claude codex openrouter",
             BOPBOP_BUTTON_USAGE="1", TERM_ORIGIN="https://terminal.example.com",
@@ -38,11 +47,18 @@ def main():
 
         web.bridge = bridge
 
-        def cloud(model, prompt):
-            assert set(json.loads(prompt)) == {"message", "prior_chat","apps"}
+        def cloud(model, prompt, image=None):
+            assert set(json.loads(prompt)) - {"apps"} == {"message", "prior_chat"}
+            if json.loads(prompt)["message"].startswith("/search "):
+                assert "web" in json.loads(prompt)["apps"]["enabled"]
+                return {"reply": "[Native page](https://example.org/native)"}, 200
+            if image:
+                assert model == "cloud:codex"
+                return {"reply": "Codex saw the image"}, 200
             return {"reply": "Cloud answer"}, 200
 
         web.cloud_chat = cloud
+        web.search.lookup = lambda q: [{"title":"Source page","url":"https://example.org/","fact":"Fixture"}]
         # Exercise callback state without using real OAuth, TV or chat credentials.
         linked = set()
 
@@ -90,13 +106,16 @@ def main():
                 if name == "alpha"
                 else None,
                 "outing": {"idea": "Dinner at the garden"} if name == "alpha" else {},
-                "stirberry":{"recipes":[{"name":"Potato gratin","time":"1 hour","date":"2026-01-01"}]} if name=="alpha" else None,
+                "stirberry":{"recipes":[{"id":"gratin","name":"Potato gratin","time":"1 hour","date":"2026-01-01"}]} if name=="alpha" else None,
                 "shredly": "Workout",
                 "bopthere": "Travel",
                 "quizly": None if name == "beta" else "Study",
             }
+        enroll(dest / "accounts.db", "cook", dest / "cook")
+        profiles["cook"] = profiles["alpha"]
         (dest / "feed").write_text(
-            json.dumps({"asof": int(time.time()), "profiles": profiles})
+            json.dumps({"asof": int(time.time()), "profiles": profiles,
+                        "details":{"cook":{"quizly":[{"id":"demo","title":"Italian","due":3}]}}})
         )
         with make_server(
             "127.0.0.1", 0, web.app, threaded=True, ssl_context="adhoc"
@@ -109,7 +128,7 @@ def main():
                     ["node", "tests/household.mjs", web.ORIGIN, tmp],
                     cwd=root,
                     check=True,
-                    timeout=90,
+                    timeout=135,
                 )
             finally:
                 server.shutdown()

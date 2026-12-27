@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+import subprocess
 import time
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -40,12 +41,13 @@ def summary(service, key, sources):
     if service == "stirberry":
         # The preview has one private cookbook. The operator explicitly maps its reader.
         (raw,) = read(path, """SELECT json_group_array(json_object(
+            'id',id,
             'name',substr(json_extract(body,'$.title'),1,120),
             'date',substr(json_extract(body,'$.date'),1,10),
             'time',substr(json_extract(body,'$.total_time'),1,180),
             'steps',json_extract(body,'$.steps'),
             'ingredients',json_extract(body,'$.ingredients')))
-            FROM (SELECT body FROM recipes ORDER BY json_extract(body,'$.date') DESC LIMIT 300)""")
+            FROM (SELECT id,body FROM recipes ORDER BY json_extract(body,'$.date') DESC LIMIT 300)""")
         rows=[]
         for item in json.loads(raw):
             lines=[]
@@ -54,7 +56,7 @@ def summary(service, key, sources):
                     row=" ".join(str(row.get(k) or "") for k in ("quantity","item"))
                 if isinstance(row,str):
                     lines.append(row.strip()[:180])
-            rows.append({"name":item["name"] or "", "date":item["date"] or "",
+            rows.append({"id":item["id"], "name":item["name"] or "", "date":item["date"] or "",
                          "time":item["time"] or "", "ingredients":lines,
                          "steps":[v[:600] for v in (item["steps"] or [])[:30] if isinstance(v,str)]})
         return {"recipes":rows}
@@ -180,15 +182,87 @@ def summary(service, key, sources):
     raise ValueError("Unknown service")
 
 
+def details(service,key,sources):
+    """Opt-in, bounded projections. Never put these records in a browser profile."""
+    path=sources[service]
+    if service=="bopthere":
+        query="""SELECT json_group_array(json_object('record',record,'title',title,'start',start,'end',finish,'arrival',arrival))
+                FROM (SELECT CAST(t.trip_id AS TEXT) record,substr(json_extract(entry_json,'$.name'),1,100) title,
+                       json_extract(entry_json,'$.startDate') start,json_extract(entry_json,'$.endDate') finish,
+                       json_extract(entry_json,'$.arrivalAtHome') arrival
+                       FROM trip_meta t JOIN trip_members m ON m.trip_id=t.trip_id
+                       WHERE m.username=? AND t.deleted=0 AND coalesce(json_extract(entry_json,'$.kind'),'trip')='trip'
+                       AND coalesce(json_extract(entry_json,'$.status'),'active')='active'
+                       AND date(json_extract(entry_json,'$.endDate'))>=date('now','-1 day') ORDER BY start,record LIMIT 101)"""
+    elif service=="quizly":
+        query="""SELECT json_group_array(json_object('id',id,'title',title,'due',due))
+                 FROM (SELECT d.id,coalesce(json_extract(d.deck_json,'$.metadata.deck_name'),json_extract(d.deck_json,'$.name'),json_extract(d.deck_json,'$.title'),d.id) title,
+                       count(c.card_id) due FROM decks d JOIN study_decks s ON s.user_id=d.user_id AND d.id=s.deck_id
+                       LEFT JOIN card_schedules c ON c.user_id=d.user_id AND d.id=c.deck_id AND datetime(c.due_at)<=datetime('now')
+                       WHERE d.user_id=? AND d.deleted=0 AND s.is_active=1 GROUP BY d.id ORDER BY title LIMIT 101)"""
+    elif service=="jellyfin":
+        query="""SELECT json_group_array(json_object('title',Name,'year',ProductionYear))
+                 FROM (SELECT Name,ProductionYear FROM BaseItems WHERE Type='MediaBrowser.Controller.Entities.Movies.Movie'
+                   AND Path LIKE '/media/movies/%' AND IsVirtualItem=0 ORDER BY DateCreated DESC LIMIT 2001)"""
+    elif service=="folio":
+        books=json.loads(Path(sources["catalog"]).read_text())["Books"]
+        rows=json.loads(read(path,"""SELECT json_group_object(key,json_extract(value,'$.pct'))
+                            FROM entries WHERE key LIKE 'pos:%'""")[0])
+        by_work={}
+        for position,pct in rows.items():
+            _,work,edition=position.split(":",2)
+            by_work.setdefault(work,[]).append((edition,pct))
+        matches=[]
+        for book in books:
+            work=str(book["Work ID"])
+            for edition,pct in by_work.get(work,[("",None)]):
+                matches.append({"title":book["Title"],"work":work,"edition":edition[:10],"progress":pct})
+                if len(matches)>=2001:
+                    return matches
+        return matches
+    elif service=="immich":
+        return json.loads(Path(sources["indicators"]).read_text())["assets"]
+    else:
+        raise ValueError
+    return json.loads(read(path,query,*(() if service=="jellyfin" else (key,)))[0])
+
+
+def study_queue(key, sources):
+    result = subprocess.run(
+        ["/usr/local/bin/node", str(Path(__file__).with_name("quizly-study.mjs")),
+         sources["quizly_server"], sources["quizly"]],
+        input=json.dumps(key), text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        check=True, timeout=8,
+    )
+    data = json.loads(result.stdout)
+    decks = data["decks"]
+    if len(decks) <= 100 and any(
+        sum(row[k] for row in decks) != data[k] for k in ("due","fresh")
+    ):
+        raise ValueError("Inconsistent study totals")
+    return (f"{data['active']} active decks · {data['ready']} due now · "
+            f"{data['due']} due this study day · {data['fresh']} new"), decks
+
+
 def export(config, dest):
     profiles = {}
+    records = {}
     for profile, mappings in config["profiles"].items():
         profiles[profile] = {}
+        records[profile] = {}
         for service, key in mappings.items():
+            detailed = service in config.get("details",{}).get(profile,[])
             try:
+                if service == "quizly" and key and config["sources"].get("quizly_server"):
+                    text, decks = study_queue(key, config["sources"])
+                    profiles[profile][service] = text
+                    if detailed:
+                        records[profile][service] = decks
+                    continue
                 profiles[profile][service] = summary(service, key, config["sources"])
             except (
                 sqlite3.Error,
+                subprocess.SubprocessError,
                 TypeError,
                 ValueError,
                 OSError,
@@ -197,8 +271,13 @@ def export(config, dest):
             ):
                 profiles[profile][service] = False
                 print("Unavailable:", service, flush=True)
+            if key and profiles[profile].get(service) and detailed:
+                try:
+                    records[profile][service]=details(service,key,config["sources"])
+                except (sqlite3.Error,KeyError,ValueError,TypeError,OSError):
+                    print("Details unavailable:",service,flush=True)
     tmp = dest.with_suffix(".new")
-    tmp.write_text(json.dumps({"asof": int(time.time()), "profiles": profiles}))
+    tmp.write_text(json.dumps({"asof": int(time.time()), "profiles": profiles,"details": records}))
     tmp.chmod(0o640)
     os.replace(tmp, dest)
 

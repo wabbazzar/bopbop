@@ -251,7 +251,7 @@ export function scene(name: string, wide: boolean, term: boolean, seen: (id: str
         panel(
           'Calendar event',
           lines + key('chat.confirm') + row(key('chat.calendar'), key('chat.enable')),
-        )
+        ) + panel('Stirberry note', lines + key('chat.note'))
       );
     case 'Private view':
       return (
@@ -286,6 +286,7 @@ export function scene(name: string, wide: boolean, term: boolean, seen: (id: str
             ...Object.keys(catalog['Connection switches']),
             'settings.terminal',
             'settings.tv',
+            'settings.specialist',
           ]),
         ) +
         '</div>'

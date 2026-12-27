@@ -1,0 +1,25 @@
+[Unit]
+Description=One public search inside NaughtyBot
+After=docker.service
+[Service]
+# Keep the Docker socket, Brave key and policy outside the web process.
+# Only JSON data goes to stdin. The command and container are operator-owned.
+Environment=NAUGHTYBOT_CONTAINER=naughty-bot-search-1
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+ExecStart=/usr/bin/docker exec -i --workdir /app ${NAUGHTYBOT_CONTAINER} python3 -B -c \
+    'import json,sys,server\ntry:\n q=json.loads(sys.stdin.buffer.readline(4096))\n print(json.dumps({"results":server.search(q)}))\nexcept server.SearchError as e:\n print(json.dumps({"status":e.status}))'
+RuntimeMaxSec=40
+TimeoutStopSec=2
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+MemoryMax=128M
+TasksMax=32
+LimitCORE=0

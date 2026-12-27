@@ -30,6 +30,28 @@ class Brief(unittest.TestCase):
         self.now = datetime(2026, 12, 21, 7, tzinfo=daily.ZONE)
         self.p["brief"] = daily.digest(self.p, {"idea": "Gallery"}, {}, self.now)
 
+    def test_brief_period(self):
+        day = self.now.date()
+        previous = date(2026, 12, 20)
+        for request in (
+            "yesterday’s brief",
+            "show my brief from Dec 20",
+            "last Sunday’s morning brief",
+        ):
+            self.assertEqual(daily.brief_period(request, day), (previous, previous))
+        self.assertEqual(
+            daily.brief_period("last week's briefs", day),
+            (date(2026, 12, 14), previous),
+        )
+        self.assertEqual(daily.brief_period("my brief on 2026-13-45", day), ())
+        self.assertIsNone(
+            daily.brief_period("give me a brief summary of yesterday's news", day)
+        )
+        self.assertIsNone(daily.brief_period("yesterday?", day))
+        self.assertEqual(
+            daily.brief_period("yesterday?", day, True), (previous, previous)
+        )
+
     def test_lookup(self):
         for q in [
             "whats our latest movie added to jellyfin?",
@@ -215,6 +237,27 @@ class Connector(unittest.TestCase):
 
 
 class ConnectedApps(unittest.TestCase):
+    def test_app_directory_and_references(self):
+        if __package__:
+            from . import apps
+        else:
+            import apps
+        profile={"services":{key:{"summary":key+" data","state":"connected"} for key in daily.APPS[:-1]},
+                 "disabled":[], "brief":{"google":{"linked":True}}}
+        google={"mail":2, "calendar":[]}
+        directory=apps.resolve("What apps can you use?",profile,[],google)["reply"]
+        for key,label in apps.LABELS.items():
+            self.assertIn(label,directory)
+            result=apps.resolve("Check "+label,profile,[],google)
+            self.assertIn(key,result["appRefs"])
+            again=apps.resolve("Tell me more",profile,[],google,recent=[
+                {"scope":"apps","user":"Check "+label,"appRefs":result["appRefs"]}])
+            self.assertIn(key,again["appRefs"])
+        recent=[{"user":"Roasted garden squash","scope":"local","thread":1}]
+        self.assertEqual(list(apps.recent_turns({"turns":recent,"thread":2})),[])
+        recent[0]["scope"]=""
+        self.assertEqual(list(apps.recent_turns({"turns":recent,"thread":1})),[])
+
     def test_scheduling_accounts_for_prep_and_ambiguity(self):
         if __package__:
             from . import apps

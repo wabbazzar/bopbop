@@ -15,6 +15,7 @@ APPS = (
     "folio",
     "memos",
     "signal",
+    "naughtybot",
     "tv",
 )
 DATE = re.compile(
@@ -201,3 +202,159 @@ def direct(q, p):
     if len(parts) > len(keys):
         keys.append("brief")
     return ("+".join(keys) or "brief", "\n".join(dict.fromkeys(parts)))
+
+
+def brief_period(question, today, following=False):
+    """Return an inclusive date range. An empty range requests clarification."""
+    text = question.casefold().replace("’", "'")
+    text=re.sub(r"\b(?:evening|tonight's) (?=brief)","morning ",text)
+    named = re.search(r"\b(?:briefs?|briefings?)\b", text)
+    if not named and not following:
+        return None
+    if not named and not re.match(
+        r"(?:and |how about |what about |show me |what was on )?(?:the )?(?:day before|yesterday|last |today|\d{4}-)",
+        text,
+    ):
+        return None
+    if (
+        named
+        and re.search(
+            r"\b(?:write|draft|prepare|make|in brief|brief (?:summary|overview|description|explanation|answer|history of)|keep it brief|legal|project|creative)\b",
+            text,
+        )
+        and not re.search(r"\b(?:morning|daily|weekly)\b", text)
+    ):
+        return None
+    yesterday = today - timedelta(days=1)
+    if "day before yesterday" in text:
+        start = yesterday - timedelta(days=1)
+    elif "yesterday" in text:
+        start = yesterday
+    elif match := re.search(r"\b(\d{4}-\d\d-\d\d)\b", text):
+        try:
+            start = datetime.fromisoformat(match[1]).date()
+        except ValueError:
+            return ()
+    elif "last week" in text:
+        end = today - timedelta(days=today.weekday() + 1)
+        return end - timedelta(days=6), end
+    elif match := re.search(r"\b(?:past|last) (\d{1,2}) (?:days?|briefs?)\b", text):
+        return today - timedelta(days=min(34, int(match[1]))), yesterday
+    elif re.search(
+        r"\b(?:past|previous|older|earlier|recent|prior|history|last|paat)\b", text
+    ):
+        if match := re.search(
+            r"\b(mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?\b", text
+        ):
+            weekday = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].index(match[1])
+            start = today - timedelta(days=(today.weekday() - weekday) % 7 or 7)
+        else:
+            return today - timedelta(days=34), yesterday
+    elif match := re.search(
+        r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (\d{1,2})(?:,? (\d{4}))?\b",
+        text,
+    ):
+        try:
+            start = datetime.strptime(
+                f"{match[1]} {match[2]} {match[3] or today.year}", "%b %d %Y"
+            ).date()
+            if start > today and not match[3]:
+                start = start.replace(year=start.year - 1)
+        except (TypeError, ValueError):
+            return ()
+    elif re.search(r"\b(?:today|this morning)\b", text) or re.fullmatch(
+        r"(?:show (?:me )?)?(?:my |the )?(?:morning |daily )?brief(?:ing)?[?!. ]*", text
+    ):
+        start = today
+    elif re.search(r"\b(?:morning|daily|weekly) brief\b", text) and not re.search(
+        r"\b(?:tomorrow|next|on|from|for)\b", text
+    ):
+        return None
+    elif named and re.search(
+        r"\b(?:my|our|morning|daily|weekly|briefs|briefings)\b", text
+    ):
+        return ()
+    else:
+        return None
+    return start, start
+
+
+def preparation(event, recipes, now):
+    """Only exact timed recipe matches can supply a deadline."""
+    if __package__:
+        from . import apps
+    else:
+        import apps
+    if event.get("status") in ("cancelled", "canceled") or "T" not in event["start"]:
+        return None
+    start = apps.event_time(event["start"])
+    name = event["name"].casefold().strip()
+    candidates = [
+        r for r in recipes if r["name"] and name in (
+            r["name"].casefold(), "dinner · " + r["name"].casefold(),
+            "dinner: " + r["name"].casefold())
+    ]
+    if (len(candidates) != 1 or start.timestamp() <= now.timestamp()
+            or start.date() > now.date()+timedelta(days=1)):
+        return None
+    recipe = candidates[0]
+    timing = recipe.get("time") or ""
+    minutes = apps.cook_minutes(timing)
+    if not minutes:
+        return None
+    prep = re.match(r"(\d{1,2})(?:[-–—]\d{1,2})? hours? to (brine|marinate|chill|soak), then", timing, re.IGNORECASE)
+    if "then" in timing.lower() and not prep:
+        return None
+    cooking = datetime.fromtimestamp(start.timestamp() - 60 * minutes, ZONE)
+    steps = []
+    if prep:
+        deadline = datetime.fromtimestamp(cooking.timestamp() - 3600 * int(prep[1]), ZONE)
+        steps.append((deadline, prep[2]))
+    steps.append((cooking, "start cooking"))
+    for when, action in steps:
+        if when.date() == now.date() and when.timestamp() >= now.timestamp():
+            target = "tomorrow" if start.date() > now.date() else "today"
+            return f"{recipe['name']} · {action} by {apps.clock(when)} CT for {apps.clock(start)} CT {target}."
+    if start.date() > now.date() and steps[0][0].timestamp() < now.timestamp():
+        return f"{recipe['name']} · Check prep before tomorrow. The planned start has passed."
+    return None
+
+
+def morning_prep(google, recipes, now=None):
+    now = now or datetime.now(ZONE)
+    if not recipes or google.get("issue") or google.get("partial"):
+        return []
+    reminders = []
+    for event in google.get("calendar") or []:
+        line = preparation(event, recipes, now)
+        if line:
+            reminders.append(line)
+    return list(dict.fromkeys(reminders))[:12]
+
+
+def evening(google, recipes, now=None):
+    """Recompute from current records on each brief load. Never send notifications."""
+    if __package__:
+        from . import apps
+    else:
+        import apps
+    now = now or datetime.now(ZONE)
+    tomorrow = now.date() + timedelta(days=1)
+    calendar = google.get("calendar")
+    if calendar is None or google.get("issue"):
+        return ["Calendar is unavailable. Check tomorrow's plans directly."]
+    if google.get("partial"):
+        return ["Calendar is incomplete. Check tomorrow's plans directly."]
+    lines = []
+    for event in sorted(calendar, key=lambda x:x["start"]):
+        if event.get("status") in ("cancelled", "canceled"):
+            continue
+        start = apps.event_time(event["start"])
+        if start.date() != tomorrow:
+            continue
+        if "T" not in event["start"] or start.hour < 10:
+            lines.append("Tomorrow · " + apps.event_label(event))
+        line = preparation(event, recipes, now)
+        if line:
+            lines.append(line)
+    return list(dict.fromkeys(lines))[:12] or ["No early events or overnight recipe prep found for tomorrow."]

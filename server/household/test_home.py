@@ -49,6 +49,9 @@ class Home(unittest.TestCase):
                 "nights",
                 "chat.turns",
                 "chat.head",
+                "chat.briefs",
+                "chat.operations",
+                "chat.evenings",
             ]:
                 db.execute("DELETE FROM " + table)
             db.commit()
@@ -243,6 +246,78 @@ class Home(unittest.TestCase):
             self.assertNotEqual(retry[0], first[0])
             self.assertLessEqual(post.call_args.kwargs["timeout"], 75)
 
+    def test_retry_empty_answer_only_once(self):
+        client = bridge.app.test_client()
+        prompt = web.json.dumps({"message":"Can you help?", "name":"", "connected_summaries":{}, "prior_chat":[]})
+        with patch.object(bridge.httpx, "post") as post:
+            post.return_value.json.side_effect = [
+                {"message": {"content": web.json.dumps({"mood": "happy", "answer": text})}}
+                for text in ["", "Yes", "", " "]
+            ]
+            for code in (200,503):
+                result = client.post("/chat", json={"prompt":prompt, "model":"gpt-oss:20b"})
+                self.assertEqual(result.status_code,code)
+            self.assertEqual(post.call_count,4)
+
+    def test_retry_malformed_local_decision_before_any_dispatch(self):
+        client = bridge.app.test_client()
+        tool = {
+            "app": "shredly",
+            "tool": "get_user_history",
+            "version": 1,
+            "arguments": {},
+            "description": "History",
+        }
+        prompt = web.json.dumps(
+            {
+                "message": "How did my workouts differ?",
+                "name": "",
+                "connected_summaries": {},
+                "prior_chat": [],
+                "tool_context": {"tools": [tool], "results": []},
+            }
+        )
+        body = {"prompt": prompt, "model": "gpt-oss:20b"}
+
+        def response(text):
+            return {
+                "message": {"content": text},
+                "prompt_eval_count": 5,
+                "eval_count": 2,
+            }
+
+        chosen = response('{"mood":"happy","answer":"shredly.get_user_history"}')
+        for malformed in (
+            response(""),
+            response('{"mood":'),
+            response("null"),
+            response('{"mood":"happy","answer":"memos.create_memo"}'),
+            dict(chosen, done_reason="length"),
+        ):
+            with patch.object(bridge.httpx, "post") as post:
+                post.return_value.json.side_effect = [
+                    malformed,
+                    chosen,
+                    malformed,
+                    malformed,
+                ]
+                result = client.post("/chat", json=body)
+                self.assertEqual(result.status_code, 200)
+                self.assertTrue(result.json["retried"])
+                self.assertEqual(result.json["usage"], {"in": 10, "out": 4})
+                self.assertEqual(
+                    web.json.loads(result.json["reply"].split("BOPBOP_TOOL ")[1]),
+                    {k: v for k, v in tool.items() if k != "description"},
+                )
+                self.assertNotIn(
+                    "memos.create_memo", str(post.call_args.kwargs["json"])
+                )
+                result = client.post("/chat", json=body)
+                self.assertEqual(result.status_code, 503)
+                self.assertNotIn("reply", result.json)
+                self.assertEqual(result.json["usage"], {"in": 10, "out": 4})
+                self.assertEqual(post.call_count, 4)
+
     def test_persistent_echo_never_enters_history(self):
         self.login()
         client = bridge.app.test_client()
@@ -340,6 +415,74 @@ class Home(unittest.TestCase):
                 [("Edited test prompt",)],
             )
 
+    @patch.dict(os.environ, STIRBERRY_URL="https://cook.example.org", BOPBOP_STIRBERRY_NOTES="1",
+                BOPBOP_HOME_CLOUD_MEMBERS="alpha", BOPBOP_HOME_CLOUD="claude codex openrouter")
+    def test_recipe_context_and_review(self):
+        self.login()
+        feed=web.json.loads((base/"feed").read_text())
+        recipe={"id":"garden","name":"Oak-smoked garden squash","date":"2026-01-01","time":"2 hours"}
+        feed["profiles"]["alpha"]["stirberry"]={"recipes":[recipe]}
+        (base/"feed").write_text(web.json.dumps(feed))
+        with patch.object(web,"bridge",return_value=({"reply":"ok"},200)) as local, patch.object(
+            web,"cloud_chat",return_value=({"reply":"ok"},200)
+        ) as plan:
+            for model in [*models.MODELS,*models.CLOUD]:
+                web.limits.clear()
+                self.call("settings",{"service":"model","model":model})
+                self.call("chat",{"message": "Oak-smoked garden squash is almost ready, when do I brown it?","model": model})
+                plan.reset_mock()
+                local.reset_mock()
+                data=self.call("chat",{"message": "Did u pull up the recipe in stirberry? Please do so- add a note for browning from refrigerator","model": model}).json
+                self.assertEqual(data["appRefs"],{"stirberry":"garden"})
+                self.assertEqual(data["draft"]["text"],"browning from refrigerator")
+                self.assertEqual(self.call("chat",{"message": "I already told u","model": model}).json["draft"]["title"],recipe["name"])
+                local.assert_not_called()
+                plan.assert_not_called()
+            ref=data["draft"]["id"]
+            body={"id":ref,"text":"Check crust","recipe":"wrong"}
+            self.assertEqual(self.call("recipe-note",body).status_code,400)
+            body["confirmed"]=True
+            self.assertEqual(self.call("calendar",body).status_code,404)
+            local.return_value=({"created":True},200)
+            for _ in range(2):
+                self.assertEqual(self.call("recipe-note",body).status_code,200)
+            local.assert_called_once_with("recipe-notes",{"recipe": "garden","text": "Check crust","title": recipe["name"],"token": ref})
+            self.call("settings",{"service":"stirberry","enabled":False})
+            self.assertEqual(self.call("recipe-note",body).status_code,403)
+            self.login("beta")
+            self.assertEqual(self.call("recipe-note",body).status_code,403)
+
+    def test_turn_recovery(self):
+        self.login()
+        turn = "a" * 32
+        body = {"message": "Lost response", "requestId": turn}
+
+        def status():
+            with patch.dict(self.headers, {"X-Turn": turn}):
+                return self.call("history").json
+
+        def reply(route, payload):
+            self.assertNotIn(turn, payload["prompt"])
+            # Concurrent browser requests have independent Flask contexts.
+            with web.app.app_context():
+                self.assertEqual(status(), {"pending": True})
+            with web.app.app_context():
+                self.assertEqual(self.call("chat", body).status_code, 409)
+            return {"reply": "Saved"}, 200
+
+        self.assertEqual(status(), {"pending": False})
+        with patch.object(web, "bridge", side_effect=reply) as send:
+            self.assertEqual(self.call("chat", body).status_code, 200)
+            self.assertEqual(self.call("chat", body).status_code, 409)
+            send.assert_called_once()
+        saved = status()
+        self.assertEqual(saved["turns"][0]["reply"], "Saved")
+        self.assertNotIn(turn, str(saved))
+        self.assertEqual(self.call("chat", dict(body, requestId="bad")).status_code, 400)
+        self.call("logout", {})
+        self.login("beta")
+        self.assertEqual(status(), {"pending": False})
+
     def test_personal_history_and_context(self):
         self.assertEqual(self.call("history").status_code, 401)
         self.login()
@@ -406,7 +549,7 @@ class Home(unittest.TestCase):
         ) as send:
             self.call("chat", {"message": "private prompt"})
             choose("cloud:claude")
-            self.assertFalse(self.call("profile").json["vision"])
+            self.assertEqual(self.call("profile").json["vision"],"cloud:claude")
             self.assertEqual(self.call("chat", {"message": "old tab"}).status_code, 409)
             self.assertEqual(self.call("chat", {"message": "old tab", "model": "qwen3:4b"}).status_code, 409)
             self.call("chat", {"message": "How many unread in Gmail?", "model": "cloud:claude"})
@@ -490,9 +633,12 @@ class Home(unittest.TestCase):
                 client.post.assert_not_called()
             catalog.return_value = {"data": [entry]}
             client.post.return_value.raise_for_status.return_value.json.return_value = {
-                "choices": [{"message": {"content": "ok"}}]
+                "choices": [{"message": {"content": "ok"}}],
+                "usage": {"prompt_tokens":11,"completion_tokens":3,"cost":0.00012,"content":"excluded"}
             }
-            self.assertEqual(cloud.openrouter("cloud:oss", body, Path("fixture")), "ok")
+            usage={}
+            self.assertEqual(cloud.openrouter("cloud:oss", body, Path("fixture"),usage), "ok")
+            self.assertEqual(usage,{"in":11,"out":3,"cost":0.00012})
             data = client.post.call_args.kwargs["json"]
             self.assertEqual(data["provider"], {
                 "zdr": True, "data_collection": "deny", "allow_fallbacks": False, "only": ["groq"]
@@ -718,13 +864,13 @@ class Home(unittest.TestCase):
         self.assertTrue(library("delete", id=other).json["ok"])
         self.assertEqual(library("get", id=other).status_code, 404)
 
-    @patch.dict(os.environ, BOPBOP_HOME_CLOUD_MEMBERS="alpha", BOPBOP_HOME_CLOUD="codex")
-    def test_image_with_cloud_selection_stays_local(self):
+    @patch.dict(os.environ, BOPBOP_HOME_CLOUD_MEMBERS="alpha", BOPBOP_HOME_CLOUD="openrouter")
+    def test_image_with_text_only_cloud_selection_stays_local(self):
         self.login()
-        self.call("settings", {"service": "model", "model": "cloud:codex"})
+        self.call("settings", {"service": "model", "model": "cloud:oss"})
         image = web.io.BytesIO()
         web.Image.new("RGB", (8,8)).save(image, format="JPEG")
-        body = {"message": "test", "model": "cloud:codex", "revision": 1,
+        body = {"message": "test", "model": "cloud:oss", "revision": 1,
                 "image": web.base64.b64encode(image.getvalue()).decode()}
         with patch.object(web, "bridge", return_value=({"reply": "local"}, 200)) as local, patch.object(
                 web, "cloud_chat", return_value=({"reply":"cloud"}, 200)) as cloud:
@@ -732,9 +878,9 @@ class Home(unittest.TestCase):
             self.assertEqual(self.call("vision", dict(body, localVision=web.VISION)).json["reply"], "local")
             self.assertEqual(local.call_args.args[1]["model"], web.VISION)
             cloud.assert_not_called()
-            self.call("chat", {"message":"hello", "model":"cloud:codex"})
+            self.call("chat", {"message":"hello", "model":"cloud:oss"})
             self.assertNotIn("local", cloud.call_args.args[1])
-            self.assertEqual(self.call("profile").json["model"], "cloud:codex")
+            self.assertEqual(self.call("profile").json["model"], "cloud:oss")
 
     @patch.dict(os.environ, BOPBOP_HOME_CLOUD_MEMBERS="alpha beta", BOPBOP_HOME_CLOUD="claude")
     def test_connected_lookup_draft_and_member_boundary(self):
@@ -783,3 +929,373 @@ class Home(unittest.TestCase):
             self.login("beta")
             self.assertEqual(self.call("calendar",{"id":ref,"confirmed":True}).status_code,404)
             self.assertIn("unavailable",self.call("chat",{"message":question}).json["reply"])
+
+    @patch.dict(
+        os.environ,
+        BOPBOP_HOME_CLOUD_MEMBERS="alpha",
+        BOPBOP_HOME_CLOUD="claude codex",
+        BOPBOP_HOME_SEARCH="1",
+        BOPBOP_HOME_NAUGHTYBOT="1",
+    )
+    def test_photo_destination_and_native_search(self):
+        self.login()
+        buf = web.io.BytesIO()
+        web.Image.new("RGB", (8, 8)).save(
+            buf, format="JPEG", exif=b"Exif\x00\x00Private location"
+        )
+        source = {
+            "title": "Label",
+            "url": "https://example.org/label",
+            "fact": "Aluminum",
+        }
+        with patch.object(web, "bridge", side_effect=AssertionError), patch.object(
+            web, "cloud_chat"
+        ) as send, patch.object(web.search, "lookup", return_value=[source]) as lookup:
+            for model in ("cloud:claude", "cloud:codex"):
+                self.call("settings", {"service": "model", "model": model})
+                body = {
+                    "message": "Read the label",
+                    "image": web.base64.b64encode(buf.getvalue()).decode(),
+                    "revision": self.call("history").json["revision"],
+                    "model": model,
+                }
+                send.reset_mock()
+                lookup.reset_mock()
+                self.assertEqual(
+                    self.call("vision", dict(body, localVision=web.VISION)).status_code,
+                    400,
+                )
+                send.assert_not_called()
+                send.return_value = (
+                    {"reply": "A can."},
+                    200,
+                )
+                answer = self.call("vision", dict(body, imageModel=model)).json
+                self.assertNotIn("Reply yes", answer["reply"])
+                self.assertEqual(answer["via"], models.CLOUD[model])
+                target, prompt, image = send.call_args.args
+                self.assertEqual(target, model)
+                self.assertEqual(web.json.loads(prompt)["prior_chat"], [])
+                self.assertNotIn(b"Private location", web.base64.b64decode(image))
+                lookup.assert_not_called()
+                self.assertIn("web", web.json.loads(prompt)["apps"]["enabled"])
+                self.assertIn("naughtybot", web.json.loads(prompt)["apps"]["enabled"])
+                for q in (
+                    "/search Example can",
+                    "What's the latest version of Python?",
+                ):
+                    send.return_value = ({"reply": "Native answer"}, 200)
+                    result = self.call("chat", {"message": q, "model": model}).json
+                    lookup.assert_not_called()
+                    self.assertEqual(result["reply"], "Native answer")
+                    target, prompt = send.call_args.args
+                    self.assertEqual(target, model)
+                    self.assertIn("web", web.json.loads(prompt)["apps"]["enabled"])
+                    self.assertIn("A can.", prompt)
+                    self.assertNotIn(image, prompt)
+                send.return_value = (
+                    {"reply": "Aluminum [1] https://made-up.example.com/"},
+                    200,
+                )
+                result = self.call(
+                    "chat",
+                    {"message": "/naughtybot Example can material", "model": model},
+                ).json
+                lookup.assert_called_once_with("Example can material")
+                self.assertIn(source["url"], result["reply"])
+                self.assertNotIn("made-up", result["reply"])
+                self.assertNotIn("apps", web.json.loads(send.call_args.args[1]))
+
+    @patch.dict(
+        os.environ,
+        BOPBOP_HOME_NAUGHTYBOT="1",
+        BOPBOP_HOME_CLOUD_MEMBERS="alpha",
+        BOPBOP_HOME_CLOUD="openrouter",
+    )
+    @patch.dict(
+        os.environ,
+        TERM_OWNER="alpha",
+        TERM_ORIGIN="https://terminal.example.org",
+        NAUGHTYBOT_URL="https://search.example.org",
+    )
+    def test_bot_independent_of_codex_and_fail_closed(self):
+        self.login()
+        self.assertEqual(
+            self.call("profile").json["services"]["naughtybot"]["url"],
+            "https://search.example.org",
+        )
+        with patch.object(
+            web.search, "lookup", side_effect=web.search.Blocked
+        ) as lookup, patch.object(
+            web, "cloud_chat", side_effect=AssertionError
+        ), patch.object(
+            web, "bridge", side_effect=AssertionError
+        ):
+            for model in ("qwen3:4b", "cloud:oss", "cloud:llama"):
+                self.call("settings", {"service": "model", "model": model})
+                self.assertEqual(self.call("profile").json["webSearch"], "NaughtyBot")
+                self.assertEqual(
+                    self.call(
+                        "chat", {"message": "/search public test", "model": model}
+                    ).status_code,
+                    422,
+                )
+            self.assertEqual(lookup.call_count, 3)
+            self.assertEqual(
+                self.call(
+                    "settings", {"service": "naughtybot", "enabled": False}
+                ).status_code,
+                200,
+            )
+            self.assertFalse(self.call("profile").json["webSearch"])
+            self.assertEqual(
+                self.call(
+                    "chat", {"message": "/search example", "model": model}
+                ).status_code,
+                403,
+            )
+            self.assertEqual(lookup.call_count, 3)
+            self.login("beta")
+            self.assertNotIn("url", self.call("profile").json["services"]["naughtybot"])
+            self.assertEqual(self.call("profile").json["webSearch"], "NaughtyBot")
+            self.assertIn(
+                "Proton VPN",
+                self.call("chat", {"message": "What is NaughtyBot?"}).json["reply"],
+            )
+
+    @patch.dict(
+        os.environ,
+        BOPBOP_HOME_NAUGHTYBOT="1",
+        BOPBOP_HOME_SEARCH="1",
+        BOPBOP_HOME_CLOUD_MEMBERS="alpha",
+        BOPBOP_HOME_CLOUD="claude",
+    )
+    def test_bot_toggle_preserves_native(self):
+        self.login()
+        model = "cloud:claude"
+        self.call("settings", {"service": "model", "model": model})
+        self.call("settings", {"service": "naughtybot", "enabled": False})
+        self.assertEqual(self.call("profile").json["webSearch"], "Claude")
+        with patch.object(
+            web.search, "lookup", side_effect=AssertionError
+        ), patch.object(
+            web, "cloud_chat", return_value=({"reply": "native"}, 200)
+        ) as send:
+            self.assertEqual(
+                self.call(
+                    "chat",
+                    {"message": "Use NaughtyBot to search for Python", "model": model},
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.call(
+                    "chat", {"message": "/search Python", "model": model}
+                ).status_code,
+                200,
+            )
+            enabled = web.json.loads(send.call_args.args[1])["apps"]["enabled"]
+            self.assertIn("web", enabled)
+            self.assertNotIn("naughtybot", enabled)
+            self.assertEqual(send.call_count, 1)
+
+    @patch.dict(
+        os.environ,
+        BOPBOP_HOME_CLOUD_MEMBERS="alpha",
+        BOPBOP_HOME_CLOUD="codex openrouter",
+        BOPBOP_HOME_SEARCH="1",
+        BOPBOP_HOME_NAUGHTYBOT="1",
+    )
+    def test_search_confirmation_and_boundaries(self):
+        self.login()
+        with patch.object(web.search, "lookup", return_value=[]) as lookup:
+            for query in (
+                "my calendar",
+                "https://localhost/test",
+                "https://example.org/?signature=abc",
+                "a@b.example",
+            ):
+                self.assertEqual(
+                    self.call("chat", {"message": "/search " + query}).status_code, 400
+                )
+            reply = self.call(
+                "chat", {"message": "What's the latest version of Python?"}
+            ).json
+            self.assertIn("Reply yes", reply["reply"])
+            lookup.assert_not_called()
+            self.assertEqual(self.call("chat", {"message": "yes"}).status_code, 503)
+            lookup.assert_called_once_with("What's the latest version of Python?")
+            self.call("settings", {"service": "model", "model": "cloud:oss"})
+            with patch.object(
+                web, "cloud_chat", return_value=({"reply": "Hello"}, 200)
+            ):
+                self.call("chat", {"message": "yes", "model": "cloud:oss"})
+            self.assertEqual(lookup.call_count, 1)
+            self.assertIn(
+                "Web search",
+                self.call(
+                    "chat", {"message": "list connected apps", "model": "cloud:oss"}
+                ).json["reply"],
+            )
+
+    def test_native_search_evidence(self):
+        encode = web.json.dumps
+        pages = [{"url": "https://example.org/a", "title": "Verified"}]
+        answer = "Answer [source](https://example.org/a) https://example.org/b"
+        codex = [
+            {"type": "item.completed", "item": {"type": "web_search", "results": pages}},
+            {"type": "item.completed", "item": {"type": "agent_message", "text": answer}},
+        ]
+        claude = [
+            {
+                "type": "user",
+                "message": {
+                    "content": [
+                        {"type": "tool_result", "content": "Links: " + encode(pages)}
+                    ]
+                },
+            },
+            {"type": "result", "result": answer},
+        ]
+        for target, events in (("codex", codex), ("claude", claude)):
+            result = web.search.native_answer(target, "\n".join(map(encode, events)))
+            self.assertIn("https://example.org/a", result)
+            self.assertNotIn("https://example.org/b", result)
+            self.assertIn(
+                "couldn’t verify",
+                web.search.native_answer(target, encode(events[1]), True),
+            )
+            self.assertEqual(
+                web.search.native_answer(target, encode(events[1])), answer
+            )
+        self.assertEqual(
+            web.search.request_for("What is https://a.co/example?tracking=abc"),
+            "https://a.co/example",
+        )
+        self.assertIsNone(web.search.suggestion("BOPBOP_SEARCH my gmail")[1])
+
+    def test_plan_tools(self):
+        for target in ("claude", "codex"):
+            for enabled in ([], ["web", "naughtybot"]):
+                with tempfile.TemporaryDirectory() as directory, patch.object(
+                    cloud.subprocess, "run"
+                ) as run, patch.object(
+                    cloud.search, "native_answer", return_value="ok"
+                ):
+                    cloud.plan(
+                        target,
+                        {"message": "hi", "apps": {"enabled": enabled}},
+                        Path("login"),
+                        Path(directory),
+                    )
+                    args = run.call_args.args[0]
+                    if target == "claude":
+                        self.assertEqual(
+                            args[args.index("--tools") + 1],
+                            "WebSearch" if enabled else "",
+                        )
+                        self.assertIn("--restricted", args)
+                    else:
+                        self.assertIn(
+                            'web_search="live"' if enabled else 'web_search="disabled"',
+                            args,
+                        )
+                        self.assertIn("--no-subagents", args)
+                        self.assertIn("shell_tool", args)
+                    self.assertEqual("/naughtybot" in " ".join(args), bool(enabled))
+
+    @patch.dict(
+        os.environ, BOPBOP_HOME_CLOUD_MEMBERS="alpha", BOPBOP_HOME_CLOUD="claude"
+    )
+    @patch.object(web, "google_request", return_value={})
+    def test_brief_recall_is_local_and_account_scoped(self, google):
+        self.login()
+        today = self.call("profile").json["brief"]["date"]
+        yesterday = web.date.fromisoformat(today) - web.timedelta(days=1)
+        with closing(web.connect()) as db:
+            self.assertIn(
+                "mine",
+                db.execute(
+                    "SELECT body FROM chat.briefs WHERE day=?", (today,)
+                ).fetchone()[0],
+            )
+            db.executemany(
+                "INSERT INTO chat.briefs VALUES(?,?,?)",
+                [
+                    ("alpha", str(yesterday), "Private one"),
+                    ("beta", str(yesterday), "Private two"),
+                ],
+            )
+            db.commit()
+        self.call("settings", {"service": "model", "model": "cloud:claude"})
+        with patch.object(web, "bridge", side_effect=AssertionError), patch.object(
+            web, "cloud_chat", side_effect=AssertionError
+        ):
+            ask = lambda q: self.call(
+                "chat", {"message": q, "model": "cloud:claude"}
+            ).json["reply"]
+            answer = ask("Show yesterday’s brief")
+            self.assertIn("Private one", answer)
+            self.assertNotIn("Private two", answer)
+            self.assertIn("Private one", ask("What about " + str(yesterday) + "?"))
+            self.assertIn("No saved brief", ask("day before yesterday"))
+            self.assertIn("Private one", ask("Show past briefs"))
+            self.call(
+                "history",
+                {"action": "delete", "revision": self.call("history").json["revision"]},
+            )
+            self.assertIn("No saved brief", ask("yesterday's brief"))
+            self.login("beta")
+            self.assertIn(
+                "Private two",
+                self.call("chat", {"message": "yesterday's brief"}).json["reply"],
+            )
+
+    def test_local_photo_followup(self):
+        self.login()
+        self.call("settings", {"service": "model", "model": "gpt-oss:20b"})
+        buf = web.io.BytesIO()
+        web.Image.new("RGB", (8, 8)).save(buf, format="JPEG")
+        with patch.object(web, "bridge", return_value=({"reply": "Blue"}, 200)) as send:
+            self.call(
+                "vision",
+                {
+                    "message": "What color?",
+                    "model": "gpt-oss:20b",
+                    "imageModel": web.VISION,
+                    "revision": 1,
+                    "image": web.base64.b64encode(buf.getvalue()).decode(),
+                },
+            )
+            self.call(
+                "chat", {"message": "What color did you say the background was?"}
+            )
+            packet = send.call_args.args[1]
+            self.assertEqual(packet["model"], web.VISION)
+            self.assertNotIn("image", packet)
+            prompt = web.json.loads(packet["prompt"])
+            self.assertEqual(prompt["prior_chat"][0]["reply"], "Blue")
+            self.assertNotIn("apps", prompt)
+            self.assertEqual(prompt["connected_summaries"], {})
+
+    def test_legacy_brief_excerpt(self):
+        self.login()
+        yesterday = web.datetime.now(web.apps.ZONE) - web.timedelta(days=1)
+        with closing(web.connect()) as db:
+            db.execute(
+                """INSERT INTO chat.turns(owner,thread,stamp,question,answer,plain,brief)
+                          VALUES(?,?,?,?,?,?,?)""",
+                (
+                    "alpha",
+                    0,
+                    int(yesterday.timestamp()),
+                    "What was on my calendar today?",
+                    "All day · Earlier event",
+                    1,
+                    1,
+                ),
+            )
+            db.commit()
+        reply = self.call("chat", {"message": "yesterday's brief"}).json["reply"]
+        self.assertIn("Saved chat excerpt", reply)
+        self.assertIn("Earlier event", reply)

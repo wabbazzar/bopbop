@@ -1,0 +1,19 @@
+[Unit]
+Description=BopBop member app request
+[Service]
+User=bop-connector
+StandardInput=socket
+StandardOutput=socket
+LoadCredential=connectors.json:/etc/bop-home/connectors.json
+ExecStart=/usr/bin/python3 -I /opt/bop-home/server/connector.py
+RuntimeMaxSec=14
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+CapabilityBoundingSet=

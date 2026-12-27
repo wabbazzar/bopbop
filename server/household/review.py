@@ -20,7 +20,209 @@ def open_log():
         "CREATE TABLE IF NOT EXISTS usage(day TEXT,route TEXT,model TEXT,ms INTEGER,ok INTEGER,prompt INTEGER,reply INTEGER)"
     )
     db.execute("CREATE TABLE IF NOT EXISTS examples(day TEXT, example TEXT)")
+    db.execute("""CREATE TABLE IF NOT EXISTS operations(
+        day TEXT,task TEXT,app TEXT,operation TEXT,version INTEGER,route TEXT,model TEXT,
+        ms INTEGER,outcome TEXT,bytes INTEGER,retry INTEGER,verified INTEGER,correction INTEGER,
+        input_tokens INTEGER,output_tokens INTEGER,cost REAL)""")
     return db
+
+
+def operation(
+    task,
+    app,
+    name,
+    version,
+    route,
+    model,
+    started,
+    outcome,
+    size,
+    retry,
+    verified,
+    correction,
+    counts=None,
+):
+    # No free-form arguments, record keys, questions, errors or account identifiers.
+    counts = counts or {}
+    try:
+        with closing(open_log()) as db:
+            db.execute(
+                "INSERT INTO operations VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    str(datetime.now(ZONE).date()),
+                    task,
+                    app,
+                    name,
+                    version,
+                    route,
+                    model,
+                    round(1000 * (time.monotonic() - started)),
+                    outcome,
+                    size,
+                    int(retry),
+                    int(verified),
+                    int(correction),
+                    counts.get("in"),
+                    counts.get("out"),
+                    counts.get("cost"),
+                ),
+            )
+            db.commit()
+    except (OSError, sqlite3.Error):
+        # Failure to log cannot cause a second write.
+        pass
+
+
+def tool_review(db, start, end):
+    rows = db.execute(
+        """SELECT app,operation,version,count(distinct task),count(*),
+         sum(retry),sum(outcome!='completed'),sum(ms),sum(bytes),
+         count(distinct case when correction then task end),sum(cost),sum(input_tokens),sum(output_tokens),
+         count(distinct case when verified and outcome='completed' then task end),
+         count(distinct case when outcome='clarify' then task end),
+         count(distinct case when outcome='unknown' then task end),
+         count(cost)
+         FROM operations WHERE day>=? AND day<? GROUP BY app,operation,version
+         ORDER BY sum(retry)+sum(outcome!='completed') DESC,sum(ms) DESC""",
+        (str(start), str(end)),
+    )
+    fields = [
+        "app",
+        "operation",
+        "version",
+        "tasks",
+        "calls",
+        "retries",
+        "incomplete",
+        "ms",
+        "bytes",
+        "corrected_tasks",
+        "cost",
+        "input_tokens",
+        "output_tokens",
+        "completed_tasks",
+        "clarifications",
+        "uncertain_tasks",
+        "cost_samples",
+    ]
+    results = []
+    for row in rows:
+        item = dict(zip(fields, row))
+        if item["app"] != "household":
+            if item["retries"] or item["calls"] > item["tasks"] * 2:
+                item["investigate"] = "Check repeated requests and retry handling"
+            elif item["incomplete"] > item["clarifications"] or item["corrected_tasks"]:
+                item["investigate"] = "Replay target selection and validation"
+            elif item["bytes"] > 8192 * item["calls"]:
+                item["investigate"] = "Compare a narrower read"
+            elif item["ms"] > 2000 * item["calls"]:
+                item["investigate"] = "Separate app and model latency"
+        results.append(item)
+    return results
+
+
+def inference_review(db, start, end):
+    """Aggregate only actual model calls, excluding deterministic reads and task totals."""
+    rows = db.execute(
+        """SELECT app,route,model,count(*),count(distinct task),
+        sum(outcome='completed'),sum(ms),sum(input_tokens),sum(output_tokens),
+        count(cost),sum(cost) FROM operations WHERE day>=? AND day<? AND
+        ((operation='inference' AND route='private') OR (operation='consult' AND route='advice'))
+        GROUP BY app,route,model ORDER BY sum(ms) DESC""",
+        (str(start), str(end)),
+    )
+    fields = [
+        "app",
+        "route",
+        "model",
+        "calls",
+        "tasks",
+        "completed",
+        "ms",
+        "input_tokens",
+        "output_tokens",
+        "cost_samples",
+        "cost",
+    ]
+    return [dict(zip(fields, row)) for row in rows]
+
+
+def workflow_review(db, start, end):
+    """Find completed workflows that still took extra work. No record IDs or prompts."""
+    rows = db.execute(
+        """SELECT task, app, operation, ms, bytes, retry, correction, outcome
+        FROM operations WHERE day>=? AND day<? ORDER BY task,rowid""",
+        (str(start), str(end)),
+    )
+    jobs = {}
+    for task, app, op, ms, size, retry, correction, outcome in rows:
+        job = jobs.setdefault(
+            task,
+            {
+                "steps": [],
+                "ms": 0,
+                "bytes": 0,
+                "retries": 0,
+                "corrected": 0,
+                "complete": False,
+            },
+        )
+        if app == "household" and op == "task":
+            job["ms"] += ms
+            job["complete"] |= outcome == "completed"
+        else:
+            job["steps"].append(app + "." + op)
+            job["bytes"] += size
+        job["corrected"] |= int(bool(correction))
+        job["retries"] += retry
+    groups = {}
+    for job in jobs.values():
+        if not job["complete"] or not job["steps"]:
+            continue
+        path = tuple(dict.fromkeys(job["steps"]))
+        group = groups.setdefault(
+            path,
+            {
+                "steps": list(path),
+                "tasks": 0,
+                "calls": 0,
+                "repeats": 0,
+                "ms": 0,
+                "bytes": 0,
+                "retries": 0,
+                "corrected": 0,
+            },
+        )
+        group["tasks"] += 1
+        group["calls"] += len(job["steps"])
+        group["repeats"] += len(job["steps"]) - len(path)
+        for key in ("ms", "bytes", "corrected", "retries"):
+            group[key] += job[key]
+    findings = []
+    for item in groups.values():
+        count = item["tasks"]
+        if item["retries"]:
+            note = "Check lost acknowledgements and preserve receipt verification"
+        elif item["corrected"]:
+            note = "Replay the target choice on disposable records"
+        elif item["bytes"] > 16384 * count:
+            note = "Compare a narrower app read"
+        elif item["repeats"] >= count and "household.inference" in item["steps"]:
+            note = (
+                "Test a direct tool on held-out requests before changing model routing"
+            )
+        elif item["calls"] >= 3 * count and count >= 3:
+            note = "Check for an existing app operation that covers these steps"
+        elif item["ms"] >= 10000 * count:
+            note = "Compare app and inference latency separately"
+        else:
+            continue
+        findings.append({**item, "investigate": note})
+    return sorted(
+        findings,
+        key=lambda x: (x["corrected"] + x["retries"], x["calls"], x["ms"]),
+        reverse=True,
+    )[:20]
 
 
 def save_example(text):
@@ -56,6 +258,16 @@ def expire_chats(today):
         with closing(sqlite3.connect(path)) as db:
             db.execute("PRAGMA secure_delete=ON")
             db.execute("DELETE FROM turns WHERE stamp<?", (start,))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='briefs'").fetchone():
+                db.execute("DELETE FROM briefs WHERE day<?", (first.isoformat(),))
+            for table, column, cutoff in [
+                ("operations", "stamp", start),
+                ("evenings", "day", str(first)),
+            ]:
+                if db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name=?", (table,)
+                ).fetchone():
+                    db.execute(f"DELETE FROM {table} WHERE {column}<?", (cutoff,))
             db.commit()
 
 
@@ -65,6 +277,9 @@ def report(today):
     with closing(open_log()) as db:
         db.execute(
             "DELETE FROM examples WHERE day<=?", (str(today - timedelta(days=35)),)
+        )
+        db.execute(
+            "DELETE FROM operations WHERE day<=?", (str(today - timedelta(days=35)),)
         )
         db.execute("DELETE FROM usage WHERE day<=?", (str(today - timedelta(days=35)),))
         db.commit()
@@ -91,7 +306,14 @@ def report(today):
                     "token_samples": sum(j[4] is not None for j in jobs),
                 }
             )
-        return {"month": str(start)[:7], "local_only": True, "routes": output}
+        return {
+            "month": str(start)[:7],
+            "local_only": True,
+            "routes": output,
+            "tools": tool_review(db, start, first),
+            "tool_inference": inference_review(db, start, first),
+            "workflows": workflow_review(db, start, first),
+        }
 
 
 if __name__ == "__main__":
@@ -104,6 +326,7 @@ if __name__ == "__main__":
             db.commit()
     # The isolated (-I) timer installs the sibling library beside this script.
     import sys
+
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import artifacts
     import usage

@@ -55,6 +55,25 @@ Research starting points, reviewed 2026-10-09:
 - [ptpython signatures/docstrings](https://github.com/prompt-toolkit/ptpython/blob/main/examples/ptpython_config/config.py)
 - [prompt_toolkit layouts](https://python-prompt-toolkit.readthedocs.io/en/stable/pages/full_screen_apps.html)
 - [Textual workers](https://textual.textualize.io/guide/workers/)
+
 - [Aider editor workflow](https://aider.chat/docs/usage/watch.html)
 - [Neovim API](https://neovim.io/doc/user/api/)
 - [CodeCompanion local models](https://codecompanion.olimorris.dev/guides/running-local-models)
+
+## Household assistant
+
+This work follows the [assistant design](../personal-assistant.md) and
+[connection audit](../research/household-connections.md). It is independent
+of the Terminal co-driving sequence. See the [pilot results](../research/household-connections.md#pilot-results)
+and [operator guide](../pwa.md#household-tool-pilot). The 2026-12-24 rollout enabled the first
+operator-selected operations after read-only checks. Further UI coverage
+and production test rides remain separate from fixture results.
+
+| Ticket | First deliverable | Status |
+| --- | --- | --- |
+| [11. Shared tools](011-household-tools.md) | Account-scoped calls, verified results and task telemetry across model choices | Shared dispatcher deployed |
+| [12. Stirberry](012-stirberry-tools.md) | Find a recipe and append one verified note across retries | Cookbook workflow deployed |
+| [13. Cross-app assistance](013-cross-app-assistance.md) | Schedule a workout after travel and consult an optional specialist | Travel workflow and app advice deployed |
+| [14. Connection migration](014-connection-migration.md) | Migrate remaining capabilities with per-app checks and rollback | First operations deployed with per-app rollback |
+| [15. Personal memory](015-assistant-memory.md) | Compare recall methods, privacy, speed and cost | Seven-model evaluation and persistence trial complete |
+| [16. Briefs and tool review](016-briefs-and-tool-review.md) | Two daily editions and measured improvements to recurring tasks | Scheduled in-app briefs and tool review deployed |

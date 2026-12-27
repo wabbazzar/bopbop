@@ -1,0 +1,11 @@
+[Unit]
+Description=BopBop access to NaughtyBot public search
+[Socket]
+ListenStream=/run/bop-naughtybot.sock
+SocketGroup=bop-web
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target

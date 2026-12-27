@@ -70,6 +70,7 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await p.locator('.brief-button').click();
     await click('This week');
     await expect(p.getByRole('heading',{name:'Week ahead'})).toBeVisible();
+    await expect(p.getByRole('heading',{name:'Evening brief'})).toBeVisible();
     await shot('brief');
     if(name==='alpha'){
       await p.getByText('Plan an evening together').click();
@@ -84,6 +85,12 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await expect(p.getByRole('dialog').getByText(/Shared plan · .*Shared walk/)).toBeVisible();
     await click('Close');
     await click('Settings');
+    const naughtybot=p.getByRole('switch',{name:'NaughtyBot'});
+    await expect(naughtybot).toHaveAttribute('aria-checked','true');
+    await naughtybot.click();
+    await expect(naughtybot).toHaveAttribute('aria-checked','false');
+    await naughtybot.click();
+    await expect(naughtybot).toHaveAttribute('aria-checked','true');
     await expect(p.getByRole('switch',{name:'Memos'})).toHaveCount(name==='alpha'?1:0);
     await expect(p.getByRole('button',{name:'Connect Google',exact:true})).toBeEnabled();
     const settingsSize = async () => {
@@ -184,7 +191,15 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await expect(p.getByRole('button',{name:'Connect Google',exact:true})).toBeVisible();
     await expect(p.getByRole('switch', { name: 'Quizly' })).toHaveCount(name === 'alpha' ? 1 : 0);
     const workouts = p.getByRole('switch', { name: 'Shredly' });
+    const advice=p.getByLabel('Shredly advice');
+    if(name==='alpha'){
+      await expect(advice).toHaveValue('auto');
+      await advice.selectOption('ask');
+      await expect(advice).toHaveValue('ask');
+      await expect(p.getByText(/Uses the app’s zero-retention/)).toBeVisible();
+    }else await expect(advice).toHaveCount(0);
     await workouts.click();
+    await expect(advice).toHaveCount(0);
     await expect(workouts).toHaveAttribute('aria-checked', 'false');
     await click('Close');
     await click('Living room TV');
@@ -241,7 +256,7 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await expect(p.locator('article').last()).toContainText(name==='alpha'?'Sample Movie':'unavailable');
     await fits();
     await shot('restored');
-    await click('Morning brief ↗');
+    await p.getByRole('button',{name:/^(Morning|Evening) brief ↗$/}).click();
     await click('Close');
     await click('New chat');
     await expect(p.getByText('Show earlier chats')).toBeVisible();
@@ -276,9 +291,33 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     }
     await expect(p.getByText('Codex · ChatGPT plan · Change')).toBeVisible();
     await expect(p.locator('article')).toHaveCount(4);
-    await p.getByLabel('Message',{exact:true}).fill('New text');
+    // Keep the POST hanging until the independent history check succeeds.
+    let unstick;
+    const stalled=new Promise(resolve=>{unstick=resolve});
+    await p.route('**/api/chat',async route=>{
+      expect((await route.fetch()).ok()).toBe(true);
+      await stalled;
+      await route.abort('connectionreset');
+    },{times:1});
+    await p.getByLabel('Message',{exact:true}).fill('/search public example');
     await click('Send message');
-    await expect(p.locator('article').last()).toHaveText('Cloud answer');
+    await expect(p.getByRole('link',{name:'Native page'})).toHaveAttribute('href','https://example.org/native',{timeout:20000});
+    unstick();
+    // Lose only the response, after the worker has committed the turn.
+    const dropReply=async route=>{
+      expect((await route.fetch()).ok()).toBe(true);
+      await route.abort('connectionreset');
+    };
+    const input=p.getByLabel('Message',{exact:true});
+    let sends=0;
+    p.on('request',r=>{if(r.url().endsWith('/api/chat'))sends++});
+    await p.route('**/api/chat',dropReply,{times:1});
+    await p.getByLabel('Message',{exact:true}).fill('/naughtybot public example');
+    await click('Send message');
+    await expect(p.getByRole('link',{name:'Source page'})).toHaveAttribute('href','https://example.org/');
+    await expect(input).toHaveValue('');
+    await expect(p.getByText('/naughtybot public example',{exact:true})).toHaveCount(1);
+    expect(sends).toBe(1);
     await click('Settings');
     await models.selectOption('qwen3:4b');
     await expect(models).toBeEnabled();
@@ -373,8 +412,65 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await expect(p.getByLabel('Text size')).toHaveValue('150');
     await settingsSize();
     await click('Close');
+    await click('Settings');
+    await models.selectOption('cloud:codex');
+    await expect(models).toBeEnabled();
+    await click('Close');
+    await p.locator('input[type=file]').setInputFiles({name:'test.png',mimeType:'image/png',buffer:await p.screenshot()});
+    await expect(p.locator('.photo')).toContainText('Photo to Codex · ChatGPT plan');
+    await p.route('**/api/vision',dropReply,{times:1});
+    await click('Send message');
+    await expect(p.locator('article').last()).toHaveText('Codex saw the image');
+    await expect(p.locator('.photo')).toHaveCount(0);
+    const beforeFailure=sends;
+    await p.route('**/api/chat',r=>r.abort('connectionreset'),{times:1});
+    await input.fill('Unsent draft');
+    await click('Send message');
+    await expect(input).toHaveValue('Unsent draft',{timeout:10000});
+    await expect(p.getByRole('alert')).toContainText('Couldn’t confirm delivery');
+    expect(sends).toBe(beforeFailure+1);
     console.log(engine.name(), 'household checks passed');
   } finally {
     await browser.close();
   }
+}
+
+const cookBrowser=await webkit.launch();
+try {
+  const p=await cookBrowser.newPage({ignoreHTTPSErrors:true,serviceWorkers:'block',
+    viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const click=name=>p.getByRole('button',{name,exact:true}).click();
+  const send=async question=>{
+    await p.getByLabel('Message',{exact:true}).fill(question);
+    await click('Send message');
+    await expect(p.locator('article')).toHaveCount(++answers);
+  };
+  let answers=0;
+  await p.goto(origin);
+  await p.getByLabel('Username').fill('cook');
+  await p.getByLabel('Password or setup code').fill(readFileSync(dir+'/cook','utf8').trim());
+  await click('Sign in');
+  await p.getByLabel('New password').fill(randomUUID());
+  await click('Save and sign in');
+  await send('Potato gratin is in the oven. How do I brown it later?');
+  await send('Did u pull up the recipe in stirberry? Please do so- add a note for browning from refrigerator');
+  const note=p.getByLabel('Recipe note');
+  await expect(note).toHaveValue('browning from refrigerator');
+  await expect(p.getByRole('link',{name:'Open recipe in Stirberry'})).toHaveAttribute('href','https://cookbook.example.com/field/?recipe=gratin');
+  await note.fill('Check the crust');
+  if(process.env.BOP_FIXTURE_DIR)await p.screenshot({path:process.env.BOP_FIXTURE_DIR+'/recipe-note.png'});
+  await click('Save note to Stirberry');
+  await expect(p.getByText('Saved in Stirberry')).toBeVisible();
+  await p.reload();
+  await expect(p.getByText('Saved in Stirberry')).toBeVisible();
+  await send('Show the notes');
+  await expect(p.locator('article').last()).toContainText('Check the crust');
+  await send('Show Quizly cards due by deck');
+  await expect(p.locator('article').last()).toContainText('Italian · 3 due');
+  await expect(p.getByRole('link',{name:'Open deck in Quizly'})).toHaveAttribute('href','https://quizly.me/deck/demo');
+  await send('Show my evening brief');
+  await expect(p.locator('article').last()).toContainText('Evening brief');
+  console.log('WebKit recipe context, direct link, note review, persistence and readback passed');
+}finally{
+  await cookBrowser.close();
 }

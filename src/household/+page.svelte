@@ -10,7 +10,7 @@
   import { localStore, showLibrary, serveChatFiles, chatFile, extractText, kind } from '../lib/artifacts';
 
   const services = [
-    {key:'stirberry',title:'Stirberry',url:'',about:'Saved recipe ingredients, steps and timing',icon:'M5 8Q2 13 10 21Q12 23 14 21Q22 13 19 8Q15 5 12 8Q8 5 5 8ZM12 8L10 2M12 7L17 3M8 12h.1M15 12h.1M12 16h.1'},
+    {key:'stirberry',title:'Stirberry',url:'',about:'Saved recipes, timing and kitchen notes',icon:'M5 8Q2 13 10 21Q12 23 14 21Q22 13 19 8Q15 5 12 8Q8 5 5 8ZM12 8L10 2M12 7L17 3M8 12h.1M15 12h.1M12 16h.1'},
     {key:'shredly',title:'Shredly',url:'https://shredly.me',about:'Training days and last workout',icon:'M3 9v6m3-9v12m12-12v12m3-9v6M6 12h12'},
     {key:'bopthere',title:'BopThere',url:'https://bopthere.com',about:'Trip count and next departure',icon:'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0a3 3 0 1 1 6 0'},
     {key:'quizly',title:'Quizly',url:'https://quizly.me',about:'Deck count and scheduled cards due',icon:'M6 7h15v14H6zM3 17V3h14m-7 11 2 2 5-5'}
@@ -18,14 +18,16 @@
     {key:'immich',title:'Immich',url:'',about:'Photo and video counts · Tailscale',icon:'M3 5h18v14H3zM3 16l6-6 7 7 3-3 2 2M16 8a1 1 0 1 0 .1 0'},
     {key:'folio',title:'Folio',url:'',about:'Library and reading progress · Tailscale',icon:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'},
     {key:'memos',title:'Memos',url:'',about:'Note counts and latest edit · Tailscale',icon:'M4 3h16v13l-5 5H4zM8 9h8M8 13h6M15 21v-5h5'},
+    {key:'naughtybot',title:'NaughtyBot',url:'',about:'Checks for personal details, then searches Brave through Proton VPN in Canada. Local and OpenRouter models use it for web searches. Use /naughtybot with any model.',icon:'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14ZM15 15l6 6M3 10h14M10 3q-6 7 0 14q6-7 0-14'},
     {key:'signal',title:'Signal',url:'',about:'Bridge health and last activity date',icon:'M5 17a9 9 0 1 1 4 3l-6 1 2-4Z'}
   ];
   const tvIcon='M3 5h18v13H3zM8 21h8m-4-3v3';
-  type Brief={until:string,shared?:boolean,monday:boolean,date:string,day:string[],week:string[],night:string,google:{ready:boolean,linked:boolean,writable:boolean,account:string,issue:string,mail:number|null}};
-  type Profile = {usage:boolean,usageReady:boolean,terminal:boolean,brief:Brief,services:Record<string,{state:string;summary:string;url?:string}>,model:string,models:Record<string,string>,cloud:Record<string,string>,vision:string,localVision:string,asof:number,disabled:string[],pins:string[]};
+  type Brief={until:string,showEvening?:boolean,evening?:string[],shared?:boolean,monday:boolean,date:string,day:string[],week:string[],night:string,google:{ready:boolean,linked:boolean,writable:boolean,account:string,issue:string,mail:number|null}};
+  type Profile = {agents:Record<string,{name:string,model:string,route:string,mode:string}>,toolApps?:string[],toolHelp?:Record<string,string>,autoCalendar?:boolean,usage:boolean,usageReady:boolean,terminal:boolean,brief:Brief,services:Record<string,{state:string;summary:string;url?:string}>,model:string,models:Record<string,string>,cloud:Record<string,string>,vision:string,webSearch:string,asof:number,disabled:string[],pins:string[]};
   type TV = {app:string,power:boolean|null,apps:string[],requests:{name:string,title:string}[]};
-  type CalendarDraft={id:string,title:string,start:string,minutes:number,created?:boolean};
-  type Turn={draft?:CalendarDraft,user:string,reply:string,artifact?:string,plain?:boolean,thread:number,stamp:number};
+  type CalendarDraft={kind?:'event',id:string,title:string,start:string,minutes:number,created?:boolean};
+  type NoteDraft={kind:'note',id:string,title:string,recipe:string,text:string,created?:boolean};
+  type Turn={via?:string,draft?:CalendarDraft|NoteDraft,appRefs?:Record<string,string>,user:string,reply:string,artifact?:string,plain?:boolean,thread:number,stamp:number};
   type HistoryState={revision:number,thread:number,turns:Turn[]};
   let revision=$state(-1),thread=$state(0),expanded=$state(false);
   const clock=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
@@ -136,12 +138,12 @@
     closeTerminal(false);library?.close();menu?.close();discard();pasteNote='';revision=-1;thread=0;expanded=false;session=null;profile=null;tv=null;turns=[];draft=title=password=username=next=nightTitle=nightDay=exampleText='';setup=false;
     working=thinking=false;sheet?.close();pose='happy';notice=error='';
   }
-  async function api(path:string,body?:object){
+  async function api(path:string,body?:object,turn?:string){
     const token=session?.csrf;
     const r=await fetch('/api/'+path,{method:body?'POST':'GET',cache:'no-store',
-      keepalive:!!body && (path==='chat'||path==='history'),
-      headers:{'Content-Type':'application/json','X-BopBop':'1','X-Session':token??''},
-      body:body?JSON.stringify(body):undefined, signal:AbortSignal.timeout(90000)});
+      keepalive:!!body && path==='history',
+      headers:{'Content-Type':'application/json','X-BopBop':'1','X-Session':token??'',...(turn?{'X-Turn':turn}:{})},
+      body:body?JSON.stringify(body):undefined, signal:AbortSignal.timeout(turn?5000:150000)});
     const data=await r.json();
     if(token!==session?.csrf) throw new Error('Session changed.');
     if(!r.ok||data.error){
@@ -183,7 +185,7 @@
   async function loadHome(){await Promise.all([syncHistory(),load()])}
   function resetChat(action:'new'|'delete'){
     if(thinking||working)return;
-    if(action==='delete'&&!confirm('Permanently delete all saved chats for your account on every device?'))return;
+    if(action==='delete'&&!confirm('Permanently delete all saved chats and briefs for your account on every device?'))return;
     void run(async()=>{
       await syncHistory(true,await api('history',{action,revision}));
       discard();draft=pasteNote='';expanded=false;
@@ -217,6 +219,27 @@
       await api('calendar',{id:event.id,confirmed:true});
       await loadHome();notice='Added to your primary Google Calendar.';
     });
+  }
+  function saveRecipeNote(note:NoteDraft){
+    if(!note.text.trim()||note.created)return;
+    void run(async()=>{
+      await api('recipe-note',{id:note.id,text:note.text.trim(),confirmed:true});
+      note.created=true;
+      await syncHistory(true);
+    });
+  }
+  function appLink(key:string,ref:string){
+    const service=profile?.services[key];
+    if(service?.state!=='connected')return '';
+    const base=service.url||services.find(item=>item.key===key)?.url;
+    if(!base)return '';
+    if(!ref)return base;
+    const id=encodeURIComponent(ref);
+    if(key==='stirberry')return new URL('/field/?recipe='+id,base).href;
+    if(key==='shredly')return new URL('/schedule?schedule='+id,base).href;
+    if(key==='quizly')return new URL('/deck/'+id,base).href;
+    if(key==='immich')return new URL('/photos/'+id,base).href;
+    return base;
   }
   function google(action:'start'|'enable'|'disconnect'){
     void run(async()=>{
@@ -327,7 +350,7 @@
       finally{decoding=false}
       return;
     }
-    if(!profile.localVision){error='Image analysis is unavailable.';return}
+    if(!profile.vision){error='Image analysis is unavailable.';return}
     const token=session.csrf;
     const src=URL.createObjectURL(file);
     decoding=true;error='';
@@ -346,6 +369,50 @@
     }catch{if(session?.csrf===token)error='Choose a smaller image in a supported format.'}
     finally{decoding=false;URL.revokeObjectURL(src)}
   }
+  // A mobile connection can drop after the server accepts a message.
+  // Check the exact turn, including while the original response is stalled.
+  // Only the first call sends a prompt or an attachment.
+  async function deliver(path:'chat'|'vision',body:object,current:string){
+    const requestId=crypto.randomUUID().replaceAll('-','');
+    const started=Date.now();
+    let finished=false,lost=false;
+    const answer=api(path,{...body,requestId}).then(data=>({data})).catch(e=>{
+      if(e instanceof TypeError||e instanceof SyntaxError||e?.name==='TimeoutError'){
+        lost=true;
+        return null;
+      }
+      throw e;
+    });
+    const recover=async(immediate:boolean)=>{
+      let misses=0;
+      while(!finished && session?.csrf===current){
+        if(!immediate)await new Promise(resolve=>setTimeout(resolve,2500));
+        immediate=false;
+        if(finished||session?.csrf!==current)break;
+        try{
+          const state=await api('history',undefined,requestId);
+          if(state.turns)return {saved:state as HistoryState};
+          if(state.pending)misses=0;
+          else misses++;
+        }catch(e){
+          if(session?.csrf!==current)throw e;
+          misses++;
+        }
+        if((lost&&misses>=3)||Date.now()-started>155000){
+          throw new Error('Couldn’t confirm delivery. Check the latest messages before sending again.');
+        }
+      }
+      throw new Error('Session changed.');
+    };
+    try{
+      const stalled=new Promise<'stalled'>(resolve=>setTimeout(()=>resolve('stalled'),10000));
+      const first=await Promise.race([answer,stalled]);
+      if(first!=='stalled')return first??await recover(true);
+      const checking=recover(false);
+      const result=await Promise.race([answer,checking]);
+      return result??await checking;
+    }finally{finished=true}
+  }
   async function send(){
     if((!draft.trim()&&!attachment)||decoding||thinking||working||!session)return;
     const current=session.csrf;
@@ -355,7 +422,7 @@
       error='Shorten the message or attach a smaller file.';return;
     }
     if(!file)usage?.command(message);
-    const version=revision,model=profile?.model;
+    const version=revision,model=profile?.model,imageModel=profile?.vision;
     discard();pasteNote='';
     const previous=turns;
     draft='';error=notice='';thinking=true;pose='thinking';
@@ -364,13 +431,19 @@
     try{
       const artifact=file?await files.upload(file,'',version):undefined;
       if(session?.csrf!==current)return;
-      const data=await api(image?'vision':'chat',{message,revision:version,model,artifact,
+      const result=await deliver(image?'vision':'chat',{message,revision:version,model,artifact,
         extracted:file&&kind(file.name)==='PDF'?text:undefined,
-        image:image?image.split(',')[1]:undefined,localVision:image?profile?.localVision:undefined});
+        image:image?image.split(',')[1]:undefined,imageModel:image?imageModel:undefined},current);
       if(session?.csrf!==current)return;
-      revision=data.revision;turns[turns.length-1].stamp=data.stamp;turns[turns.length-1].artifact=data.artifact;
+      if('saved' in result){
+        await syncHistory(true,result.saved);
+        if(result.saved.revision!==version+1)await load().catch(failure);
+        return;
+      }
+      const {data}=result;
+      revision=data.revision;turns[turns.length-1].stamp=data.stamp;turns[turns.length-1].artifact=data.artifact;turns[turns.length-1].via=data.via;
       pose='smiling';
-      if(data.plain){turns[turns.length-1].draft=data.draft;turns[turns.length-1].plain=true;turns[turns.length-1].reply=data.reply;return}
+      if(data.plain){turns[turns.length-1].appRefs=data.appRefs;turns[turns.length-1].draft=data.draft;turns[turns.length-1].plain=true;turns[turns.length-1].reply=data.reply;return}
       const strip=new EmoteStripper(name=>{
         if(['winking','laughing','lovesick','puzzled','sleepy'].includes(name))pose=name;
       });
@@ -439,8 +512,8 @@
             <div class="intro"><h1>Hi, {displayName}.</h1><p>What’s on your mind?</p>
               {#if profile?.brief}
                 <button data-use="chat.brief" class="brief-button" onclick={()=>panel('brief')}>
-                  <strong>{profile.brief.monday?'Monday brief':'Today’s brief'} <span>↗</span></strong>
-                  <span>{profile.brief.day[0]}</span>
+                  <strong>{profile.brief.showEvening?'Evening brief':profile.brief.monday?'Monday brief':'Today’s brief'} <span>↗</span></strong>
+                  <span>{profile.brief.showEvening?profile.brief.evening?.[0]:profile.brief.day[0]}</span>
                   <span>{profile.brief.night}</span>
                 </button>
               {/if}
@@ -451,8 +524,22 @@
               <div class="chat-date">{turn.thread===thread?'Current chat':'Earlier chat'} · {clock.format(turn.stamp*1000)}</div>
             {/if}
             <div class="question">{turn.user}{#if turn.artifact}<button data-use="chat.view" class="view-file" onclick={()=>artifacts(turn.artifact)}>View attachment ↗</button>{/if}</div>
+            {#if turn.via}<small>{turn.via}</small>{/if}
             {#if turn.reply}<article>{#if turn.plain}<div class="literal">{turn.reply}</div>
-              {#if turn.draft}
+              {#if turn.draft?.kind==='note'}
+                {const note=$derived(turn.draft)}
+                <section class="calendar-draft" aria-label="Stirberry note">
+                  <small>{note.created?'Saved in Stirberry':'Stirberry · Note draft'}</small>
+                  <b>{note.title}</b>
+                  {#if note.created}<div class="literal">{note.text}</div>
+                  {:else if Date.now()/1000-turn.stamp>=86400}<small>Draft expired. Ask for a fresh note.</small>
+                  {:else}
+                    <textarea rows="3" aria-label="Recipe note" maxlength="1000" placeholder="What should you remember next time?" bind:value={note.text} disabled={working}></textarea>
+                    <button class="primary" data-use="chat.note" disabled={thinking||working||!note.text.trim()} onclick={()=>saveRecipeNote(note)}>Save note to Stirberry</button>
+                  {/if}
+                </section>
+              {:else if turn.draft}
+                {const event=$derived(turn.draft)}
                 <section class="calendar-draft" aria-label="Calendar event">
                   <small>Google Calendar · {turn.draft.created?'Added to primary calendar':'Draft'}</small>
                   <b>{turn.draft.title}</b>
@@ -461,21 +548,30 @@
                     {#if Date.parse(turn.draft.start)<=Date.now() || Date.now()/1000-turn.stamp>=86400}
                       <small>Draft expired. Ask for a fresh event.</small>
                     {:else if profile?.brief.google.writable}
-                      <button data-use="chat.confirm" class="primary" disabled={working||thinking} onclick={()=>turn.draft&&addEvent(turn.draft)}>Review &amp; add event</button>
+                      <button data-use="chat.confirm" class="primary" disabled={working||thinking} onclick={()=>addEvent(event)}>Review &amp; add event</button>
                     {:else}
                       <a data-use="chat.calendar" href={calendarUrl(turn.draft)} target="_blank" rel="noreferrer" data-sveltekit-reload>Review in Google Calendar ↗</a>
                       <small>Save there, or <button data-use="chat.enable" class="link" onclick={()=>panel('settings')}>enable event creation</button> to add it here.</small>
                     {/if}
                   {/if}
                 </section>
-              {/if}{:else}{@html renderMarkdown(turn.reply)}{/if}</article>{:else}<p>Thinking…</p>{/if}
+              {/if}
+              {#each Object.entries(turn.appRefs??{}) as [key,ref]}
+                {const url=$derived(appLink(key,ref))}
+                {#if url}
+                  <a class="app-source" data-use={'app.'+key} href={url} target="_blank" rel="noreferrer">Open {ref?({stirberry:'recipe in ',shredly:'workout in ',quizly:'deck in ',immich:'asset in '} as Record<string,string>)[key]??'':''}{services.find(item=>item.key===key)?.title} ↗</a>
+                {:else if key==='tv' && tvOn}
+                  <button data-use="apps.tv" class="link" onclick={()=>panel('tv')}>Open TV controls</button>
+                {/if}
+              {/each}
+            {:else}{@html renderMarkdown(turn.reply)}{/if}</article>{:else}<p>Thinking…</p>{/if}
           {/each}
         </div>
         {#if !panelOpen}{@render feedback()}{/if}
         {#if attachment}
           <div class="photo">
             {#if photo}<img src={photo} alt="Attachment preview">{/if}
-            <small>{photo?profile?.models[profile.localVision]+' · Local image analysis':attachment.name+' · Text to '+(profile?.cloud[profile.model]||'local model')}<br/>Send saves the file in Recent for 30 days.</small>
+            <small>{photo&&profile?(profile.cloud[profile.vision]?'Photo to '+profile.cloud[profile.vision]+' · Location metadata removed':profile.models[profile.vision]+' · Local image analysis'):attachment.name+' · Text to '+(profile?.cloud[profile.model]||'local model')}<br/>Send saves the file in Recent for 30 days.</small>
             <button data-use="chat.remove" aria-label="Remove attachment" onclick={discard}>×</button>
           </div>
         {:else if pasteNote}
@@ -493,7 +589,7 @@
             onkeydown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(!matchMedia('(pointer:coarse)').matches||e.ctrlKey||e.metaKey)){e.preventDefault();void send()}}}></textarea>
           <button data-use="chat.send" class="primary" disabled={decoding||thinking||working||(!draft.trim()&&!attachment)} aria-label="Send message" onpointerdown={e=>e.preventDefault()}>{@render icon('M12 20V4M5 11l7-7 7 7')}</button>
         </form>
-        <small>{#if visibleTurns.length && profile?.brief}<button data-use="chat.briefLink" class="link brief-link" onclick={()=>panel('brief')}>Morning brief ↗</button>{/if}Up to 30 exchanges · 35 days</small>
+        <small>{#if visibleTurns.length && profile?.brief}<button data-use="chat.briefLink" class="link brief-link" onclick={()=>panel('brief')}>{profile.brief.showEvening?'Evening':'Morning'} brief ↗</button>{/if}Up to 30 exchanges · 35 days{#if profile?.webSearch} · {draft.trim().toLowerCase().startsWith('/naughtybot')?'NaughtyBot '+(profile.services.naughtybot.state==='connected'?'· Brave':'· Off'):'/search via '+profile.webSearch}{/if}</small>
       </section>
       <aside>
         <h2>My apps</h2>
@@ -522,10 +618,10 @@
     <button data-use="chat.choose" onclick={()=>{menu?.close();picker?.click()}}>Choose file or photo</button>
     <button data-use="chat.recent" onclick={()=>artifacts()}>Recent &amp; saved artifacts</button>
   </div>
-  <p>Attach an image, short text file or text-based PDF. Images use local vision for one reply. Sending a file adds it to Recent.</p>
+  <p>Attach an image, short text file or text-based PDF. Check the image destination before sending. Sending a file adds it to Recent.</p>
 </dialog>
 <dialog class={{settings:tab==='settings'}} bind:this={sheet} aria-labelledby="sheet-title" style:max-height={frame.height?Math.max(frame.height-24,140)+'px':'94dvh'} onclose={()=>{panelOpen=false;notice=error=''}}>
-  <div class="sheet-head"><h2 id="sheet-title">{tab==='tv'?'Living room TV':tab==='brief'?'Morning brief':'Settings'}</h2>
+  <div class="sheet-head"><h2 id="sheet-title">{tab==='tv'?'Living room TV':tab==='brief'?(profile?.brief.showEvening?'Evening brief':'Morning brief'):'Settings'}</h2>
     <button data-use="settings.close" class="dismiss" aria-label="Close" onclick={()=>sheet?.close()}>{@render icon('M6 6l12 12M18 6 6 18')}</button>
     {#if tab==='settings' && session}
       <div class="account">
@@ -546,8 +642,16 @@
       <h3>Week ahead</h3>
       {#each profile.brief.week as line}<p class="entry">{line}</p>{/each}
     {/if}
+    {#if profile.brief.showEvening}
+      <h3>Tomorrow &amp; follow-ups</h3>
+      {#each profile.brief.evening??[] as line}<p class="entry">{line}</p>{/each}
+    {/if}
     <h3>Today</h3>
     {#each profile.brief.day as line}<p class="entry">{line}</p>{/each}
+    {#if !profile.brief.showEvening && profile.brief.evening?.length}
+      <h3>Evening brief</h3>
+      {#each profile.brief.evening as line}<p class="entry">{line}</p>{/each}
+    {/if}
     <h3>Date night</h3><p class="entry">{profile.brief.night}</p>
     {#if profile.brief.shared===undefined}
       <details><summary data-use="brief.plan">Plan an evening together</summary>
@@ -587,9 +691,9 @@
         {#if profile.brief.google.issue}<p class="entry">{profile.brief.google.issue}</p>{/if}
         {#if profile.brief.google.linked}
           {#if profile.brief.google.writable}
-            <p>Calendar creation enabled. Only events you confirm are added to your primary calendar.</p>
+            <p>Calendar creation enabled. {profile.autoCalendar?'Explicit requests with an exact title, date, time and duration can save directly. Ask for a draft to review first.':'Confirm each event before adding it.'}</p>
           {:else}
-            <p>Calendar is read-only. To add events here, approve Google’s permission to manage events on calendars you own. BopBop only creates events you confirm on your primary calendar.</p>
+            <p>Calendar is read-only. To add events here, approve Google’s permission to manage events on calendars you own. BopBop creates only personal events on your primary calendar.</p>
             <button data-use="settings.allow" disabled={working||thinking} onclick={()=>google('enable')}>Enable event creation</button>
           {/if}
         {/if}
@@ -597,10 +701,10 @@
       </section>
       <section class="connections" aria-label="Connections">
         <h3>Connected apps</h3>
-        <p>Manage chat summaries and app shortcuts.</p>
+        <p>Manage app access and advice.</p>
         {#each services as item}
           {#if profile.services[item.key].state!=='unlinked'||item.key==='quizly'}
-          <div class="row"><i class={item.key}>{@render icon(item.icon)}</i><div><b>{item.title}</b><p>{profile.services[item.key].state==='unlinked'?'No linked account':profile.services[item.key].state==='unavailable'?'Summary unavailable':item.about}</p></div>
+          <div class="row"><i class={item.key}>{@render icon(item.icon)}</i><div><b>{item.title}</b><p>{profile.services[item.key].state==='unlinked'?'No linked account':profile.services[item.key].state==='unavailable'?'Summary unavailable':profile.toolHelp?.[item.key]||item.about}</p></div>
           {#if profile.services[item.key].state!=='unlinked'}<button data-use={'service.'+item.key} role="switch" aria-label={item.title} aria-checked={profile.services[item.key].state!=='off'} disabled={working||thinking} onclick={()=>change({service:item.key,enabled:profile?.services[item.key].state==='off'})}></button>{/if}</div>
           {/if}
         {/each}
@@ -611,6 +715,21 @@
           </div>
         {/if}
         <div class="row"><i>{@render icon(tvIcon)}</i><div><b>Sony TV</b><p>Shared remote and app requests</p></div><button data-use="settings.tv" role="switch" aria-label="TV connection" aria-checked={tvOn} disabled={working||thinking} onclick={()=>change({service:'tv',enabled:!tvOn})}></button></div>
+        {#each services as item}
+          {const agent=$derived(profile.agents?.[item.key])}
+          {#if agent}
+            <div class="specialist">
+              <label>{agent.name} · {agent.model}
+                <select aria-label={item.title+' advice'} data-use="settings.specialist" value={agent.mode} disabled={thinking||working} onchange={e=>change({service:'specialist',app:item.key,mode:e.currentTarget.value})}>
+                  <option value="auto">Automatic for advice</option>
+                  <option value="ask">Only when I ask</option>
+                  <option value="off">Off</option>
+                </select>
+              </label>
+              <small>{agent.route==='app-zdr'?'Uses the app’s zero-retention route, even with local Chat.':'Uses the app’s local model.'} Advice only. Your Chat model stays selected.</small>
+            </div>
+          {/if}
+        {/each}
         {#if profile.asof}<small class="sync">Last sync {new Date(profile.asof*1000).toLocaleTimeString()}</small>{/if}
       </section>
       <section aria-label="Chat and privacy">
@@ -626,7 +745,7 @@
               {#each Object.entries(profile.models) as [id,label]}<option value={id}>{label}</option>{/each}
             </optgroup>
             {#if Object.keys(profile.cloud).length}
-              <optgroup label="Cloud · Text only">
+              <optgroup label="Cloud">
                 {#each Object.entries(profile.cloud) as [id,label]}<option value={id}>{label}</option>{/each}
               </optgroup>
             {/if}
@@ -635,13 +754,21 @@
         {#if attachment}<small>Send or remove your file to change models.</small>{/if}
         <small>Your chat stays visible. Local models share recent messages. Changing connections clears model context.</small>
         {#if Object.keys(profile.cloud).length}
-          <p>Switching to or from a cloud model starts with your next message. Images and app results stay local. Cloud models see the date and enabled app names.</p>
+          <p>Switching to or from a cloud model starts with your next message. Claude and Codex receive photos when selected. Other models use local vision. Cloud models see the date and enabled app names.{#if profile.toolApps?.length} Connected tools can share relevant records with your selected model. Those requests have web search disabled.{:else} Private app summaries stay local.{/if}</p>
           <small>Claude and Codex use the household owner’s plans and their data policies. OpenRouter uses the owner’s credits and only zero-retention routes.</small>
         {/if}
+        {#if profile.webSearch==='NaughtyBot'}
+          <p>Use /search with public keywords. NaughtyBot sends the terms to Brave. Your chat model sees the results. Links open on this device’s connection.</p>
+        {:else if profile.webSearch}
+          <p>{profile.webSearch} can search the web directly, including when you send a photo. Use /search to request a live search.{#if profile.services.naughtybot.state==='connected'} Use /naughtybot to send public keywords through Brave and Proton VPN instead.{/if}</p>
+        {/if}
+        {#if profile.toolApps?.length}
+          <p>Ask “What apps can you use?” for available tools or “Show my app activity” for recent changes. Explicit requests can change connected apps. Ask for a preview first if you want to review the change.</p>
+        {/if}
         <h3>Chat &amp; privacy</h3>
-        <p>Attachments stay in Artifacts separately. Delete them there. Ice saves your last 30 exchanges for up to 35 days. New chat keeps earlier messages out of context. The model can see up to four recent exchanges, excluding direct lookups.</p>
+        <p>Attachments stay in Artifacts separately. Delete them there. Ice saves your last 30 exchanges and daily briefs for up to 35 days. Ask for yesterday’s brief or a date. Deleting history clears both. New chat keeps earlier messages out of context. The model can see up to four recent exchanges, excluding direct lookups.</p>
         <p>Monthly reviews include activity totals and examples you share. Linking or disconnecting Google removes saved brief lookups.</p>
-        {#if turns.length}<button data-use="settings.delete" class="link delete-history" disabled={thinking||working} onclick={()=>resetChat('delete')}>Delete chat history</button>{/if}
+        {#if profile}<button data-use="settings.delete" class="link delete-history" disabled={thinking||working} onclick={()=>resetChat('delete')}>Delete chat history</button>{/if}
         <details><summary data-use="settings.review">Share an example for review</summary>
           <form onsubmit={e=>{e.preventDefault();submitExample()}}>
             <p>Optional. Only the text you type below is saved for the owner to review on Ice for up to 35 days. Leave out personal details and passwords.</p>

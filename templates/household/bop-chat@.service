@@ -1,5 +1,8 @@
 [Unit]
 Description=BopBop single %i chat request
+# A single turn can use three short runs. Keep a finite crash-loop guard.
+StartLimitIntervalSec=10s
+StartLimitBurst=32
 Requires=bop-chat@%i.socket
 After=bop-chat@%i.socket
 [Service]

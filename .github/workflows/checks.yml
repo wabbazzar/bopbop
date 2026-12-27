@@ -75,7 +75,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r server/household/requirements.txt
-      - run: python -m unittest server.household.test_home server.household.test_daily
+      - run: python -m unittest server.household.test_home server.household.test_daily server.household.test_tools
       - run: npm ci
       - run: npx playwright install --with-deps chromium webkit
       - run: HOUSEHOLD=1 npm run check && HOUSEHOLD=1 npm run build

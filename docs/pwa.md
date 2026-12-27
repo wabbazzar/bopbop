@@ -36,7 +36,7 @@ HOUSEHOLD=1 npm run check
 HOUSEHOLD=1 npm run build
 python3 -m venv /tmp/bop-test-env
 /tmp/bop-test-env/bin/python -m pip install -r server/household/requirements.txt
-/tmp/bop-test-env/bin/python -m unittest server.household.test_home server.household.test_daily
+/tmp/bop-test-env/bin/python -m unittest server.household.test_home server.household.test_daily server.household.test_tools
 npx playwright install chromium webkit
 /tmp/bop-test-env/bin/python server/household/browser_fixture.py
 ```
@@ -46,7 +46,7 @@ app summaries and remote responses. Check real devices separately.
 
 - Install the contents of `server/household/build/` at `/opt/bop-home/build`, the pinned Python
   environment at `/opt/bop-home/venv`, and web, bridge, snapshot and enroll
-  modules plus artifacts, transcript, daily, review, usage, indicators, models and google_link
+  modules plus apps, artifacts, transcript, daily, review, usage, indicators, models, search, connected, toolbox, connector and google_link
   from `server/household/` under `/opt/bop-home/server`. Install
   `src/lib/controls.json` beside `usage.py` and
   `bin/bopbop_inference.py` beside `bridge.py`. Include `server/household/templates/info.html`
@@ -108,9 +108,11 @@ chat message or an open text document. A PDF needs embedded text for this.
 Chat accepts images, short UTF-8 text including code, CSV and Markdown, and
 text-based PDFs. Browser PDF extraction sends the extracted text for one
 turn. The combined message and text limit is 3,000 characters for cloud
-and 10,000 for local, subject to the serialized prompt limit. Image turns
-use the configured local vision model, including when the selected text
-model is a cloud plan. The local turn stays out of later cloud context.
+and 10,000 for local, subject to the serialized prompt limit. The composer shows where each image will go.
+Claude and Codex receive a resized JPEG with metadata removed when selected.
+Other choices use the configured local vision model. The original stays in
+Artifacts. A follow-up uses the earlier text, and the image is sent only on
+the attachment turn. Local turns stay out of cloud context.
 Video, audio and other downloads can be kept without attaching them.
 Only run trusted, self-contained HTML. Reports use an opaque sandbox with
 inline scripts and blocked network fetches. External assets won't load.
@@ -184,17 +186,20 @@ BOPBOP_HOME_VISION_MODEL=local-vision
 
 Replace the keys with IDs served on the host. Models must support structured
 JSON replies. The first model is the fallback for new members and retired
-selections. With a custom list, omit the vision setting to disable images.
+selections. With a custom list, omit the vision setting to disable local image analysis.
 The bridge validates the model independently of the browser and connects
 only to the loopback inference endpoint. Keep this file free of secrets.
 Neither the browser nor chat messages can specify a host or enable tools.
 
 ### Optional household cloud chat
 
-The household web worker stays restricted to UNIX sockets. Install `cloud.py`
+The household web worker stays restricted to UNIX sockets. Install `cloud.py` and `search.py`
 beside `models.py` and the `bop-chat@.socket` and `bop-chat@.service` templates
-in the system unit directory. Each socket activates a fresh process for one
-text request. The service expects Python 3.12 at the path in `ExecPaths`.
+in the system unit directory. Apply the template's start limit of 32 in ten
+seconds. A short tool exchange can otherwise exhaust systemd's default
+five starts and leave the socket offline. The per-member Chat limit stays
+at ten turns per minute. Each socket activates a fresh process for one
+bounded request. The service expects Python 3.12 at the path in `ExecPaths`.
 Adjust that path for the installed interpreter. Keep the web worker and
 provider workers on separate identities.
 
@@ -233,16 +238,67 @@ BOPBOP_HOME_CLOUD="claude codex openrouter"
 Use exact, space-separated household logins. Each listed member can select
 cloud models in Settings using the owner’s plans and OpenRouter credits.
 Members keep separate settings and chat histories. Terminal access still
-requires the separate `TERM_OWNER` login, Tailscale and a passkey. If the
+requires the separate `TERM_OWNER` login and Tailscale. The default also requires a passkey. If the
 member list is absent, the legacy `BOPBOP_HOME_CLOUD_OWNER` setting enables
 one login. An explicitly empty list disables cloud access for everyone.
 
 The browser sends its
 selection with each turn. A stale selection or revision cannot redirect a
 local message to the cloud. The text envelope lists the Central date and enabled app IDs. It excludes
-member identity, summary values, app records, lookup results and images. Only prior text exchanges since the last
+member identity, summary values, app records and private lookup results. Only prior text exchanges since the last
 context change with that same cloud model are eligible. For image uploads,
-the composer shows the local vision model for that turn. No cloud failure retries through a different service.
+the server requires the same destination displayed by the composer.
+A client that only knows the older local image protocol cannot send an
+image to a cloud provider. No cloud failure retries through another service.
+
+### Optional web search
+
+Set `BOPBOP_HOME_SEARCH=1` on the web service to enable native search for
+the signed-in plans. Claude Code gets only WebSearch and Codex gets live
+web search. They can search and refine a query during an ordinary chat or
+photo turn. Use `/search` or `/web` for an explicit request. The household
+workers still disable shell tools, project access and session persistence.
+Search terms may include details from the conversation. These searches use
+the selected plan's policies and quota and bypass NaughtyBot.
+
+If Codex ships a separate code mode host, add a drop-in to
+`bop-chat@codex.service.d/` to place the helper beside the CLI.
+
+```ini
+[Service]
+BindReadOnlyPaths=/home/user/.codex/packages/standalone/current/bin/codex-code-mode-host:/run/codex-code-mode-host
+ExecPaths=/run/codex-code-mode-host
+```
+
+Local and OpenRouter chat use the optional NaughtyBot connection for
+`/search` and `/web`. Inferred and model-proposed searches show the query
+for confirmation in the same context. With any model, `/naughtybot` followed
+by public keywords explicitly chooses NaughtyBot. Its results go back to
+the selected model with native web tools disabled for that turn. The server
+appends links from actual search results. If the connection is off, blocked
+or unavailable the request fails without trying another provider.
+
+Install the root-owned `bop-naughtybot.socket` and `bop-naughtybot@.service`
+templates on the Docker host running NaughtyBot. The socket accepts one
+bounded JSON string per connection from the web worker. The unit runs a
+fixed command inside the existing search container as its configured
+unprivileged user. Set the unit's `NAUGHTYBOT_CONTAINER` to the deployed
+container name if it differs. Use a trusted image with the NaughtyBot
+`server.search` function in `/app`, configured private rules, Brave key and
+Canadian Proton VPN tunnel. The web worker gets no Docker access, key,
+rules, VPN credentials or private browser session. The reader and site
+renderer are unavailable through this socket. Opening a result uses the
+device's connection.
+
+Enable `bop-naughtybot.socket` and set `BOPBOP_HOME_NAUGHTYBOT=1` on the
+web service to offer this paid search connection to household members.
+Each member can turn it off in Settings → Connected apps. Optionally set
+`NAUGHTYBOT_URL` to the private HTTPS address for the terminal owner's
+My apps shortcut. The standalone page still enforces Tailscale identity.
+Keep this URL out of model prompts. When upgrading from the shared Codex
+search worker, retire `bop-chat@search.socket` and its login drop-in after
+installing the new workers. Reload systemd and restart the web and bridge
+services after updating their files.
 
 ### Personal summaries and the morning brief
 
@@ -263,6 +319,10 @@ subject. Do not log callback parameters. Test with two independent accounts.
 
 ### Connected chat and Calendar
 
+This section describes the default installation. See the
+[household tool pilot](#household-tool-pilot) for optional direct saves and
+private model reasoning over app results.
+
 Chat resolves straightforward requests locally. For other turns the shared
 instructions in `apps.py` explain the available lookups to the selected model.
 A model can request a bounded lookup in its answer. The web worker resolves
@@ -276,7 +336,22 @@ in the summary worker using the example in the unit. Set the `stirberry`
 source to the mounted cookbook.sqlite3 file. Enable the key only in the
 intended member mapping. This exports the most recent 300 recipe titles,
 dates, ingredients, steps and timing locally. The browser profile receives
-only the count. Install `apps.py` beside the web, bridge and cloud modules.
+only the count and the configured app link. Install `apps.py` beside the web, bridge and cloud modules.
+
+Chat uses the last eight turns of the active context to find a referenced
+recipe or app. References stay local and stop at a new thread or a cleared
+context. Ask “What apps can you use?” for the enabled capabilities.
+Names and selected recipes link back to the configured services.
+
+For optional Stirberry notes, set `STIRBERRY_URL` to the private origin on
+the web and bridge workers. Allow the cookbook host IP in the bridge unit
+and set `BOPBOP_STIRBERRY_NOTES=1` on the web worker. The snapshot retains
+stable recipe IDs. A note lookup returns up to ten current notes on demand.
+The bridge only accepts the configured host and a validated recipe ID, checks
+the live title and verifies the saved result. **Save note to Stirberry** submits
+the reviewed text against the signed-in member's draft, with an idempotent
+token and a 24-hour deadline. Turning off Stirberry invalidates pending drafts.
+This integration cannot edit ingredients, remove notes or overwrite recipes.
 
 For example, ask “Use my saved gratin recipe tomorrow and add a start
 event well before the concert on my calendar.” The planner requires matching
@@ -303,7 +378,21 @@ return plain text. A missed match goes to the selected chat model.
 The household worker saves 30 completed exchanges per member for up to 35
 Central calendar days in a separate chat.db. Each append or reset checks
 the member’s current revision. Stale submissions receive 409 and refresh
-the view. Google link changes remove direct brief and Gmail lookups.
+the view. Each Chat or image submission carries a random request ID. If
+the response stalls or disconnects, the browser checks the signed-in
+member's history with that ID. It waits for an active turn, displays a
+saved reply or restores the draft if delivery cannot be confirmed. The
+check never resends the message or attachment. The single threaded-worker
+process tracks active IDs in memory. Completed IDs expire with the exchange
+and stay out of model prompts.
+
+Loading the profile saves one personal daily brief per Central
+date in chat.db for up to 35 days. Updates replace that day's copy and
+exclude shared plans. Ask for yesterday, last week or a date. For the
+period before archiving began, matching direct answers may be available
+as dated chat excerpts. Brief retrieval runs locally and stays out of model
+context. Deleting history or changing Google accounts clears saved briefs.
+Google link changes also remove direct brief and Gmail lookups.
 The model receives up to four prior complete non-lookup turns in the active
 chat, newest first for selection, in chronological order in the prompt.
 Allow 6,000 serialized characters for history and 14,000 for the whole
@@ -312,10 +401,267 @@ and assistant messages, followed by the current question. It skips earlier
 echoes when building context. A copy of a substantive question triggers one
 retry within the existing inference timeout. A second echo returns an error
 without saving a turn or advancing the chat revision. Keep chat.db out of backups, usage reports and review examples.
-The daily review timer purges expired turns and clears
+The daily review timer purges expired turns and briefs and clears
 expired sessions, weekly plans, and route metrics and submitted examples
 older than the 35-day window. It saves a single previous-month aggregate.
 Keep review data, grants, sessions and weekly plans out of backups.
+
+### Household tool pilot
+
+This source tree includes an opt-in replacement for individual lookup
+routes. See the [ticket sequence](tickets/README.md#household-assistant)
+and [original inventory](research/household-connections.md). An unset
+`BOPBOP_HOME_TOOLS` leaves the original Chat routing in place. The evening
+section and archive are independent of this switch.
+
+Update the web, bridge, cloud, summary and review files together. Include
+`connected.py`, `toolbox.py` and `connector.py` beside the household modules.
+The web worker remains restricted to Unix sockets. A private model turn
+uses only the selected provider, the question, a scoped list of reads and
+bounded tool results. It omits unrelated summaries, prior Chat and web
+tools. Model suggestions have read authority only. A server rule must
+recognize an explicit request before it can bind a change. Requests for
+deletion, payment or external messaging have no automatic executor.
+
+For a read-only trial, start with individual operations in the web worker's
+environment. For example, with source mappings already in place, use
+
+```ini
+BOPBOP_HOME_TOOLS="quizly.summary quizly.find gmail.unread calendar.events"
+```
+
+A bare app ID opts into every supported operation for that app, including
+writes when granted. A negative operation such as
+`-shredly.schedule_workout_on_date` overrides the app ID. Disable the entire
+app pilot to restore legacy behavior. A disabled individual operation can
+return unavailable. Existing legacy review cards keep their review flow.
+Never replay an uncertain write through a second path.
+
+- **Summary worker.** Add a top-level `details` map beside `profiles` in
+  the existing private mapping file. For example, `{"details":{"sample":["quizly","bopthere"]}}`
+  enables a member's detailed exports only when those sources are already
+  mapped and available. Supported keys are `quizly`, `bopthere`, `folio`,
+  `jellyfin` and `immich`. The last three use the assigned library. Enable
+  `BOPBOP_PHOTO_DATES=1` on the indicators worker to export photo and
+  video counts by capture date plus one ID for that day's latest item.
+  The worker includes up to 36,525 dates plus an overflow indicator.
+  Map this source only to its owner. The web worker uses bounded results,
+  reports truncation and omits these lists from browser profiles. No image
+  bytes are attached. The current trip projection normally contains only
+  dates. Ask for the home date when a zoned arrival is unavailable.
+- **Quizly.** Install `quizly-study.mjs` beside `snapshot.py`. For a full
+  study queue, mount Quizly's server tree and its matching Node dependencies
+  read-only for the summary worker. Set `sources.quizly_server` to the mounted
+  directory and `sources.quizly` to the database. Quizly's own study digest
+  handles shared decks, exclusions, quotas and the learner's day boundary.
+  A failure of this configured reader leaves the queue unavailable. Without
+  the module only custom decks are covered by the legacy query.
+- **Stirberry.** Install the cookbook server with `/api/cookbook/tools`,
+  section reads and append receipts before enabling the pilot. It requires
+  the existing single-cookbook mapping, URL and notes connection. Try
+  `stirberry.summary stirberry.stirberry_find_recipes stirberry.stirberry_get_recipe stirberry.stirberry_list_notes`
+  first. The cookbook publishes its version, help and field definitions.
+  Only known handlers and effects can execute. Enable
+  `stirberry.stirberry_append_note` for direct saves. Try “Show my Stirberry
+  recipe for garden squash”, “Draft a note: Bake five minutes longer” and
+  “Save it”. The title, revision and member are checked again. The receipt
+  identifies the exact note. With a recipe selected, “What did we change
+  last time?” checks the last verified save against current notes. A draft
+  cannot displace that save. Older notes outside the latest page can require
+  opening the cookbook. Removal stays in Stirberry.
+- **Google.** The existing Google worker owns authorization. With
+  `calendar.create_event` and a write grant, a complete personal request
+  such as ‘Add a personal calendar event “Garden” on 2027-05-12 at 14:30
+  for 25 minutes’ can execute directly. Use a future date within a year.
+  Times use Central time. Skipped and repeated local times need clarification.
+  Other calendar requests keep the existing draft flow. No guests are added.
+- **TV and search.** Enable `tv.status` and optionally `tv.control` for
+  direct commands such as “Turn the TV on”. “Find Cinema on the TV”
+  searches the store. Pins and requests stay in the panel. Public search
+  continues through the separate search routes above. The pilot does not
+  confer messaging authority on the Signal indicator.
+
+#### Member MCP worker
+
+Install [the socket](../templates/household/bop-connector.socket) and
+[its service](../templates/household/bop-connector@.service) for Shredly,
+Memos or specialist connections. Create a dedicated `bop-connector` system
+identity or use a service override with the app owner and a restricted
+mount namespace. Bind only the required app files. Keep executables and
+manifests read-only inside the worker. Use a root-only file at
+`/etc/bop-home/connectors.json` with mode 0600. The unit passes it using
+`LoadCredential`. A sample read configuration follows.
+
+```json
+{
+  "sample": {
+    "shredly": {
+      "command": ["/usr/bin/node", "/opt/shredly/mcp-server/dist/index.js"],
+      "env": {"SHREDLY_USER_ID": "example", "SHREDLY_DB_PATH": "/var/lib/shredly/example.db"},
+      "allow": ["get_user_history", "get_user_context"]
+    }
+  }
+}
+```
+
+Use the signed-in household member as the outer key. Check the mapped
+application user against the summary mapping before activation. For a
+disposable Shredly trial, use a service drop-in granting `ReadWritePaths`
+only to the test database directory. The existing server opens SQLite in
+WAL mode even for reads. Never give the web worker access to app databases.
+Run daemon reload and activate the socket after installing the worker.
+Add the same operations to the web allowlist, for example
+`shredly.summary shredly.get_user_history shredly.get_user_context`.
+The scheduling operation needs `schedule_workout_on_date` on both sides.
+Include `get_user_schedule` in the connector allowlist for that member.
+The connector uses it internally to verify the saved date appears once.
+It never returns the full schedule to Chat. For “What workout do I have
+today?” enable `shredly.today_workouts` alongside `shredly.get_user_context`
+on the web side. This uses the app's own calendar and checks the date.
+Enable `get_app_help` on both sides to use the app's own help catalog.
+Try “Compare my last two workouts”, “List my saved workouts” or
+“Schedule my saved Hotel workout tomorrow”. Only an exact, unique saved
+single-day workout is eligible. A trip with a date and no zoned arrival
+requires a home date before scheduling. Select an ambiguous trip by exact
+name or reply “Trip 2” using the number beside its dates. Chat rechecks
+the trip ID and dates against the latest summary on reply. The ID stays
+out of model context. The feed can lag behind changes by up to five
+minutes. An incomplete list blocks scheduling.
+Shredly schedules the date and makes no guarantee about the hour.
+
+A Memos entry uses its own MCP command and environment with
+`MEMOS_BASE_URL` and the member-specific `MEMOS_API_TOKEN`. Set `creator`
+to the matching numeric creator ID. Allow `search_memos`, `get_memo`
+and `create_memo` separately. “Search Memos for basil” can be followed by
+“Read the second memo”. The direct read checks the result ID and creator
+again, returns up to 8,000 characters and excludes attachments. The model
+cannot supply the ID. A new thread or cloud switch clears the choice.
+Provision only the intended account. The worker limits
+connections to loopback by default. It checks the returned creator and
+requests private visibility for creation. A lost creation acknowledgement
+is unresolved. Check the app before making another request.
+
+For a connected app with a local read-only specialist, add its stable app
+ID to `BOPBOP_HOME_SPECIALISTS`, enable the app's `consult` operation and
+provide an `agent` entry beside `allow`. It has its own `command`, `env`,
+`provider` set to `local`, `read_only` set to true and a `tool` name.
+That MCP operation accepts a single `question` string and returns an
+`advice` string in its JSON result. Enforce read-only access in the owning
+app as well. The parent handles actions. No automatic transfer of full
+conversations or provider credentials occurs.
+
+#### App advice
+
+In Settings → Connected apps, choose **Automatic for advice**, **Only
+when I ask** or **Off** separately for each member. A configured app
+assistant can use its own model even with local Chat. A response names
+that assistant and its model. An explicit consultation performs no writes.
+A direct count, workout comparison or placement bypasses consultation.
+For “Compare my last two workouts and suggest what to change”, BopBop
+calculates the comparison and passes the question, dates, sets and rep
+totals to the app when automatic advice is enabled. The app supplies its
+own training context. If advice is unavailable the verified comparison
+remains visible while the member still has access.
+The travel workflow sends the home date without the trip title.
+
+The [Shredly worker](../server/household/shredly-advice.mjs) reuses
+the app's router, context reader, analytics, prompt, CLI harness,
+OpenRouter proxy, spend cap and ledger. It omits prior conversations,
+questionnaire, alternate schedules and full schedule JSON. It checks the
+mapped account's chat permission and requires an uncapped message quota.
+Quota-bound accounts need the standalone app's reservation flow. No MCP
+tools are supplied for advice. Use this integration only with the app's
+verified DeepSeek route. It stops on a route mismatch or failure and skips
+the standalone agent's optional plan retry.
+
+1. Install the [socket](../templates/household/bop-advice-shredly.socket)
+   and [unit](../templates/household/bop-advice-shredly@.service). Replace
+   `@OWNER@`, `@ROOT@`, `@CLI@` and `@APP_KEY@` with the app service
+   user, parent of its checkout, matching CLI executable and app credential
+   path. Bind the app code and data read-only. Only its spend directory
+   needs persistent writes. Use root ownership and mode 0600 for the private configuration.
+2. In `/etc/bop-home/shredly-members.json`, map each permitted household
+   login to its verified Shredly user ID. In `/etc/bop-home/advice` copy
+   the app's `SHREDLY_CHAT_MODEL=deepseek` and configured
+   `SHREDLY_CHAT_OPENROUTER_CAP_USD`, if set. Pin `ADVICE_MODEL_ID` to the
+   app's current DeepSeek route and `ADVICE_LABEL` to its display label.
+   Review these pins after an app upgrade. The app credential stays out
+   of the web worker.
+3. Enable `bop-advice-shredly.socket`. In the web environment include
+   `shredly.consult`, require the member's OpenRouter grant and set
+   `BOPBOP_HOME_AGENTS` to a JSON object like the following. The model
+   label must match the advice worker. Use the app's own display name.
+
+```json
+{"shredly":{"name":"Training coach","model":"DeepSeek V4.1 Flash","route":"app-zdr","members":["sample"]}}
+```
+
+Remove the individual operation or mapping to withdraw access. Leave
+unrelated tools enabled. Automatic advice does not change the selected
+Chat model, start a new thread or copy a plan credential.
+
+#### Verification and recovery
+
+Run the household checks above. With trusted sibling checkouts, built
+Shredly MCP server and the app’s matching Node dependencies, also run
+
+```sh
+/tmp/bop-test-env/bin/python scripts/check-household-adapters.py --stirberry ../stirberry --shredly ../shredly
+```
+
+This check runs the real cookbook against a disposable database and calls
+the real Shredly MCP process with synthetic records. A separate process
+loads Shredly’s context and prompt for the scheduled dates. It requires
+the app’s `tsx`, `better-sqlite3` and generated TypeScript configuration.
+To also exercise
+the Memos MCP process against a loopback API, add `--memos ../memos_mcp`.
+That checkout must have its own `.venv/bin/fastmcp`. No live credentials
+are required. Test each configured identity separately before rollout.
+
+The [installed worker check](../scripts/check-household-workers.py)
+uses synthetic sessions and a temporary account store. Run it under an
+identity authorized for the bridge and selected Chat sockets, with the
+matching model catalog and household dependencies. It makes real inference
+requests, including paid routes. Omit the model filter to exercise all.
+
+```sh
+python scripts/check-household-workers.py --live --model cloud:oss
+```
+
+Ask “Show my app activity” for recent changes. The member's private
+`chat.operations` journal holds intent fingerprints, retry tokens and
+receipts outside account backups. It follows the Chat deletion and 35-day
+expiry rules. A request ID is distinct from a retry token. Retrying the
+same protected write uses the stored token. An uncertain non-idempotent
+request is never automatically replayed. The review database separately
+stores operation metadata, timing, outcomes, correction and verification
+counts. Recovered writes share an opaque task ID. The same task can have
+both an uncertain attempt and a verified completion. The report counts
+distinct tasks, calls, retries, clarifications and measured cost samples
+separately. The local monthly report includes a `tools` section with suggested
+investigations. The `tool_inference` section separates actual private Chat
+requests from the app’s advice model. Direct calls count as rules. The
+`workflows` section ranks up to twenty completed sequences with retries,
+corrections, repeated inference, large reads or high latency. Check for
+an equivalent operation in the app before building anything new. These
+recommendations never change a provider automatically. No raw arguments,
+credential values or record IDs belong in those metrics.
+
+Morning and evening editions are computed on profile load and stored
+separately by Central date. Ask “Show yesterday's evening brief”. Tomorrow's
+early events and an exact recipe title on a timed event can surface an
+overnight preparation deadline. The morning edition can show the next
+cooking deadline after that preparation. The calculation uses explicit recipe
+durations and requires no model calls. For in-app preparation without a
+browser session, install the [brief service](../templates/household/bop-briefs.service)
+and [timer](../templates/household/bop-briefs.timer). Run
+`systemctl daemon-reload` and `systemctl enable --now bop-briefs.timer`.
+The defaults are 06:00 and 17:00 America/Chicago. Check the next run with
+`systemctl list-timers bop-briefs.timer`. Repeated loads update the same
+member, date and edition. A shared plan stays out of the personal archive.
+The timer sends no external messages, changes no app records and makes
+no model requests. Disable it with `systemctl disable --now bop-briefs.timer`
+to keep only on-demand preparation.
 
 ## Private assistant build
 

@@ -1,0 +1,9 @@
+[Unit]
+Description=Morning and evening household briefs
+[Timer]
+OnCalendar=*-*-* 06:00:00 America/Chicago
+OnCalendar=*-*-* 17:00:00 America/Chicago
+Persistent=true
+AccuracySec=30s
+[Install]
+WantedBy=timers.target
