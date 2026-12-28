@@ -4,6 +4,110 @@ import { randomUUID } from 'node:crypto';
 
 const [origin, dir] = process.argv.slice(2);
 if (!/^https:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw Error('Expected the local test fixture');
+
+// Use the cookbook account before its recipe checks to keep the main
+// household journeys within the per-member API rate limit.
+const cookPassword=randomUUID();
+for(const engine of [chromium,webkit]){
+  const browser=await engine.launch();
+  try{
+    const p=await browser.newPage({ignoreHTTPSErrors:true,serviceWorkers:'block',reducedMotion:'reduce',
+      ...(engine===webkit?{viewport:{width:320,height:568},isMobile:true,hasTouch:true}:{})});
+    const click=name=>p.getByRole('button',{name,exact:true}).first().click();
+    await p.goto(origin);
+    await p.getByLabel('Username').fill('cook');
+    await p.getByLabel('Password or setup code').fill(engine===chromium?readFileSync(dir+'/cook','utf8').trim():cookPassword);
+    await click('Sign in');
+    if(engine===chromium){
+      await p.getByLabel('New password').fill(cookPassword);
+      await click('Save and sign in');
+    }
+    await expect(p.getByText('My apps')).toBeVisible();
+    const input=p.getByLabel('Message',{exact:true});
+    let sends=0;
+    p.on('request',r=>{if(r.url().endsWith('/api/chat'))sends++});
+    // A proxy can replace a committed response with a JSON error. Match
+    // the exact request ID before offering to restore anything.
+    const restore=p.getByRole('button',{name:'Restore draft',exact:true});
+    const checks=[];
+    p.on('request',r=>{
+      if(r.url().endsWith('/api/history')&&r.headers()['x-turn'])checks.push(r.headers()['x-turn']);
+    });
+    for(const status of [502,409]){
+      const before=sends;
+      const message=engine.name()+' committed before HTTP '+status;
+      let id;
+      await p.route('**/api/chat',async route=>{
+        id=route.request().postDataJSON().requestId;
+        expect((await route.fetch()).ok()).toBe(true);
+        await route.fulfill({status,json:{error:'Fixture lost the response'}});
+      },{times:1});
+      await input.fill(message);
+      if(engine===chromium)await input.press('Enter');
+      else await click('Send message');
+      await expect.poll(()=>id).toBeTruthy();
+      await expect(p.locator('link[rel="icon"]')).toHaveJSProperty('href',origin+'/bopbop.svg');
+      await expect(input).toHaveValue('');
+      await expect(p.locator('article').last()).toHaveText('Local answer');
+      await expect(p.getByText(message,{exact:true})).toHaveCount(1);
+      await expect(restore).toHaveCount(0);
+      await expect(p.getByRole('alert')).toHaveCount(0);
+      expect(checks.at(-1)).toBe(id);
+      expect(sends).toBe(before+1);
+    }
+    // An actual lost request leaves the prompt free for the next draft.
+    const beforeFailure=sends;
+    await p.route('**/api/chat',r=>r.abort('connectionreset'),{times:1});
+    await input.fill('  Unsent draft  ');
+    await click('Send message');
+    await expect(p.getByRole('alert')).toContainText('Couldn’t confirm delivery',{timeout:10000});
+    await expect(input).toHaveValue('');
+    await click('Restore draft');
+    await expect(input).toHaveValue('  Unsent draft  ');
+    await expect(input).toBeFocused();
+    expect(sends).toBe(beforeFailure+1);
+    // A rejected attachment cannot be silently attached to a later message.
+    await p.locator('input[type=file]').setInputFiles({name:'private.txt',mimeType:'text/plain',buffer:Buffer.from('Only for this draft')});
+    await expect(p.locator('.photo')).toContainText('private.txt');
+    let reject;
+    const blocked=new Promise(resolve=>{reject=resolve});
+    await p.route('**/api/chat',async route=>{
+      await blocked;
+      await route.fulfill({status:400,json:{error:'Fixture rejected the file'}});
+    },{times:1});
+    await click('Send message');
+    await expect(input).toHaveValue('');
+    await input.fill('New thought');
+    reject();
+    await expect(p.getByRole('alert')).toContainText('Fixture rejected the file');
+    await expect(input).toHaveValue('New thought');
+    await expect(p.getByLabel('Remove attachment')).toHaveCount(0);
+    await expect(restore).toBeDisabled();
+    expect(await p.evaluate(()=>document.querySelector('.home').scrollWidth<=innerWidth)).toBe(true);
+    await input.fill('');
+    await click('Restore draft');
+    await expect(input).toHaveValue('  Unsent draft  ');
+    await expect(p.locator('.photo')).toContainText('private.txt');
+    expect(sends).toBe(beforeFailure+2);
+    await click('Remove attachment');
+    // A stale revision after a reset in another tab cannot carry the old
+    // submission over to the new thread.
+    await p.route('**/api/chat',async route=>{
+      const {revision}=route.request().postDataJSON();
+      const changed=await route.fetch({url:origin+'/api/history',postData:{action:'new',revision}});
+      expect(changed.ok()).toBe(true);
+      await route.fulfill({status:409,json:{error:'Chat changed on another device.'}});
+    },{times:1});
+    await click('Send message');
+    await expect(p.getByText('Show earlier chats')).toBeVisible();
+    await expect(p.getByRole('alert')).toContainText('Chat changed');
+    await expect(input).toHaveValue('');
+    await expect(restore).toHaveCount(0);
+    expect(sends).toBe(beforeFailure+3);
+    console.log(engine.name(), 'confirmed, unconfirmed, attachment and stale prompt checks passed');
+  }finally{await browser.close()}
+}
+
 for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [webkit, 390, 844, 'beta']]) {
   const browser = await engine.launch(engine === chromium ? {args: ['--ignore-certificate-errors']} : {});
   try {
@@ -426,8 +530,10 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await p.route('**/api/chat',r=>r.abort('connectionreset'),{times:1});
     await input.fill('Unsent draft');
     await click('Send message');
-    await expect(input).toHaveValue('Unsent draft',{timeout:10000});
-    await expect(p.getByRole('alert')).toContainText('Couldn’t confirm delivery');
+    await expect(p.getByRole('alert')).toContainText('Couldn’t confirm delivery',{timeout:10000});
+    await expect(input).toHaveValue('');
+    await click('Restore draft');
+    await expect(input).toHaveValue('Unsent draft');
     expect(sends).toBe(beforeFailure+1);
     console.log(engine.name(), 'household checks passed');
   } finally {
@@ -448,10 +554,9 @@ try {
   let answers=0;
   await p.goto(origin);
   await p.getByLabel('Username').fill('cook');
-  await p.getByLabel('Password or setup code').fill(readFileSync(dir+'/cook','utf8').trim());
+  await p.getByLabel('Password or setup code').fill(cookPassword);
   await click('Sign in');
-  await p.getByLabel('New password').fill(randomUUID());
-  await click('Save and sign in');
+  await expect(p.getByText('My apps')).toBeVisible();
   await send('Potato gratin is in the oven. How do I brown it later?');
   await send('Did u pull up the recipe in stirberry? Please do so- add a note for browning from refrigerator');
   const note=p.getByLabel('Recipe note');

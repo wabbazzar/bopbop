@@ -33,6 +33,9 @@
   const clock=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
   let photo=$state(''),decoding=$state(false),picker=$state<HTMLInputElement>();
   let blockedPaste=$state(false),attachment=$state<File>(), textFile=$state(''), pasteNote=$state(''), menu=$state<HTMLDialogElement>();
+  // Only the current tab can recover an unconfirmed submission. The
+  // editable prompt and any new attachment always belong to the next turn.
+  let unconfirmed=$state<{draft:string,photo:string,attachment?:File,textFile:string}>();
   let library:HTMLDialogElement|undefined;
   let textSize=$state(100),privateView=$state<'terminal'|'artifacts'|'usage'>('terminal');
   const sizes=[90,100,110,120,135,150];
@@ -134,9 +137,13 @@
   let displayName=$derived(session?.name ? session.name[0].toUpperCase()+session.name.slice(1) : '');
   let usage:ReturnType<typeof trackUsage>|undefined;
   function clear(){
-    usage?.stop(); usage=undefined;
+    usage?.stop(); usage=undefined;unconfirmed=undefined;
     closeTerminal(false);library?.close();menu?.close();discard();pasteNote='';revision=-1;thread=0;expanded=false;session=null;profile=null;tv=null;turns=[];draft=title=password=username=next=nightTitle=nightDay=exampleText='';setup=false;
     working=thinking=false;sheet?.close();pose='happy';notice=error='';
+  }
+  class ResponseError extends Error {
+    readonly status:number;
+    constructor(status:number,message:string){super(message);this.status=status}
   }
   async function api(path:string,body?:object,turn?:string){
     const token=session?.csrf;
@@ -148,8 +155,8 @@
     if(token!==session?.csrf) throw new Error('Session changed.');
     if(!r.ok||data.error){
       if(r.status===401 && session)clear();
-      if(r.status===409 && (path==='chat'||path==='vision'||path==='history'))await Promise.all([syncHistory(true),load()]);
-      throw new Error(data.error||'Could not connect.');
+      if(r.status===409 && path==='history')await Promise.all([syncHistory(true),load()]);
+      throw new ResponseError(r.status,data.error||'Could not connect.');
     }
     return data;
   }
@@ -177,6 +184,7 @@
     const data:HistoryState=saved??await api('history');
     if(data.revision<revision)return;
     if(!force && data.revision===revision && data.turns.length===turns.length)return;
+    if(data.thread!==thread)unconfirmed=undefined;
     if(data.thread!==thread||!data.turns.length)expanded=false;
     revision=data.revision;thread=data.thread;turns=data.turns;
     pose=visibleTurns.length?'smiling':'happy';
@@ -376,12 +384,17 @@
     const requestId=crypto.randomUUID().replaceAll('-','');
     const started=Date.now();
     let finished=false,lost=false;
+    let rejection:ResponseError|undefined;
     const answer=api(path,{...body,requestId}).then(data=>({data})).catch(e=>{
-      if(e instanceof TypeError||e instanceof SyntaxError||e?.name==='TimeoutError'){
-        lost=true;
-        return null;
+      // A proxy error can hide a committed turn. A conflict can also
+      // mean the server already accepted this exact request ID.
+      if(e instanceof ResponseError && (e.status===408||e.status===409||e.status>=500)){
+        rejection=e;
+      }else if(!(e instanceof TypeError||e instanceof SyntaxError||e?.name==='TimeoutError')){
+        throw e;
       }
-      throw e;
+      lost=true;
+      return null;
     });
     const recover=async(immediate:boolean)=>{
       let misses=0;
@@ -389,15 +402,16 @@
         if(!immediate)await new Promise(resolve=>setTimeout(resolve,2500));
         immediate=false;
         if(finished||session?.csrf!==current)break;
-        try{
-          const state=await api('history',undefined,requestId);
-          if(state.turns)return {saved:state as HistoryState};
-          if(state.pending)misses=0;
-          else misses++;
-        }catch(e){
-          if(session?.csrf!==current)throw e;
-          misses++;
+        let state;
+        try{state=await api('history',undefined,requestId)}
+        catch(e){if(session?.csrf!==current)throw e}
+        if(state?.turns)return {saved:state as HistoryState};
+        if(state?.pending===false&&rejection){
+          if(rejection.status===409)await Promise.all([syncHistory(true),load()]);
+          throw rejection;
         }
+        if(state?.pending)misses=0;
+        else misses++;
         if((lost&&misses>=3)||Date.now()-started>155000){
           throw new Error('Couldn’t confirm delivery. Check the latest messages before sending again.');
         }
@@ -413,6 +427,13 @@
       return result??await checking;
     }finally{finished=true}
   }
+  const canRestore=$derived(!draft&&!attachment&&!pasteNote&&!decoding&&!working&&!thinking);
+  function restoreDraft(){
+    if(!canRestore||!unconfirmed)return;
+    ({draft,photo,attachment,textFile}=unconfirmed);
+    unconfirmed=undefined;error='';
+    prompt?.focus();
+  }
   async function send(){
     if((!draft.trim()&&!attachment)||decoding||thinking||working||!session)return;
     const current=session.csrf;
@@ -423,6 +444,8 @@
     }
     if(!file)usage?.command(message);
     const version=revision,model=profile?.model,imageModel=profile?.vision;
+    const submitted={draft,photo,attachment,textFile},submittedThread=thread;
+    unconfirmed=undefined;
     discard();pasteNote='';
     const previous=turns;
     draft='';error=notice='';thinking=true;pose='thinking';
@@ -451,11 +474,14 @@
     }catch(e){
       if(session?.csrf===current){
         if(turns.at(-1)?.reply==='')turns=previous;
-        draft ||= message;photo=image;attachment=file;textFile=text;failure(e);
+        failure(e);
         if(file)await loadHome().catch(()=>{});
+        if(session?.csrf===current&&thread===submittedThread)unconfirmed=submitted;
       }
     }finally{
-      thinking=false;await tick();if(transcript)transcript.scrollTop=transcript.scrollHeight;
+      if(session?.csrf===current){
+        thinking=false;await tick();if(transcript)transcript.scrollTop=transcript.scrollHeight;
+      }
     }
   }
 
@@ -568,6 +594,13 @@
           {/each}
         </div>
         {#if !panelOpen}{@render feedback()}{/if}
+        {#if unconfirmed}
+          <div class="recovery" role="group" aria-label="Unconfirmed draft">
+            <button data-use="chat.restore" class="link" disabled={!canRestore} onclick={restoreDraft}>Restore draft</button>
+            {#if unconfirmed.attachment}<small>Includes file</small>{/if}
+            <button data-use="chat.discard" class="link" aria-label="Discard draft" onclick={()=>{unconfirmed=undefined;error=''}}>×</button>
+          </div>
+        {/if}
         {#if attachment}
           <div class="photo">
             {#if photo}<img src={photo} alt="Attachment preview">{/if}

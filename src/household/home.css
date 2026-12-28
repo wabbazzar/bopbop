@@ -34,6 +34,9 @@ i{flex:none;display:grid;place-items:center;border-radius:13px;background:#e4dbf
 .portrait{height:clamp(124px,28vh,275px);flex-shrink:1;min-height:0}
 .intro{text-align:center}.intro p{margin-top:9px;font-size:1.25rem}.suggestions{display:flex;flex-wrap:wrap;justify-content:center;gap:9px;padding:20px 0 10px}
 .log{overflow:auto;overflow-wrap:anywhere;scrollbar-width:thin}
+.recovery{display:flex;align-items:center;gap:8px;flex:none}
+.recovery button{padding:4px;min-width:44px}
+.recovery button:last-child{margin-left:auto}
 .compose{border-radius:26px;gap:8px;padding:8px 9px 8px 19px;background:var(--base);box-shadow:var(--lift);border:1px solid var(--line);flex-shrink:0}
 .compose:focus-within{outline:2px solid var(--accent-link);outline-offset:2px}
 textarea{font-size:1.0625rem;line-height:1.42;background:none;resize:none;flex:1;border:0;padding:10px 0;field-sizing:content;max-height:120px}

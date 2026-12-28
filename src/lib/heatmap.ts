@@ -251,7 +251,8 @@ export function scene(name: string, wide: boolean, term: boolean, seen: (id: str
         panel(
           'Calendar event',
           lines + key('chat.confirm') + row(key('chat.calendar'), key('chat.enable')),
-        ) + panel('Stirberry note', lines + key('chat.note'))
+        ) + panel('Stirberry note', lines + key('chat.note')) +
+        panel('Unconfirmed message', row(key('chat.restore'), key('chat.discard')))
       );
     case 'Private view':
       return (

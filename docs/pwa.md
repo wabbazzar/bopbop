@@ -381,8 +381,13 @@ the member’s current revision. Stale submissions receive 409 and refresh
 the view. Each Chat or image submission carries a random request ID. If
 the response stalls or disconnects, the browser checks the signed-in
 member's history with that ID. It waits for an active turn, displays a
-saved reply or restores the draft if delivery cannot be confirmed. The
-check never resends the message or attachment. The single threaded-worker
+saved reply or offers **Restore draft** and **Discard draft** when delivery
+cannot be confirmed. This also covers an HTTP gateway error or a conflict
+after the server has saved the turn. The prompt stays available for the
+next message. Restore never replaces newer text or attachments. The
+unconfirmed draft stays only in this tab until another send, thread
+change, dismissal or sign-out. Recovery never resends the message or
+attachment. The single threaded-worker
 process tracks active IDs in memory. Completed IDs expire with the exchange
 and stay out of model prompts.
 

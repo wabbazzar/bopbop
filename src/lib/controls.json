@@ -94,6 +94,8 @@
     "chat.model": "Change model",
     "chat.attach": "Attach",
     "chat.send": "Send",
+    "chat.restore": "Restore draft",
+    "chat.discard": "Discard draft",
     "chat.briefLink": "Brief link",
     "chat.close": "Close picker",
     "chat.choose": "Choose file",
