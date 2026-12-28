@@ -78,7 +78,10 @@ class Study(unittest.TestCase):
             "profiles": {"alpha": {"quizly": "a"}, "beta": {"quizly": "b"}},
             "details": {"alpha": ["quizly"]},
         }
-        payload = dict(decks=[], active=0, ready=0, due=0, fresh=0, activity=activity())
+        payload = {
+            "decks": [], "active": 0, "ready": 0, "due": 0, "fresh": 0,
+            "activity": activity(),
+        }
         with patch.object(snapshot.subprocess, "run") as worker:
             worker.return_value.stdout = json.dumps(payload)
             snapshot.export(config, self.path)

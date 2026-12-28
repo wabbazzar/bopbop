@@ -6,6 +6,7 @@ import re
 import socket
 import time
 from datetime import date, datetime, timedelta
+from itertools import pairwise
 
 from flask import abort, g
 
@@ -423,7 +424,7 @@ def study_activity(report):
     ):
         raise ValueError
     days = [date.fromisoformat(day["key"]) for day in week]
-    if any((b - a).days != 1 for a, b in zip(days, days[1:])):
+    if any((b - a).days != 1 for a, b in pairwise(days)):
         raise ValueError
     return {
         "streakDays": streak,
