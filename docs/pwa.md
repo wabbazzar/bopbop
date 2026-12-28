@@ -454,11 +454,19 @@ Never replay an uncertain write through a second path.
   reports truncation and omits these lists from browser profiles. No image
   bytes are attached. The current trip projection normally contains only
   dates. Ask for the home date when a zoned arrival is unavailable.
+- **BopThere.** Enable `bopthere.find` and `bopthere.list_trips` with the
+  detailed trip feed. Ask “When is my next trip?”, “List my upcoming
+  trips” or “Which of my upcoming trips is longest?” A comparison uses
+  inclusive calendar days. A trip end date alone cannot confirm arrival
+  home. Title searches need a nonempty query. Listing needs no arguments.
 - **Quizly.** Install `quizly-study.mjs` beside `snapshot.py`. For a full
   study queue, mount Quizly's server tree and its matching Node dependencies
   read-only for the summary worker. Set `sources.quizly_server` to the mounted
   directory and `sources.quizly` to the database. Quizly's own study digest
   handles shared decks, exclusions, quotas and the learner's day boundary.
+  Enable `quizly.activity` for the current streak, yesterday's review count
+  and days studied over the last seven study days. A repeat review counts
+  as another review. The service uses Quizly's own study-day boundary.
   A failure of this configured reader leaves the queue unavailable. Without
   the module only custom decks are covered by the legacy query.
 - **Stirberry.** Install the cookbook server with `/api/cookbook/tools`,
@@ -558,6 +566,12 @@ and `create_memo` separately. “Search Memos for basil” can be followed by
 “Read the second memo”. The direct read checks the result ID and creator
 again, returns up to 8,000 characters and excludes attachments. The model
 cannot supply the ID. A new thread or cloud switch clears the choice.
+“Show my latest memos” and “Show my pinned memos” inspect up to 25
+creator-scoped results and show up to five by creation time. The reply
+flags incomplete results. “Show my memos tagged garden” uses the MCP tag
+filter. These views reuse the worker's `search_memos` grant. Explicit
+Chat operation lists must also enable `memos.list_memos` and
+`memos.tagged_memos` for the corresponding views.
 Provision only the intended account. The worker limits
 connections to loopback by default. It checks the returned creator and
 requests private visibility for creation. A lost creation acknowledgement
@@ -666,7 +680,9 @@ requests from the app’s advice model. Direct calls count as rules. The
 `workflows` section ranks up to twenty completed sequences with retries,
 corrections, repeated inference, large reads or high latency. Check for
 an equivalent operation in the app before building anything new. These
-recommendations never change a provider automatically. No raw arguments,
+recommendations never change a provider automatically. The argument_errors
+counts separate unexpected or missing fields, blank values and other
+invalid values. No raw arguments,
 credential values or record IDs belong in those metrics.
 
 Morning and evening editions are computed on profile load and stored

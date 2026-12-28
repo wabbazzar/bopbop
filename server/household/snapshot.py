@@ -242,7 +242,7 @@ def study_queue(key, sources):
     ):
         raise ValueError("Inconsistent study totals")
     return (f"{data['active']} active decks · {data['ready']} due now · "
-            f"{data['due']} due this study day · {data['fresh']} new"), decks
+            f"{data['due']} due this study day · {data['fresh']} new"), decks, data.get("activity")
 
 
 def export(config, dest):
@@ -264,10 +264,12 @@ def export(config, dest):
             detailed = service in config.get("details",{}).get(profile,[])
             try:
                 if service == "quizly" and key and config["sources"].get("quizly_server"):
-                    text, decks = study_queue(key, config["sources"])
+                    text, decks, activity = study_queue(key, config["sources"])
                     profiles[profile][service] = text
                     if detailed:
                         records[profile][service] = decks
+                        if activity is not None:
+                            records[profile]["quizly_activity"] = activity
                     continue
                 profiles[profile][service] = summary(service, key, config["sources"])
             except (

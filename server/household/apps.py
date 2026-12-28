@@ -72,7 +72,7 @@ PRIVATE_SYSTEM = PRIVATE_EVIDENCE + (
     "When results is empty you MUST choose a tool. "
     "If results are sufficient, answer directly. Otherwise reply only with "
     'BOPBOP_TOOL {"app":"app_id","tool":"name","version":1,"arguments":{}} '
-    "using one listed tool. Numbers in argument schemas are maximum string lengths. "
+    "using one listed tool. Include every listed argument and no other fields. Numbers specify the maximum length of a required, nonempty string. Use {} only for tools without arguments. "
 )
 
 

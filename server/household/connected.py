@@ -212,6 +212,165 @@ def recheck_trip(data, selected):
     return selected
 
 
+def trip_records(rows, title=None):
+    """Limit material from the active-trip projection before model delivery."""
+    if rows is None:
+        raise Stop("unavailable", "Detailed trips are unavailable for this account.")
+    today = datetime.now(apps.ZONE).date()
+    items = []
+    partial = len(rows) > 100
+    for trip in rows[:100]:
+        try:
+            name = trip["title"]
+            start = date.fromisoformat(trip["start"])
+            end = date.fromisoformat(trip["end"])
+            if not isinstance(name, str) or not name.strip() or start > end:
+                raise ValueError
+        except (ValueError, TypeError, KeyError):
+            partial = True
+            continue
+        if end >= today and (
+            not title
+            or re.search(r"(?<!\w)" + re.escape(title) + r"(?!\w)", name, re.IGNORECASE)
+        ):
+            items.append(trip)
+    if title:
+        exact = [t for t in items if t["title"].casefold() == title.casefold()]
+        items = exact or items
+    items.sort(key=lambda t: t["start"])
+    return {"items": items[:20], "partial": partial or len(items) > 20}
+
+
+TRIP_HINT = "Give a trip title to search for, or say “List my upcoming trips”."
+
+
+def trip_read(task, text, selected, question):
+    """Answer bounded itinerary reads. Never infer an arrival from a date or schedule a change."""
+    text = re.sub(r"\b(?:(?:in|on|from|using) )?bop ?there\b[:,]?", "", text).strip(
+        " .?!"
+    )
+    if re.search(
+        r"\b(add|book|save|create|edit|delete|remove|cancel|update|change|send|schedule)\b",
+        text,
+    ):
+        return None
+    if not selected and not re.search(
+        r'\b(next|upcoming|active|planned|current|travel calendar|when|where|what|which|show|list|find|look up|search|today|tomorrow|trips|do (?:i|we) have)\b|["“]|\d{4}-\d\d-\d\d',
+        text,
+    ):
+        return None
+    quoted = re.search(r'["“]([^"”]+)["”]', text)
+    title = selected["title"] if selected else quoted[1].strip() if quoted else ""
+    if not selected and not quoted:
+        if re.search(r'["“”]', text):
+            raise Stop("clarify", TRIP_HINT)
+        named = re.search(r"\btrips? (?:to|called|named|for|in) (.+)$", text)
+        if not named and not re.search(r"\btrips\b", text):
+            named = re.search(
+                r"\b(?:my|our|the) (?:next )?([\w'-]+(?: [\w'-]+){0,5}) trip\b", text
+            )
+        if not named:
+            named = re.fullmatch(r"(?:find|look up|search(?: for)?) (.+)", text)
+        if named:
+            title = named[1].strip()
+            if re.fullmatch(
+                r"(?:(?:my|our|the|all|next|active|planned|upcoming|current|saved) )*trips?|next|upcoming|current|active|planned|longer|longest|shorter|shortest",
+                title,
+            ):
+                title = ""
+        if re.search(r"\btrips? (?:to|called|named|for|in)$", text):
+            raise Stop("clarify", TRIP_HINT)
+    if (quoted and not title) or title == "*" or len(title) > 160:
+        raise Stop("clarify", TRIP_HINT)
+    data = (
+        task.call("bopthere.find", {"query": title})
+        if title
+        else task.call("bopthere.list_trips", {})
+    )
+    rows = [recheck_trip(data, selected)] if selected else data["items"]
+    if quoted:
+        rows = [t for t in rows if t["title"].casefold() == title.casefold()]
+    today = str(datetime.now(apps.ZONE).date())
+    on = re.search(r"\b(\d{4}-\d\d-\d\d|today|tomorrow)\b", text)
+    home = re.search(r"\b(?:home|return|back|arrive|arrival)\b", text)
+    next_trip = re.search(r"\bnext (?:trip|departure)\b", text)
+    if on:
+        try:
+            day = (
+                str(date.fromisoformat(today) + timedelta(days=on[1] == "tomorrow"))
+                if on[1] in ("today", "tomorrow")
+                else str(date.fromisoformat(on[1]))
+            )
+        except ValueError:
+            raise Stop(
+                "clarify", "Which date should I check? Use YYYY-MM-DD."
+            ) from None
+        if day < today:
+            raise Stop(
+                "unsupported", "BopThere provides current and upcoming trips only."
+            )
+        rows = [t for t in rows if t["start"] <= day <= t["end"]]
+    elif next_trip or re.search(r"\bupcoming\b", text):
+        rows = [t for t in rows if t["start"] >= today]
+        if next_trip:
+            rows = [t for t in rows if t["start"] == rows[0]["start"]]
+    elif home or re.search(r"\bcurrent\b", text):
+        now = [t for t in rows if t["start"] <= today]
+        if (not title and now) or "current" in text:
+            rows = now
+    if data["partial"] and (next_trip or home or not rows):
+        raise Stop(
+            "partial", "The trip list is incomplete. Check BopThere for the dates."
+        )
+    if not rows:
+        raise Stop("empty", "No matching current or upcoming BopThere trips.")
+    if home and len(rows) > 1:
+        task.pending = {
+            "kind": "choose_trip",
+            "choices": rows[:5],
+            "question": question,
+        }
+        dates = "\n".join(
+            f"Trip {i} · {r['title']} · {r['start']} to {r['end']}"
+            for i, r in enumerate(rows[:5], 1)
+        )
+        raise Stop(
+            "clarify",
+            "Which trip? Reply with “Trip 1”, for example, or its exact name.\n"
+            + dates,
+        )
+    if home:
+        trip = rows[0]
+        if trip.get("arrival"):
+            try:
+                dt = datetime.fromisoformat(trip["arrival"])
+            except (TypeError, ValueError):
+                dt = None
+            if dt and dt.tzinfo:
+                return f"BopThere · {trip['title']} · Home on {dt.astimezone(apps.ZONE).date()} Central time."
+        return f"BopThere · {trip['title']} · {trip['end']} is the trip end. Your home arrival isn’t confirmed."
+    if not title and re.search(r"\b(?:long|short)(?:est|er(?! than))\b", text):
+        if data["partial"]:
+            raise Stop(
+                "partial", "The trip list is incomplete. Check BopThere before comparing dates."
+            )
+
+        def duration(row):
+            return (date.fromisoformat(row["end"]) - date.fromisoformat(row["start"])).days + 1
+
+        choose = min if re.search(r"\bshort(?:er|est)\b", text) else max
+        length = choose(map(duration, rows))
+        matches = [row["title"] for row in rows if duration(row) == length]
+        names = ", ".join(matches)
+        if re.search(r"\b(?:only (?:the )?(?:title|name)|(?:title|name) only)\b", text):
+            return names
+        return f"BopThere · {names} · {length} calendar day{'s' if length != 1 else ''}"
+    lines = [f"{r['title']} · {r['start']} through {r['end']}" for r in rows]
+    if data["partial"]:
+        lines.append("Partial results.")
+    return "\n".join(lines)
+
+
 def records(rows, query, limit):
     if rows is None:
         raise Stop(
@@ -245,6 +404,34 @@ def timeline(rows, query):
     # During a rolling upgrade older feeds contain individual assets.
     grouped = rows and "photos" in rows[0]
     return records(rows, query, 36525 if grouped else 2000)
+
+
+def study_activity(report):
+    # Quizly owns the learner's rollover hour, streak rules and review counts.
+    streak = report["streakDays"]
+    reviews = report["reviewedYesterday"]
+    week = report["week"]
+    if (
+        type(streak) is not int
+        or streak < 0
+        or type(reviews) is not int
+        or reviews < 0
+        or not isinstance(week, list)
+        or len(week) != 7
+        or any(type(day["studied"]) is not bool for day in week)
+        or week[-2]["studied"] != bool(reviews)
+    ):
+        raise ValueError
+    days = [date.fromisoformat(day["key"]) for day in week]
+    if any((b - a).days != 1 for a, b in zip(days, days[1:])):
+        raise ValueError
+    return {
+        "streakDays": streak,
+        "reviewedYesterday": reviews,
+        "yesterday": str(days[-2]),
+        "through": str(days[-1]),
+        "studied": [str(d) for d, day in zip(days, week) if day["studied"]],
+    }
 
 
 def build_task(state, profile, bridge, question, google_request=None):
@@ -346,12 +533,34 @@ def build_task(state, profile, bridge, question, google_request=None):
                 {},
                 lambda a, t, s=item: {"summary": s["summary"]},
             )
-    for key in ("bopthere", "quizly", "folio", "jellyfin", "immich"):
+    add(
+        "bopthere",
+        "find",
+        "Find current and upcoming trips. Supply a nonempty query with the trip title.",
+        {"query": 160},
+        lambda a, t: trip_records(g.tool_records.get("bopthere"), a["query"].strip()),
+    )
+    if enabled("bopthere", "find"):
+        add(
+            "bopthere",
+            "list_trips",
+            "List current and upcoming trips and dates, with no arguments.",
+            {},
+            lambda a, t: trip_records(g.tool_records.get("bopthere")),
+        )
+    if "quizly_activity" in g.tool_records:
+        add(
+            "quizly",
+            "activity",
+            "Current streak, yesterday’s review count and days studied over the last seven Quizly study days",
+            {},
+            lambda a, t: study_activity(g.tool_records["quizly_activity"]),
+        )
+    for key in ("quizly", "folio", "jellyfin", "immich"):
         add(
             key,
             "find",
             {
-                "bopthere": "Find active trips by title",
                 "quizly": "Active decks and due counts",
                 "folio": "Find books with reading progress",
                 "jellyfin": "Find saved movies by title",
@@ -364,7 +573,7 @@ def build_task(state, profile, bridge, question, google_request=None):
                 else records(
                     g.tool_records.get(k),
                     "" if a["query"] == "*" else a["query"],
-                    100 if k in ("bopthere", "quizly") else 2000,
+                    100 if k == "quizly" else 2000,
                 )
             ),
         )
@@ -460,6 +669,23 @@ def build_task(state, profile, bridge, question, google_request=None):
         {"query": 160},
         remote("memos", "search_memos"),
     )
+    if enabled("memos", "search_memos"):
+        add(
+            "memos",
+            "list_memos",
+            "Check the first 25 of your memos for recent or pinned entries",
+            {"view": ["latest", "pinned"]},
+            remote("memos", "search_memos"),
+            direct_only=True,
+        )
+        add(
+            "memos",
+            "tagged_memos",
+            "Find your own memos with one tag",
+            {"tag": 80},
+            remote("memos", "search_memos"),
+            direct_only=True,
+        )
     add(
         "memos",
         "get_memo",
@@ -567,7 +793,7 @@ def descriptions(profile, revision, bridge, google_request):
     for tool in task.catalog.values():
         if tool.app not in profile["services"] or tool.name in ("summary", "consult"):
             continue
-        if tool.name == "find" and tool.app not in g.tool_records:
+        if tool.name in ("find", "list_trips") and tool.app not in g.tool_records:
             continue
         if task.authorize(tool):
             details.setdefault(tool.app, []).append(tool.help)
@@ -740,8 +966,17 @@ def private_answer(task, allowed, question, results, infer):
                 for tool in context["tools"]
             ):
                 raise Stop("invalid", "The model requested an unsupported operation.")
-            value = task.proposal(call, allowed)
-            if call["app"] == "bopthere" and call["tool"] == "find":
+            try:
+                value = task.proposal(call, allowed)
+            except Stop as exc:
+                if (
+                    exc.outcome == "invalid"
+                    and call.get("app") == "bopthere"
+                    and call.get("tool") == "find"
+                ):
+                    raise Stop("clarify", TRIP_HINT) from None
+                raise
+            if call["app"] == "bopthere" and call["tool"] in ("find", "list_trips"):
                 # Selection keys stay in server-side continuations.
                 value = dict(
                     value,
@@ -1264,6 +1499,8 @@ def route(question, state, profile, bridge, infer, lookup=None, google_request=N
             question = pending.get("question", previous["user"])
             text = question.lower()
     keys = apps.named_apps(text)
+    if re.search(r"\bmy (?:study|flashcard) streak\b", text):
+        keys.add("quizly")
     requested = set()
     asking = re.match(r"^(?:please )?(?:ask|consult)\b", text)
     # Recognize the member's configured name even when the connection
@@ -1340,7 +1577,15 @@ def route(question, state, profile, bridge, infer, lookup=None, google_request=N
         text,
     ):
         keys.add("immich")
-    if re.search(r"\b(my trip|my flight|my upcoming trip)\b", text):
+    if re.search(
+        r"\b(?:(?:my|our) (?:trips?|flight|upcoming trips?|[\w'-]+(?: [\w'-]+){0,4} trip)|(?:what|which|any) trips? (?:do|have|are)|(?:do|have) (?:i|we) (?:have |got )?(?:any )?trips?)\b",
+        text,
+    ):
+        keys.add("bopthere")
+    if re.search(r"\b(?:my|our) travel calendar\b", text) and not re.search(
+        r"\b(?:google|events?|add|schedule|create|save|edit|cancel)\b", text
+    ):
+        keys.discard("calendar")
         keys.add("bopthere")
     if re.search(r"\b(?:my (?:saved )?recipe|stirberry)\b", text) or (
         not keys
@@ -1360,7 +1605,17 @@ def route(question, state, profile, bridge, infer, lookup=None, google_request=N
         )
     ):
         keys.add("stirberry")
-    if re.match(
+    memo_view = re.fullmatch(
+        r"(?:please )?(?:(?:show(?: me)?|list|read|find|what (?:is|are)|what['’]s) )?"
+        r"(?:my |the )?(latest|newest|last|recent|most recent|pinned) (memos?)[?.!]?",
+        text,
+    )
+    memo_tag = re.fullmatch(
+        r"(?:please )?(?:(?:show(?: me)?|list|find|search) )?(?:my )?memos tagged\b(.*)",
+        question.strip(),
+        re.IGNORECASE | re.DOTALL,
+    )
+    if memo_tag or memo_view or re.match(
         r"^(?:please )?(?:(?:save|create|add) (?:a )?(?:private )?memo:|(?:find|search) (?:my )?memos (?:for|about|containing) )",
         text,
     ):
@@ -1606,7 +1861,16 @@ def route(question, state, profile, bridge, infer, lookup=None, google_request=N
                         "choices": [data["name"][6:]],
                     }
                 return "Saved private memo · " + data["name"]
-            if re.search("search|find|about|containing", text):
+            notes = None
+            if memo_tag:
+                tag = re.fullmatch(r" #?([\w-]{1,80})[?.!]?", memo_tag[1])
+                if not tag:
+                    raise Stop("clarify", "Give me one tag, for example #garden.")
+                notes = task.call("memos.tagged_memos", {"tag": tag[1]})
+            elif memo_view:
+                view = "pinned" if memo_view[1] == "pinned" else "latest"
+                notes = task.call("memos.list_memos", {"view": view})
+            elif re.search("search|find|about|containing", text):
                 explicit_query = re.search(
                     r"\bmemos (?:about|for|containing) (.+)", question, re.IGNORECASE
                 )
@@ -1620,7 +1884,10 @@ def route(question, state, profile, bridge, infer, lookup=None, google_request=N
                     )[-1]
                 ).strip(' ?"')
                 notes = task.call("memos.search_memos", {"query": query})
+            if notes is not None:
                 items = notes["items"]
+                if memo_view and memo_view[2] == "memo":
+                    items = items[:1]
                 if (
                     items
                     and "memos.get_memo" in task.catalog
@@ -1641,9 +1908,15 @@ def route(question, state, profile, bridge, infer, lookup=None, google_request=N
                     len(items) > 1 or any(line.endswith("…") for line in lines)
                 ):
                     lines.append("Say “Read memo 1” to open a result.")
-                return ("\n".join(lines) or "No matching memos.") + (
-                    "\nMore matches available." if notes["partial"] else ""
-                )
+                if memo_view and notes["partial"]:
+                    lines.append(
+                        "Partial results. Showing up to five matches from the first 25 memos."
+                        if items
+                        else "Partial results. No matches in the first 25 memos."
+                    )
+                elif notes["partial"]:
+                    lines.append("More matches available.")
+                return "\n".join(lines) or "No matching memos."
         if keys == {"shredly"} and not lookup:
             if training_today:
                 plan = task.call("shredly.today_workouts", {})
@@ -1692,7 +1965,11 @@ def route(question, state, profile, bridge, infer, lookup=None, google_request=N
             if not named and re.search(r"\btrip (?:to|named|called|in|for)\b", text):
                 raise Stop("clarify", "Please put the exact trip name in quotes.")
             title = chosen_trip["title"] if chosen_trip else named[1] if named else ""
-            trips = task.call("bopthere.find", {"query": title or "*"})
+            trips = (
+                task.call("bopthere.find", {"query": title})
+                if title
+                else task.call("bopthere.list_trips", {})
+            )
             if title:
                 trips["items"] = [
                     t
@@ -1809,17 +2086,36 @@ def route(question, state, profile, bridge, infer, lookup=None, google_request=N
                     "\n".join(row["name"] for row in saved)
                     or "No saved single-day workouts found."
                 )
-            if k in ("quizly", "folio", "jellyfin", "immich", "bopthere") and re.search(
+            if k == "bopthere":
+                answer = trip_read(task, text, chosen_trip, question)
+                if answer:
+                    return answer
+            if (
+                k == "quizly"
+                and not re.search(r'["“]|\b(?:by deck|each deck)\b', text)
+                and re.search(
+                    r"\b(?:streak|study activity|study history|days (?:did|have) i (?:study|studied|review|reviewed)|"
+                    r"(?:past|last) (?:7|seven) (?:study )?days|yesterday)\b",
+                    text,
+                )
+            ):
+                if "quizly.activity" not in task.catalog:
+                    raise Stop("unavailable", "Quizly study activity is unavailable.")
+                data = task.call("quizly.activity", {})
+                streak, reviews = data["streakDays"], data["reviewedYesterday"]
+                studied = ", ".join(data["studied"]) or "none"
+                return (
+                    f"Quizly streak · {streak} study day{'s' if streak != 1 else ''}\\n"
+                    f"Yesterday ({data['yesterday']}) · {reviews} review{'s' if reviews != 1 else ''}\\n"
+                    f"Studied {len(data['studied'])} of 7 study days through {data['through']} · {studied}"
+                )
+            if k in ("quizly", "folio", "jellyfin", "immich") and re.search(
                 r'by deck|each deck|find|look up|search|progress (?:on|for)|["“]|\d{4}-\d{2}-\d{2}|when.*return|(?:my |our )?(?:active|upcoming) trips?|(?:photos|videos|pictures).*(?:today|yesterday)',
                 text,
             ):
                 match = re.search(r'["“]([^"”]+)["”]|(\d{4}-\d\d-\d\d)', question)
                 query = (
-                    (match[1] or match[2])
-                    if match
-                    else "*"
-                    if k in ("quizly", "bopthere")
-                    else ""
+                    (match[1] or match[2]) if match else "*" if k == "quizly" else ""
                 )
                 if (
                     k == "immich"
@@ -1865,10 +2161,6 @@ def route(question, state, profile, bridge, infer, lookup=None, google_request=N
                         line = f"{item['title']} · {item['due']} due{extra}"
                         if sum(r["title"] == item["title"] for r in data["items"]) > 1:
                             line += " · " + str(item["id"])
-                    elif k == "bopthere":
-                        line = (
-                            f"{item['title']} · {item['start']} through {item['end']}"
-                        )
                     elif k == "folio":
                         progress = item["progress"]
                         line = (

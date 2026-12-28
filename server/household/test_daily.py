@@ -114,6 +114,21 @@ class Brief(unittest.TestCase):
         )
         self.assertIn("Gmail · 0", str(data["day"]))
 
+    def test_argument_diagnostics_exclude_user_values(self):
+        from . import toolbox
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, STATE_DIRECTORY=root):
+            job = toolbox.Task(None, "owner", None, "local", lambda tool: True)
+            job.add(toolbox.Tool("bopthere", "find", "Find a trip", {"query": 4}, self.fail))
+            for args in ({}, {"wrong": "secret"}, {"query": " "}, {"query": "secret"}):
+                with self.assertRaises(toolbox.Stop) as exc:
+                    job.call("bopthere.find", args, "model")
+                self.assertEqual(exc.exception.outcome, "invalid")
+            with closing(review.open_log()) as db:
+                data = review.tool_review(db,"2000","2100")[0]
+                self.assertEqual(data["argument_errors"], {"fields":2, "blank":1, "value":1})
+                self.assertNotIn("secret", str(db.execute("SELECT * FROM operations").fetchall()))
+                self.assertNotIn("wrong", str(data))
+
     def test_review_expiry(self):
         with (
             tempfile.TemporaryDirectory() as folder,

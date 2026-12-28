@@ -1,6 +1,6 @@
 # 019 — Reliable trip reads and connected app discovery
 
-Status: In progress
+Status: Verified
 Deployment: Pending
 Acceptance: Pending
 Approval: 2026-12-28 owner approval of tool reliability and app expansion
@@ -28,3 +28,21 @@ Rollback through per-operation settings. Do not change provider policy.
 
 Plan: compare repeated and rejected reads, check existing tools before
 adding new implementations, then exercise the exact public Chat entry point.
+
+2026-12-28 · Phase 1 · builder: subagent (1 agent per read family).
+The BopThere regression failed at af975ab across seven model selections
+with a forced malformed proposal. A missing title now requests clarification.
+The named lookup excludes unrelated trips. A separate live model-only
+comparison using synthetic trips succeeded for Gemma, Claude, Codex and
+Llama. Local Qwen, local GPT-OSS and hosted GPT-OSS did not call a tool.
+The public Chat comparison originally interpreted “the longer trip” as
+a name. Chat now compares inclusive dates locally across all seven
+selections. No provider policy changed.
+
+The [app audit](../../research/household-connections.md#follow-up-inventory-2026-12-28)
+identifies the remaining opportunities. Added creator-scoped recent,
+pinned and tag views and Quizly activity through the original apps.
+The four Memos and four Quizly tests failed first and passed after.
+The real MCP and study digest ran against disposable data. The operation
+review separates blank, missing or unexpected fields and invalid values.
+Try “When is my next trip?”, “Show my pinned memos” and “What's my Quizly streak?”

@@ -30,8 +30,9 @@ def enabled(app, operation=None):
 class Stop(Exception):
     """Only use operator-written safe messages here."""
 
-    def __init__(self, outcome, message):
+    def __init__(self, outcome, message, *, metric=None):
         self.outcome = outcome
+        self.metric = metric
         self.message = message
         super().__init__(message)
 
@@ -70,7 +71,7 @@ class Tool:
 
     def check(self, args):
         if type(args) is not dict or set(args) != set(self.fields):
-            raise Stop("invalid", "The tool needs different arguments.")
+            raise Stop("invalid", "The tool needs different arguments.", metric="invalid_fields")
         for k, rule in self.fields.items():
             v = args[k]
             if (
@@ -80,7 +81,8 @@ class Tool:
                 or (isinstance(rule, list) and v not in rule)
                 or (type(rule) is int and len(v) > rule)
             ):
-                raise Stop("invalid", "The tool arguments did not pass validation.")
+                raise Stop("invalid", "The tool arguments did not pass validation.",
+                           metric="invalid_blank" if type(v) is str and not v.strip() else "invalid_value")
 
 
 # Only these verified writes can be revisited by explicit cross-chat recall.
@@ -295,7 +297,7 @@ class Task:
             outcome = "partial" if result.get("partial") is True else "completed"
             return result
         except Stop as exc:
-            outcome = exc.outcome
+            outcome = exc.metric or exc.outcome
             raise
         except (OSError, TimeoutError, KeyError, ValueError, IndexError, TypeError):
             outcome = "unknown" if token else "unavailable"

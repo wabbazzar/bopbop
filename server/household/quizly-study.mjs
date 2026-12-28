@@ -21,5 +21,10 @@ const decks = queue.decks.slice(0, 101).map(d => ({
 }));
 console.log(JSON.stringify({
   decks, active: queue.activeDeckCount, due: queue.dueCount,
-  ready: queue.dueNowCount, fresh: queue.newCount
+  ready: queue.dueNowCount, fresh: queue.newCount,
+  activity: Array.isArray(queue.week) ? {
+    streakDays: queue.streakDays,
+    reviewedYesterday: queue.reviewedYesterday,
+    week: queue.week.map(({ key, studied }) => ({ key, studied }))
+  } : undefined
 }));

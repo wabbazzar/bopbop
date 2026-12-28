@@ -81,7 +81,8 @@ def tool_review(db, start, end):
          count(distinct case when verified and outcome='completed' then task end),
          count(distinct case when outcome='clarify' then task end),
          count(distinct case when outcome='unknown' then task end),
-         count(cost)
+         count(cost),sum(outcome='invalid_fields'),sum(outcome='invalid_blank'),
+         sum(outcome='invalid_value')
          FROM operations WHERE day>=? AND day<? GROUP BY app,operation,version
          ORDER BY sum(retry)+sum(outcome!='completed') DESC,sum(ms) DESC""",
         (str(start), str(end)),
@@ -108,8 +109,13 @@ def tool_review(db, start, end):
     results = []
     for row in rows:
         item = dict(zip(fields, row))
+        errors = dict(zip(("fields", "blank", "value"), row[len(fields):]))
+        if any(errors.values()):
+            item["argument_errors"] = errors
         if item["app"] != "household":
-            if item["retries"] or item["calls"] > item["tasks"] * 2:
+            if "argument_errors" in item:
+                item["investigate"] = "Check tool arguments and examples against rejected proposals"
+            elif item["retries"] or item["calls"] > item["tasks"] * 2:
                 item["investigate"] = "Check repeated requests and retry handling"
             elif item["incomplete"] > item["clarifications"] or item["corrected_tasks"]:
                 item["investigate"] = "Replay target selection and validation"

@@ -255,3 +255,34 @@ custom decks and missed shared library decks. Immich now groups visible
 assets by capture day. The original flat export was truncated before older
 dates. The same live date check completed after grouping, with no image
 transfer. Each connection retains an independent rollback switch.
+
+## Follow-up inventory, 2026-12-28
+
+This pass compared the [household dispatcher](../../server/household/connected.py),
+[member worker](../../server/household/connector.py) and
+[summary worker](../../server/household/snapshot.py) with available app
+source, MCP declarations and panel actions. The table distinguishes
+implemented reads from candidates that still need integration work.
+The Immich and Jellyfin checkouts contain deployment or overlay code,
+so they establish only part of the upstream API.
+
+| Connection | Evidence and decision |
+| --- | --- |
+| BopThere | The trip projection supports title, list and date reads. Use the app's membership-checked `/todos/entries` and `/bookings/entries` for future itinerary details. The old endpoints return 410. |
+| Memos | The MCP's `search_memos` supports creator and tag filters. Use those for tag searches and project recent and pinned results locally. Attachment downloads need a separate ownership check. |
+| Quizly | The existing `buildStudyDigest` supplies the learner's streak, reviews yesterday and seven study days. Reuse the app's rollover and exclusions. |
+| Shredly | The MCP's `get_user_schedule` verifies writes today. Reuse it for future exercise details. Coaching continues to use the production agent and its model policy. |
+| Stirberry | Reopen a verified note against the current cookbook. Per-serving nutrition still needs serving and coverage checks against the app's nutrition panel. |
+| Folio | The library's full-text reader can restrict searches to selected works. Keep fetching and rebuilding indexes outside a read. |
+| Immich | The indicator groups visible assets by date. Range totals must respect the available dates. Album access has yet to be verified. |
+| Jellyfin | The overlay shows ratings. Verify the member's ratings API before adding favorites to Chat. |
+| TV | The panel owns personal pins and shared requests. A retry can reverse a pin toggle. Require a desired final state before exposing a retryable change. |
+| Calendar | Compare complete, linked primary-calendar editions for brief changes. A partial window cannot establish free time or a cancellation. |
+| Gmail | The worker returns unread count. A metadata listing would require its own bounded operation. |
+| Signal | Household status and the separate messaging channel have different authority. A future send requires an explicit recipient, approval and a verifiable acknowledgment. |
+| NaughtyBot | Search returns public links. A future page reader should retain the approved result token and apply the reader's own access checks. |
+
+The [trip and discovery ticket](../tickets/pending/019_bug_trip_tools.md)
+covers the first set of reads. Other entries are candidates for a later
+pass based on observed demand. Review failure categories and repeated
+calls before adding model work to an existing app calculation.

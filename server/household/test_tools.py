@@ -1018,6 +1018,140 @@ class Household(unittest.TestCase):
         self.assertIn("trip changed", self.chat("Hotel recovery"))
         self.assertEqual(len(writes), 1)
 
+    def test_trip_reads_all_models(self):
+        path = fixture.base / "feed"
+        feed = json.loads(path.read_text())
+        today = connected.datetime.now(connected.apps.ZONE).date()
+
+        def day(n):
+            return (today + timedelta(days=n)).isoformat()
+
+        feed["details"]["alpha"]["bopthere"] = [
+            {
+                "title": name,
+                "start": day(start),
+                "end": day(end),
+                "record": "internal-id",
+            }
+            for name, start, end in (
+                ("Hotel", 6, 8),
+                ("Forest", 1, 4),
+                ("Beach", -3, 0),
+                ("Expired", -5, -1),
+            )
+        ]
+        path.write_text(json.dumps(feed))
+        for model in [*models.MODELS, *models.CLOUD]:
+            self.model = model
+            self.call("settings", {"service": "model", "model": model})
+            for question in (
+                "When is my next trip?",
+                "Find my trip to Forest in BopThere",
+                "When is my Forest trip?",
+                "What trips do I have tomorrow?",
+                f"Show my trips on {day(4)}",
+            ):
+                answer = self.chat(question)
+                self.assertIn("Forest", answer, question)
+                self.assertNotIn("Beach", answer)
+                self.assertNotIn("Hotel", answer)
+                self.assertNotIn("internal-id", answer)
+            for question in (
+                "What’s on my travel calendar?",
+                "What trips do I have planned?",
+            ):
+                answer = self.chat(question)
+                self.assertIn("Forest", answer)
+                self.assertIn("Hotel", answer)
+                self.assertNotIn("Expired", answer)
+            self.assertEqual(self.chat(
+                "Compare the duration of my upcoming BopThere trips. Give only the title of the longer trip."
+            ), "Forest")
+            shorter = self.chat("Which of my upcoming trips is shortest?")
+            self.assertIn("Hotel", shorter)
+            self.assertIn("3 calendar days", shorter)
+            self.assertNotIn("Forest", shorter)
+            answer = self.chat("List my upcoming trips")
+            self.assertIn("Forest", answer)
+            self.assertNotIn("Beach", answer)
+            answer = self.chat("When do I get home from my trip?")
+            self.assertIn("Beach", answer)
+            self.assertIn("trip end", answer)
+            self.assertIn("arrival", answer)
+            self.assertNotIn("Hotel", answer)
+        self.bridge.assert_not_called()
+        self.cloud.assert_not_called()
+        self.connector.assert_not_called()
+
+    def test_trip_limits_and_home(self):
+        self.assertIn(
+            "Home on 2035-05-02", self.chat("When do I get home from my trip?")
+        )
+        self.assertIn("No matching", self.chat("Show my trips to Tri"))
+        self.assertIn("No matching", self.chat('Find "Missing" in BopThere'))
+        self.assertIn("trip title", self.chat("Find my trip to"))
+        path = fixture.base / "feed"
+        data = json.loads(path.read_text())
+        details = data["details"]["alpha"]
+        details["bopthere"] *= 21
+        path.write_text(json.dumps(data))
+        self.assertIn("incomplete", self.chat("When is my next trip?"))
+        self.assertIn("Partial results", self.chat("List my upcoming trips"))
+        self.assertIn("incomplete", self.chat("Which of my upcoming trips is longest?"))
+        del details["bopthere"]
+        path.write_text(json.dumps(data))
+        self.assertIn("unavailable", self.chat("When is my next trip?"))
+        self.bridge.assert_not_called()
+        self.cloud.assert_not_called()
+
+    def test_model_trip_reads_and_malformed_find(self):
+        path = fixture.base / "feed"
+        data = json.loads(path.read_text())
+        data["details"]["alpha"]["bopthere"][0]["record"] = "private-id"
+        path.write_text(json.dumps(data))
+        for model in [*models.MODELS, *models.CLOUD]:
+            self.model = model
+            self.call("settings", {"service": "model", "model": model})
+            for op, args in [
+                ("find", {}),
+                ("find", {"query": " "}),
+                ("find", {"title": "Trip"}),
+                ("list_trips", {}),
+                ("find", {"query": "Trip"}),
+            ]:
+                calls = []
+
+                def infer(route, payload, args=args, op=op, calls=calls):
+                    ctx = json.loads(payload["prompt"] if route == "chat" else payload)[
+                        "tool_context"
+                    ]
+                    self.assertNotIn("private-id", str(ctx))
+                    calls.append(ctx)
+                    if len(calls) == 3:
+                        self.assertIn("2035-05-02", str(ctx["results"]))
+                        return {"reply": "Trip verified"}, 200
+                    call = {
+                        "app": "bopthere",
+                        "tool": op if len(calls) == 2 else "summary",
+                        "version": 1,
+                        "arguments": args if len(calls) == 2 else {},
+                    }
+                    return {"reply": "BOPBOP_TOOL " + json.dumps(call)}, 200
+
+                self.cloud.side_effect = self.bridge.side_effect = infer
+                reply = self.chat("Explain the trip dates in BopThere")
+                if op == "list_trips" or args == {"query": "Trip"}:
+                    self.assertEqual(reply, "Trip verified")
+                else:
+                    self.assertEqual(len(calls), 2)
+                    self.assertIn("trip title", reply)
+                    self.assertNotIn("2035-05-02", reply)
+                tools = {t["tool"]: t for t in calls[0]["tools"]}
+                self.assertEqual(tools["list_trips"]["arguments"], {})
+                self.assertEqual(tools["find"]["arguments"], {"query": 160})
+                self.assertIn("query", tools["find"]["description"])
+        self.connector.assert_not_called()
+
     def test_trip_selection_key_never_reaches_model(self):
         path = fixture.base / "feed"
         feed = json.loads(path.read_text())

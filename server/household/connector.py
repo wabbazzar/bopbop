@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 ALLOWED = {
@@ -16,7 +17,7 @@ ALLOWED = {
         "schedule_workout_on_date": {"scheduleId", "date"},
     },
     "memos": {
-        "search_memos": {"query"},
+        "search_memos": ({"query"}, {"tag"}, {"view"}),
         "get_memo": {"memo_uid"},
         "create_memo": {"content"},
     },
@@ -97,7 +98,9 @@ def execute(config, packet):
             raise ValueError
         answer = invoke(agent, agent["tool"], args)
         return {"advice": answer["advice"][:3000]}
-    if set(args) != ALLOWED[app][op] or op not in settings["allow"]:
+    fields = ALLOWED[app][op]
+    shapes = fields if isinstance(fields, tuple) else (fields,)
+    if set(args) not in shapes or op not in settings["allow"]:
         raise ValueError
     if app == "shredly":
         if op == "get_user_history":
@@ -178,6 +181,8 @@ def execute(config, packet):
             raise ValueError
         return {k: result[k] for k in ("saved", "date", "scheduleId")}
     owner = settings["creator"]
+    if not re.fullmatch(r"[1-9][0-9]{0,17}", str(owner)):
+        raise ValueError
     if op == "get_memo":
         uid = args["memo_uid"]
         if not re.fullmatch("[a-zA-Z0-9_-]{1,128}", uid):
@@ -191,7 +196,27 @@ def execute(config, packet):
             raise ValueError
         return {"text": item["content"][:8000], "partial": len(item["content"]) > 8000}
     if op == "search_memos":
-        data = invoke(settings, op, dict(args, creator_id=int(owner), limit=5))
+        view = args.get("view")
+        if view is not None and view not in ("latest", "pinned"):
+            raise ValueError
+        if "tag" in args and not re.fullmatch(r"[\w-]{1,80}", args["tag"]):
+            raise ValueError
+        if "query" in args and not args["query"].strip():
+            raise ValueError
+        # This MCP has no pinned filter or controllable sort order. Inspect a
+        # bounded first page, then rank by creation time, excluding other users.
+        limit = 25 if view else 5
+        filters = {} if view else args
+        data = invoke(settings, op, dict(filters, creator_id=int(owner), limit=limit))
+        rows = [m for m in data["memos"][:limit] if m["creator"] == f"users/{owner}"]
+        if view == "pinned":
+            if any(type(m["pinned"]) is not bool for m in rows):
+                raise ValueError
+            rows = [m for m in rows if m["pinned"]]
+        if view:
+            rows.sort(
+                key=lambda m: datetime.fromisoformat(m["createTime"]), reverse=True
+            )
         return {
             "items": [
                 {
@@ -199,10 +224,11 @@ def execute(config, packet):
                     "text": m["content"][:800]
                     + ("…" if len(m["content"]) > 800 else ""),
                 }
-                for m in data["memos"]
-                if m["creator"] == f"users/{owner}"
+                for m in rows[:5]
             ],
-            "partial": bool(data.get("nextPageToken")),
+            "partial": bool(data.get("nextPageToken"))
+            or len(data["memos"]) > limit
+            or len(rows) > 5,
         }
     note = invoke(settings, op, dict(args, visibility="PRIVATE"))["memo"]
     if (
