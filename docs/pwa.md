@@ -420,7 +420,7 @@ and [original inventory](research/household-connections.md). An unset
 section and archive are independent of this switch.
 
 Update the web, bridge, cloud, summary and review files together. Include
-`connected.py`, `toolbox.py` and `connector.py` beside the household modules.
+`connected.py`, `toolbox.py`, `recall.py` and `connector.py` beside the household modules.
 The web worker remains restricted to Unix sockets. A private model turn
 uses only the selected provider, the question, a scoped list of reads and
 bounded tool results. It omits unrelated summaries, prior Chat and web
@@ -485,6 +485,23 @@ Never replay an uncertain write through a second path.
   searches the store. Pins and requests stay in the panel. Public search
   continues through the separate search routes above. The pilot does not
   confer messaging authority on the Signal indicator.
+
+#### Recall a verified save
+
+Ask “What did I last save in Memos?” or “What did I last save in Memos and
+Stirberry?” after starting a new chat or switching models. If the app is
+unclear, Chat asks which one you mean. These requests use the member's
+last verified BopBop save for each app and re-read the current record.
+They do not send the records to a model or share them between apps.
+For an app-wide view of edits made outside BopBop, use that app's own
+search or recent results.
+
+Only new receipts with a matching account and source qualify. Install
+the updated summary worker and refresh the feed before testing. The
+existing 35-day limit applies. Deleting history or disconnecting the
+app invalidates recall. A missing record, unverified write or changed
+mapping stops the lookup. Stirberry checks the latest ten notes and
+reports when an older note would need to be opened in the cookbook.
 
 #### Member MCP worker
 

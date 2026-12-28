@@ -442,6 +442,7 @@ def profile(include_brief=False):
         asof, summaries = 0, {}
     data = {}
     g.tool_records=feed.get("details",{}).get(u["name"],{}) if asof and time.time()-asof<=300 else {}
+    g.tool_bindings = feed.get("bindings", {}).get(u["name"], {}) if asof and time.time()-asof <= 300 else {}
     g.recipes=[]
     bot_enabled = os.getenv("BOPBOP_HOME_NAUGHTYBOT") == "1"
     for app_id in APPS[:-1]:
@@ -654,6 +655,8 @@ def settings():
             "UPDATE users SET disabled=? WHERE name=?",
             (json.dumps(sorted(disabled)), g.user["name"]),
         )
+        if not enabled and key in ("memos", "stirberry"):
+            toolbox.forget_references(g.db, g.user["name"], key)
     if key != "terminal":
         transcript.advance(action)
     g.db.commit()

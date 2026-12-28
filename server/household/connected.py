@@ -10,10 +10,11 @@ from datetime import date, datetime, timedelta
 from flask import abort, g
 
 if __package__:
-    from . import apps, review, transcript
+    from . import apps, recall, review, transcript
     from .toolbox import Stop, Task, Tool, enabled
 else:
     import apps
+    import recall
     import review
     import transcript
     from toolbox import Stop, Task, Tool, enabled
@@ -270,6 +271,12 @@ def build_task(state, profile, bridge, question, google_request=None):
             return False
         if app != "naughtybot" and time.time() - profile["asof"] > 300:
             return False
+        if app in ("memos", "stirberry"):
+            source = getattr(g, "tool_bindings", {}).get(app)
+            if isinstance(source, str) and source:
+                return json.dumps([source, service.get("url")])
+            # Older feeds retain direct reads without cross-chat provenance.
+            return (service["url"],) if service.get("url") else True
         return service.get("url") or True
 
     task = Task(
@@ -819,6 +826,7 @@ def last_recipe_change(task, refs, selected):
             "empty", "I have no verified note save for that recipe in the last 35 days."
         )
     receipt = json.loads(row[0])
+    recall.check_binding(task, "stirberry", "stirberry_list_notes", receipt)
     data = task.call("stirberry.stirberry_list_notes", {"id": selected})
     refs["stirberry"] = selected
     for item in data["items"]:
@@ -1119,6 +1127,9 @@ def activity(profile):
 
 def route(question, state, profile, bridge, infer, lookup=None, google_request=None):
     text = question.lower().strip()
+    if lookup is None and recall.matches(text, state):
+        task = build_task(state, profile, bridge, question, google_request)
+        return recall.answer(task, text, profile, lambda: cookbook_tools(task, bridge))
     recent = list(apps.recent_turns(state))
     changes = re.fullmatch(
         r"what (?:did (?:we|you) change|changed) last time(?: (?:in stirberry|on (?:that|this|the) recipe))?[?]?",

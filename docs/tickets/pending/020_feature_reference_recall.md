@@ -1,6 +1,6 @@
 # 020 — Recall verified app changes after a new conversation
 
-Status: In progress
+Status: Verified
 Deployment: Pending
 Acceptance: Pending
 Approval: 2026-12-28 owner approval for persistent reference memory
@@ -26,3 +26,12 @@ operation to roll back. No automatic sharing or new content archive.
 
 Plan: start with app-backed note and memo references. Test the retrieved
 record against the authoritative app and leave unrelated context out.
+
+2026-12-28 · Phase 1 · builder: subagent (1 agent). The four dedicated
+tests in `server/household/test_recall.py` passed. A separate regression
+showed the recipe-specific follow-up could reuse a note ID after a
+cookbook change. The shared binding check now rejects both paths.
+Loopback checks with the real Memos, Stirberry and Shredly adapters
+passed. Recall requires new receipts. The current note lookup is limited
+to the latest ten. Try saving a private memo, starting a new Chat and
+asking “What did I last save in Memos?”

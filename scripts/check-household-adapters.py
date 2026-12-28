@@ -81,6 +81,7 @@ def cookbook(repo):
                 fixture.bridge.side_effect = send
                 feed = root / "feed"
                 data = json.loads(feed.read_text())
+                data["bindings"] = {"alpha": {"stirberry": "sample-cookbook"}}
                 data["profiles"]["alpha"]["stirberry"]["recipes"] = [
                     {"id": row["id"], "name": row["title"]} for row in rows[:2]
                 ]

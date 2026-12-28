@@ -83,6 +83,29 @@ class Tool:
                 raise Stop("invalid", "The tool arguments did not pass validation.")
 
 
+# Only these verified writes can be revisited by explicit cross-chat recall.
+REFERENCE_WRITES = {
+    "memos": "memos.create_memo",
+    "stirberry": "stirberry.stirberry_append_note",
+}
+
+
+def reference_scope(owner, operation, binding):
+    # A legacy boolean grant says nothing about the connected app account.
+    if not isinstance(binding, str) or not binding:
+        return None
+    return hashlib.sha256(json.dumps([owner, operation, binding]).encode()).hexdigest()
+
+
+def forget_references(db, owner, app):
+    """Invalidate recall on disconnect without breaking write retries or the journal."""
+    db.execute(
+        """UPDATE chat.operations SET receipt=json_remove(receipt, '$._scope')
+           WHERE owner=? AND operation=? AND receipt IS NOT NULL""",
+        (owner, REFERENCE_WRITES[app]),
+    )
+
+
 def initialize(db):
     db.execute("""CREATE TABLE IF NOT EXISTS chat.operations(
         owner TEXT, request TEXT, operation TEXT, stamp INTEGER, intent TEXT,
@@ -193,7 +216,10 @@ class Task:
         if row[0] != digest:
             raise Stop("stale", "The original request has changed. Check the app.")
         self.id = row[3] or self.id
-        return row[1], json.loads(row[2]) if row[2] else None, not cursor.rowcount
+        saved = json.loads(row[2]) if row[2] else None
+        if saved is not None:
+            saved.pop("_scope", None)
+        return row[1], saved, not cursor.rowcount
 
     def call(self, key, args, route="rules"):
         tool = self.catalog.get(key)
@@ -242,7 +268,13 @@ class Task:
             size = len(encoded.encode())
             if size > 65536 or (tool.verify and not tool.verify(args, result)):
                 raise ValueError
-            if token:
+            if token and saved is None:
+                if REFERENCE_WRITES.get(tool.app) == tool.key:
+                    # Keep provenance in the existing receipt, never in a tool response.
+                    encoded = json.dumps(
+                        dict(result, _scope=reference_scope(self.owner, key, binding)),
+                        allow_nan=False,
+                    )
                 self.db.execute(
                     "UPDATE chat.operations SET receipt=? WHERE owner=? AND token=?",
                     (encoded, self.owner, token),

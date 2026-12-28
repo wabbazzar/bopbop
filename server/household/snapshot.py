@@ -1,5 +1,6 @@
 """One-way, read-only projection. Run outside the public app, on a timer."""
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -247,9 +248,18 @@ def study_queue(key, sources):
 def export(config, dest):
     profiles = {}
     records = {}
+    bindings = {}
     for profile, mappings in config["profiles"].items():
         profiles[profile] = {}
         records[profile] = {}
+        # Bind references to this member and source without copying operator
+        # mappings or database paths into the public profile.
+        bindings[profile] = {
+            app: hashlib.sha256(json.dumps(
+                [profile, app, key, str(config["sources"].get(app))], sort_keys=True
+            ).encode()).hexdigest()
+            for app, key in mappings.items() if key and app in ("stirberry", "memos")
+        }
         for service, key in mappings.items():
             detailed = service in config.get("details",{}).get(profile,[])
             try:
@@ -277,7 +287,7 @@ def export(config, dest):
                 except (sqlite3.Error,KeyError,ValueError,TypeError,OSError):
                     print("Details unavailable:",service,flush=True)
     tmp = dest.with_suffix(".new")
-    tmp.write_text(json.dumps({"asof": int(time.time()), "profiles": profiles,"details": records}))
+    tmp.write_text(json.dumps({"asof": int(time.time()), "profiles": profiles,"details": records,"bindings": bindings}))
     tmp.chmod(0o640)
     os.replace(tmp, dest)
 
