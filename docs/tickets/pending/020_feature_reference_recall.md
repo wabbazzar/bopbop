@@ -1,7 +1,7 @@
 # 020 — Recall verified app changes after a new conversation
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-28 owner approval for persistent reference memory
 
@@ -35,3 +35,7 @@ Loopback checks with the real Memos, Stirberry and Shredly adapters
 passed. Recall requires new receipts. The current note lookup is limited
 to the latest ten. Try saving a private memo, starting a new Chat and
 asking “What did I last save in Memos?”
+
+3a5ced2 shipped in 3539d71. The staged memory and tool suite passed 50
+tests. The installed feed supplied account bindings only where mapped.
+The live checks used no real save. Try a newly saved record for acceptance.

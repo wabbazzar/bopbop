@@ -77,3 +77,7 @@ and production test rides remain separate from fixture results.
 | [14. Connection migration](014-connection-migration.md) | Migrate remaining capabilities with per-app checks and rollback | First operations deployed with per-app rollback |
 | [15. Personal memory](015-assistant-memory.md) | Compare recall methods, privacy, speed and cost | Seven-model evaluation and persistence trial complete |
 | [16. Briefs and tool review](016-briefs-and-tool-review.md) | Two daily editions and measured improvements to recurring tasks | Scheduled in-app briefs and tool review deployed |
+| [18. Desktop Chat recovery](pending/018_bug_sent_prompt.md) | Keep sent text out of the next prompt and recover an unconfirmed draft explicitly | Deployed, owner test pending |
+| [19. App reads](pending/019_bug_trip_tools.md) | Scope trip questions, list or filter memos and use the learner's study digest | Deployed, owner test pending |
+| [20. Reference memory](pending/020_feature_reference_recall.md) | Reopen the last verified memo or recipe note from a new conversation | Deployed, owner test pending |
+| [21. Calendar changes](pending/021_feature_brief_changes.md) | Highlight changes since the prior complete brief | Deployed, owner test pending |

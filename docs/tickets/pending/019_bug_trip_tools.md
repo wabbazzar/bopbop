@@ -1,7 +1,7 @@
 # 019 — Reliable trip reads and connected app discovery
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-28 owner approval of tool reliability and app expansion
 
@@ -46,3 +46,10 @@ The four Memos and four Quizly tests failed first and passed after.
 The real MCP and study digest ran against disposable data. The operation
 review separates blank, missing or unexpected fields and invalid values.
 Try “When is my next trip?”, “Show my pinned memos” and “What's my Quizly streak?”
+
+8f34f71 and 3539d71 shipped with the household service at 3539d71.
+All 118 household tests passed on the packaged code. Both account
+configurations passed the synthetic trip comparison through the installed
+Chat route with all seven model choices and inference blocked. Read-only
+checks with temporary Chat stores returned empty results for live trip
+lookups and a bounded partial Memos page. No live app writes occurred.

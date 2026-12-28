@@ -1,7 +1,7 @@
 # 018 — Keep sent messages out of the next prompt
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-28 owner request to fix desktop Chat first
 
@@ -40,3 +40,7 @@ attachments and later typing. The isolated verification command exited
 zero with 401 core passes, one opt-in Ollama skip, 11 JS tests, 94 household
 tests, 54 PWA journeys and the Terminal fixture. To try it, send with
 Enter and immediately type the next message. Only the new text should stay.
+
+The fresh build from 8af458d passed the household browser fixture.
+After activation, the public HTML, Chat module and service worker
+matched the tested bundle. An anonymous profile request returned 401.

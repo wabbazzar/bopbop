@@ -1,7 +1,7 @@
 # 021 — Surface meaningful changes in personal briefs
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-28 owner approval for event-driven assistance
 
@@ -32,3 +32,8 @@ The comparison runs in the existing archive transaction. Two editions
 within two days suffice. The identity projection requires updating both
 Google and web workers. Try a morning and an evening brief around
 a calendar change. Missing events are reported without assuming a cause.
+
+c1f3ff6 shipped in 3539d71. Both linked calendar reads recorded a
+baseline in disposable Chat stores against the installed workers. The
+scheduled service remains enabled. Natural changes across two real
+editions and owner acceptance remain separate checks.
