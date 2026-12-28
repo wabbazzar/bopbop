@@ -685,6 +685,18 @@ counts separate unexpected or missing fields, blank values and other
 invalid values. No raw arguments,
 credential values or record IDs belong in those metrics.
 
+Install `brief_changes.py` with the updated Google and web workers. A
+complete primary Calendar read can highlight added, moved and updated
+events since the previous complete edition. If an event disappears from
+the shared date window, the brief reports how many are no longer listed.
+This can indicate a decline, move or cancellation. A first read provides
+the baseline. Repeated refreshes compare to the preceding edition.
+
+The comparison keeps event and title digests, timing and all-day flags
+for up to two editions within two days per account. Partial calendars
+cannot advance the baseline. Disconnecting Google or deleting history
+clears it. The regular brief archive still follows the 35-day limit.
+
 Morning and evening editions are computed on profile load and stored
 separately by Central date. Ask “Show yesterday's evening brief”. Tomorrow's
 early events and an exact recipe title on a timed event can surface an

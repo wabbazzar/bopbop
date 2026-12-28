@@ -1,6 +1,6 @@
 # 021 — Surface meaningful changes in personal briefs
 
-Status: In progress
+Status: Verified
 Deployment: Pending
 Acceptance: Pending
 Approval: 2026-12-28 owner approval for event-driven assistance
@@ -24,3 +24,11 @@ Run `python3 scripts/verify.py --base af975ab` including household tests.
 
 Plan: compare bounded calendar revisions across editions, verify the
 latest records, and use task telemetry to identify avoidable calls.
+
+2026-12-28 · Phase 1 · builder: subagent (1 agent). A timer fixture
+initially missed a moved event. All eight calendar tests in
+`server/household/test_brief_changes.py` passed after implementation.
+The comparison runs in the existing archive transaction. Two editions
+within two days suffice. The identity projection requires updating both
+Google and web workers. Try a morning and an evening brief around
+a calendar change. Missing events are reported without assuming a cause.

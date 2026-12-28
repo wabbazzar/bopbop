@@ -22,7 +22,16 @@ import httpx
 from PIL import Image
 
 if __package__:
-    from . import apps, artifacts, connected, search, toolbox, transcript, usage
+    from . import (
+        apps,
+        artifacts,
+        brief_changes,
+        connected,
+        search,
+        toolbox,
+        transcript,
+        usage,
+    )
     from .daily import APPS, brief_period, direct, evening, morning_prep
     from .daily import digest as brief
     from .models import MODELS, VISION, choices, provider
@@ -30,6 +39,7 @@ if __package__:
 else:
     import apps
     import artifacts
+    import brief_changes
     import connected
     import search
     import toolbox
@@ -521,7 +531,7 @@ def profile(include_brief=False):
         google = google_request("status")
         if "error" in google:
             google = {"issue": google["error"]}
-        g.google=google
+        g.google = google = brief_changes.extract(google)
         result["brief"] = brief(result, outing, google)
         result["brief"]["day"][:0] = morning_prep(google, g.recipes)
         result["brief"]["evening"]=evening(google,g.recipes)

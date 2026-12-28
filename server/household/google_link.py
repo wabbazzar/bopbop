@@ -100,7 +100,7 @@ def read_google(access):
                     "orderBy": "startTime",
                     "singleEvents": "true",
                     "maxResults": 500,
-                    "fields": "nextPageToken,items(summary,start,end,status,attendees(self,responseStatus))",
+                    "fields": "nextPageToken,items(id,summary,start,end,status,attendees(self,responseStatus))",
                 },
             )
             if res.get("nextPageToken") and a == start:
@@ -124,7 +124,10 @@ def read_google(access):
                     and datetime.fromisoformat(times[1]).astimezone(ZONE) > start
                 ):
                     continue
-                events.append({"name": title, "start": times[0], "end": times[1]})
+                event = {"name": title, "start": times[0], "end": times[1]}
+                if a == start and e.get("id"):
+                    event["identity"] = hashlib.sha256(e["id"].encode()).hexdigest()
+                events.append(event)
             data["calendar"] = events
     except (httpx.HTTPError, KeyError, TypeError, ValueError):
         data["issue"] = (

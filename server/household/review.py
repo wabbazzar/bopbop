@@ -269,6 +269,7 @@ def expire_chats(today):
             for table, column, cutoff in [
                 ("operations", "stamp", start),
                 ("evenings", "day", str(first)),
+                ("brief_changes", "day", str(today - timedelta(days=2))),
             ]:
                 if db.execute(
                     "SELECT 1 FROM sqlite_master WHERE name=?", (table,)

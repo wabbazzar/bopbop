@@ -9,6 +9,11 @@ from zoneinfo import ZoneInfo
 
 from flask import abort, g
 
+if __package__:
+    from . import brief_changes
+else:
+    import brief_changes
+
 ZONE = ZoneInfo("America/Chicago")
 
 
@@ -23,6 +28,9 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS chat.evenings(
             owner TEXT NOT NULL, day TEXT NOT NULL, body TEXT NOT NULL,
             PRIMARY KEY(owner, day));
+        CREATE TABLE IF NOT EXISTS chat.brief_changes(
+            owner TEXT NOT NULL, day TEXT NOT NULL, evening INTEGER NOT NULL,
+            binding TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(owner, day, evening));
         CREATE TABLE IF NOT EXISTS chat.briefs(
             owner TEXT NOT NULL, day TEXT NOT NULL, body TEXT NOT NULL,
             PRIMARY KEY(owner, day));
@@ -102,6 +110,7 @@ def advance(action, expected=None):
             "UPDATE chat.turns SET scope='' WHERE owner=? AND thread=?", (owner, thread)
         )
     if action in ("delete", "google", "disconnect"):
+        g.db.execute("DELETE FROM chat.brief_changes WHERE owner=?", (owner,))
         g.db.execute("DELETE FROM chat.briefs WHERE owner=?", (owner,))
         g.db.execute("DELETE FROM chat.evenings WHERE owner=?", (owner,))
     if action == "delete":
@@ -202,7 +211,8 @@ def remember_brief(brief, revision, edition=None):
     # Serialize against deletion, settings changes and account disconnect.
     g.db.execute("BEGIN IMMEDIATE")
     saved = False
-    if head()[0] == revision:
+    if head()[0] == revision and not g.google.get("partial"):
+        brief_changes.annotate(brief, edition, save=True)
         day = brief["date"]
         # A shared plan can be withdrawn. Never put it into another member's archive.
         body = list(brief["day"])
@@ -233,6 +243,8 @@ def past_brief(period, current, question):
     start, end = period
     owner = g.user["name"]
     today = datetime.now(ZONE).date()
+    if start == end == today:
+        brief_changes.annotate(current)
     if re.search(r"\b(?:evening|tonight)\b", question, re.IGNORECASE):
         if start == end == today:
             return "Evening brief · "+str(today)+"\n"+"\n".join(current.get("evening",[]))
