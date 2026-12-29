@@ -103,11 +103,34 @@ npm run build
 .venv/bin/python fixture.py
 ```
 
-Before committing, use `git diff --check` and
-`bash scripts/leak-check.sh --staged`. The full leak scan is
-`bash scripts/leak-check.sh`; it reads tracked working-tree files, so newly
-untracked documents need separate review. CI also compiles Python, imports the
-server, and runs `bash -n` on shell entry points.
+## Public repository guards
+
+Run `git config --local core.hooksPath .githooks` in each fresh clone.
+The installer sets this for the source checkout. Confirm both hooks are
+executable. Before committing, run `git diff --check` and
+`bash scripts/leak-check.sh --staged`. This checks the blobs Git has
+staged even if someone changed or removed the working file afterward.
+The pre-push hook checks outgoing commits and their messages, including
+files removed before the tip and annotated tag messages. For a new
+branch it excludes ancestry known at that remote. Deleting a ref
+introduces no new content.
+
+`bash scripts/leak-check.sh` inspects tracked files in the working tree.
+The verification command also includes new, unignored files via a temporary
+index. CI checks the uploaded tree. The hooks work only in clones where
+they are enabled. Anyone who can bypass a hook or edit the checks can
+defeat the local safeguards. Review the staged diff for private prose,
+identifiers and other data that pattern checks can miss.
+
+Keep private work in the installed context or a separate private repository.
+Do not stage personal documents, credentials, database exports, archives
+or screenshots. For an intentionally public asset, inspect its contents
+and metadata. After explicit approval, compute `sha256sum -- path/to/asset`
+and record that exact digest, two spaces and its relative path in
+[`scripts/public-assets.sha256`](../scripts/public-assets.sha256). Stage
+the asset and inventory together. Remove obsolete approvals. A rename
+or byte change requires fresh review. Never approve a whole directory or
+automatically regenerate approvals from an unreviewed working tree.
 
 ## Runtime distinctions
 

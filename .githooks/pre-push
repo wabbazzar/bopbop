@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Git supplies ref updates on stdin, including multiple branches in a single push.
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+exec bash scripts/leak-check.sh --pre-push "$@"

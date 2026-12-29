@@ -1,6 +1,6 @@
 # 022 — Keep private assets and secrets out of public Git history
 
-Status: In progress
+Status: Verified
 Deployment: Pending
 Acceptance: Pending
 Approval: 2026-12-28 owner approved the publishing safeguards without mandatory PR review
@@ -31,3 +31,22 @@ Rollback by reverting the hook and scanner together.
 
 The original scanner skipped 40 public binary paths. The initial
 inventory consists of 39 PNG files and one JPEG. No change to PR rules.
+
+2026-12-28 · Phase 1 · builder: subagent (1 agent). A staged secret
+originally escaped the hook after the working copy was edited. The exact
+index now blocks that case, missing working files and moved assets.
+The approved inventory also includes the CLI SVG containing the same
+JPEG as the public character. The 41 exact path and digest pairs cover
+the public images and browser baselines. Git LFS pointers and private
+document types are refused even when an approval entry is present.
+
+2026-12-28 · Phase 2 · builder: subagent (1 agent). The baseline allowed
+a private intermediate commit. Eight tests now exercise checks with real
+Git objects and an isolated bare remote, including multiple refs, old
+and new branches, force updates, tags and deletion. The working-copy
+scan still uses the temporary index. There were no external pushes.
+
+The isolated full gate passed 409 core tests with the optional live
+completion trial skipped, 11 JS tests, 118 household tests, both
+household browser engines, 54 PWA tests and the Terminal fixture.
+The outgoing range against the tracked remote branch passed inspection.

@@ -483,10 +483,12 @@ your machine** — that's the point, and the risk.
 - **Note-to-Self is private but your agent is not a vault**: anything it
   writes to disk or memory is as durable as your machine. Don't text it
   secrets you wouldn't put in a file.
-- **This repo is public and must stay generic.** A pre-commit hook +
-  CI (`scripts/leak-check.sh`) reject real phone numbers, home paths,
-  personal emails, tailnet hostnames, and credential shapes. Machine-
-  specific values belong in `~/.bopbop/env`, never in the repo.
+- **This repo is public and must stay generic.** Enable the [local Git
+  hooks](docs/development.md#public-repository-guards) in every checkout.
+  They scan staged contents and outgoing commits for private file types,
+  unapproved binary assets and recognizable personal data or credentials.
+  Keep private workflows and personal files outside this repository.
+  The hosted scan runs after upload. It cannot undo a disclosure.
 
 ## Configuration
 

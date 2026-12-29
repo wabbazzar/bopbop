@@ -115,7 +115,7 @@ def main():
         run("git", "add", "--intent-to-add", "--", ".", **index)
         run("bash", "scripts/leak-check.sh", **index)
     for name in ("install.sh", "bin/bopbop", "bin/claude-note.sh", "bin/claude-sessions.sh",
-                 "scripts/leak-check.sh", ".githooks/pre-commit"):
+                 "scripts/leak-check.sh", ".githooks/pre-commit", ".githooks/pre-push"):
         run("bash", "-n", name)
     core = python("TEST", ROOT / "server/.venv/bin/python")
     if "core" in selected:

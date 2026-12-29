@@ -128,10 +128,10 @@ else
     echo "service installed (start with: systemctl --user start bopbop)"
 fi
 
-if [[ -d "$REPO_DIR/.git" ]]; then
+if [[ -e "$REPO_DIR/.git" ]]; then
     step "git leak guard"
     git -C "$REPO_DIR" config core.hooksPath .githooks
-    echo "pre-commit leak check enabled"
+    echo "pre-commit and pre-push leak checks enabled"
 fi
 
 step "Doctor"
