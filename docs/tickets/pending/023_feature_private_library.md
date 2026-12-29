@@ -75,3 +75,9 @@ status, retries and deduplication to the member. Offline checks passed
 tests. Two fixture members completed 12 searches and adds through the
 socket with a simulated provider. All 12 cross-member lookups failed
 as intended. No live acquisitions were used.
+
+The web modules in 5d8083f are active. Chromium and WebKit passed.
+Isolated account stores using the installed worker and live socket
+passed 42 read-only Chat checks across two grants, seven model choices
+and three job types. The worker denied an unlisted member. The live
+queue remained empty. Owner acceptance is pending.
