@@ -475,6 +475,20 @@ def profile(include_brief=False):
             ):
                 data[app_id]["url"] = os.environ["NAUGHTYBOT_URL"]
             continue
+        if library.requests_only(u["name"], app_id):
+            g.tool_records.pop(app_id, None)
+            g.tool_bindings.pop(app_id, None)
+            state = "connected" if asof and 0 <= time.time() - asof <= 300 else "unavailable"
+            if not toolbox.enabled(app_id):
+                state = "unlinked"
+            elif app_id in disabled:
+                state = "off"
+            data[app_id] = {
+                "state": state,
+                "requestsOnly": True,
+                "summary": "Library requests only" if state == "connected" else "",
+            }
+            continue
         fact = summaries.get(
             app_id,
             (

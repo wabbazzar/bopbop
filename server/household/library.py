@@ -258,8 +258,22 @@ def operation(kind, action):
     return kind + "_status" if action == "status" else action + "_" + kind
 
 
+def allowed(member):
+    if "BOP_LIBRARY_MEMBERS" in os.environ:
+        return member in os.environ["BOP_LIBRARY_MEMBERS"].split()
+    return bool(member) and member == os.getenv("BOP_LIBRARY_MEMBER")
+
+
+def requests_only(member, app):
+    return (
+        app in APPS.values()
+        and allowed(member)
+        and member in os.getenv("BOP_LIBRARY_REQUEST_ONLY", "").split()
+    )
+
+
 def register(owner, add, selected):
-    if owner != os.getenv("BOP_LIBRARY_MEMBER"):
+    if not allowed(owner):
         return
     for kind, app in APPS.items():
         for action, example in (

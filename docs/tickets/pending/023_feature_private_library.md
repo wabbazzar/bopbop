@@ -10,7 +10,9 @@ Approval: 2026-12-28 owner approved private skill integration and media prioriti
 At 4ff8554 household models cannot execute personal skills. Make
 add-movie, add-show and add-book usable through typed Chat operations
 independent of model. Only explicitly granted members with the matching
-connected app can use these operations. Keep acquisition logic and
+app enabled can use these operations. The owner approved a second
+member on 2026-12-29 with access to requests and their own results
+independent of personal activity feeds. Keep acquisition logic and
 operator configuration in the private workspace. No shell, secrets or
 private scripts in the public client. Preserve existing files.
 
@@ -63,3 +65,13 @@ accepted only the granted member. With isolated account stores, seven
 model selections and three kinds of status request per member yielded
 21 allowed and 21 denied checks. The installed queue recorded zero
 real jobs. Try “Check my movie download” or a search for a known title.
+
+2026-12-29 · Household extension · builder: inline. Added explicit
+multi-member grants to Chat and the private worker. A request-only
+member can submit jobs without personal feeds. Existing app switches,
+feed freshness and operation grants still apply. The queue scopes
+status, retries and deduplication to the member. Offline checks passed
+132 household tests, 11 JS tests and 190 private worker and delivery
+tests. Two fixture members completed 12 searches and adds through the
+socket with a simulated provider. All 12 cross-member lookups failed
+as intended. No live acquisitions were used.

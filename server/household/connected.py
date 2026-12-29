@@ -474,12 +474,13 @@ def build_task(state, profile, bridge, question, google_request=None, *, library
             return False
         if app != "naughtybot" and time.time() - profile["asof"] > 300:
             return False
-        if (
-            app in ("jellyfin", "folio")
-            and tool.direct_only
-            and (owner != os.getenv("BOP_LIBRARY_MEMBER") or not 0 <= time.time() - profile["asof"] <= 300)
-        ):
-            return False
+        if app in library.APPS.values():
+            if service.get("requestsOnly") and not tool.direct_only:
+                return False
+            if tool.direct_only and (
+                not library.allowed(owner) or not 0 <= time.time() - profile["asof"] <= 300
+            ):
+                return False
         if app in ("memos", "stirberry"):
             source = getattr(g, "tool_bindings", {}).get(app)
             if isinstance(source, str) and source:

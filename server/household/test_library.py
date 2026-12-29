@@ -244,6 +244,56 @@ class Library(unittest.TestCase):
             self.assertEqual(bridge.call_count, 3)
         self.assertEqual(self.worker.calls, [])
 
+    @patch.dict(
+        os.environ, BOP_LIBRARY_MEMBERS="beta alpha", BOP_LIBRARY_REQUEST_ONLY="alpha"
+    )
+    def test_request_only_member(self):
+        path = test_home.base / "feed"
+        data = json.loads(path.read_text())
+        # Even a later linked feed must not add reads to this grant.
+        for linked in (True, False):
+            if not linked:
+                for app in ("jellyfin", "folio"):
+                    data["profiles"]["alpha"].pop(app)
+                path.write_text(json.dumps(data))
+            profile = self.call("profile").json
+            for app in ("jellyfin", "folio"):
+                service = profile["services"][app]
+                self.assertEqual(service["summary"], "Library requests only")
+                self.assertNotIn("url", service)
+                self.assertNotIn("Find ", profile["toolHelp"][app])
+            for kind in ("movie", "show", "book"):
+                app = "folio" if kind == "book" else "jellyfin"
+                self.assertIn("Add the " + kind, profile["toolHelp"][app])
+
+        overview = self.chat("Which apps are connected?")
+        self.assertIn("Folio · Library requests only", overview)
+        self.assertIn("Jellyfin · Library requests only", overview)
+        self.assertNotIn("reading progress", overview)
+        for text in (
+            "/add-movie Arrival 2016",
+            "/add-show Severance",
+            "/add-book Dune",
+        ):
+            self.assertIn("Queued", self.chat(text))
+        self.assertEqual([p["member"] for p in self.worker.calls], ["alpha"] * 3)
+        self.call("settings", {"service": "jellyfin", "enabled": False})
+        self.assertIn("unavailable", self.chat("/add-show Severance"))
+        data["asof"] -= 301
+        path.write_text(json.dumps(data))
+        self.assertIn("unavailable", self.chat("/add-book Dune"))
+        self.assertEqual(len(self.worker.calls), 3)
+
+    def test_plural_grant_overrides_single_member(self):
+        for members in ("", "beta alphabeta", "*"):
+            with patch.dict(
+                os.environ,
+                BOP_LIBRARY_MEMBERS=members,
+                BOP_LIBRARY_REQUEST_ONLY="alpha",
+            ):
+                self.assertIn("unavailable", self.chat("/add-book Dune"))
+        self.assertEqual(self.worker.calls, [])
+
     def test_authorization(self):
         question = "Add the movie Arrival (2016)"
         for owner in ("", "beta", "alpha beta"):

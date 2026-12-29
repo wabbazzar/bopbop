@@ -408,7 +408,13 @@ def resolve(question, profile, recipes, google, lookup=None, *, now=None, recent
         names = keys or [k for k in enabled if k in HELP]
         lines = []
         for key in sorted(names):
-            detail = HELP[key] if key in enabled else "unavailable for this account"
+            service = profile["services"].get(key, {})
+            if key not in enabled:
+                detail = "unavailable for this account"
+            elif service.get("requestsOnly"):
+                detail = service["summary"]
+            else:
+                detail = HELP[key]
             if key == "stirberry" and profile.get("recipeNotes"):
                 detail += " and notes with confirmation"
             lines.append(LABELS[key] + " · " + detail)
@@ -474,7 +480,7 @@ def resolve(question, profile, recipes, google, lookup=None, *, now=None, recent
         else:
             summary = services[key]["summary"]
             parts.append(f"{LABELS[key]} · {summary}" if summary else f"{LABELS[key]} is unavailable. Check Settings.")
-            if summary and re.search(r"\b(?:add|write|send|edit|delete|play|remove|save|create|update|install)\b",text):
+            if summary and not services[key].get("requestsOnly") and re.search(r"\b(?:add|write|send|edit|delete|play|remove|save|create|update|install)\b",text):
                 parts.append(f"I can check {HELP[key]}. No changes were made in {LABELS[key]}.")
     target = day_for(text, now.date()) or day_for(request.get("day", ""), now.date())
     chosen = None

@@ -498,7 +498,10 @@ Never replay an uncertain write through a second path.
 
 When enabled for your account, Settings → Connected apps shows library
 actions under Jellyfin for movies and shows, and Folio for books.
-Type a request in Chat with any model selected.
+Type a request in Chat with any model selected. Members can share a
+destination library. Each member sees only their own jobs and search
+results. “Library requests only” allows these actions without linking
+personal reading progress or viewing activity.
 
 | Goal | Example |
 | --- | --- |
@@ -530,22 +533,25 @@ off until the operator explicitly grants a member access.
    Replace the example user, application paths and numeric runtime
    directory. Limit writable directories to the queue state and the
    private worker's monitor data. Keep the web service isolated.
-2. Set `BOP_LIBRARY_MEMBER` to the one authorized account in a root-only
-   environment file at `/etc/bop-home/library`. Load the same file in
-   the web service with a systemd drop-in. Keep provider credentials
-   with the private application. The public service needs only this
-   member grant and access to the socket.
+2. Set `BOP_LIBRARY_MEMBERS="alpha beta"` with the exact account names,
+   separated by spaces, in the root-only file `/etc/bop-home/library`.
+   Both services must read this file. Use a systemd drop-in for the web
+   service. If the list is absent, the legacy `BOP_LIBRARY_MEMBER` grants
+   one account. To grant requests without personal feeds, also list
+   those members in `BOP_LIBRARY_REQUEST_ONLY`, e.g. `BOP_LIBRARY_REQUEST_ONLY=beta`.
+   This restricts Jellyfin and Folio to library requests even if a feed
+   is linked later. Keep provider credentials with the private application.
 3. Install `library.py` with the matching web and connected modules.
    Enable the desired operations through `BOPBOP_HOME_TOOLS`. Jellyfin
    owns `add_movie`, `search_movie`, `movie_status`, `add_show`,
    `search_show` and `show_status`. Folio owns `add_book`,
    `search_book` and `book_status`. A bare app grant includes all
-   its operations for the designated member. A disconnected app,
+   its library operations for each authorized member. A disconnected app,
    stale feed or unavailable worker cannot authorize a new addition.
-4. Reload systemd, start the socket and restart the web service.
-   Check both a granted and an ungranted session with a status request.
-   For rollback, remove the web grant and restart the web service.
-   Check active jobs before stopping the socket and worker. Disabling
+4. Reload systemd, start the socket and restart the worker and web
+   service. Check for active jobs before restarting the worker. Check
+   status with granted and ungranted accounts. To revoke access, remove
+   the member from both lists and restart both services. Disabling
    an app prevents new requests and does not retract an accepted job.
 
 #### Recall a verified save
