@@ -163,7 +163,28 @@
         <label id="modelField" hidden
           >Ollama model<select id="model" data-use="term.model"></select
         ></label>
-        <label>Project<select id="project" data-use="term.project"></select></label>
+        <div id="projectField">
+          <label for="project">Project</label>
+          <input
+            id="project"
+            data-use="term.project"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="false"
+            aria-controls="projectOptions"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            enterkeyhint="next"
+            placeholder="Find a project"
+            required
+          />
+          <div id="projectMenu" hidden>
+            <div id="projectOptions" role="listbox" aria-label="Projects"></div>
+            <p id="projectEmpty" role="status" hidden>No matching projects. Try a shorter name.</p>
+          </div>
+        </div>
         <label
           >Session name<input
             id="name"

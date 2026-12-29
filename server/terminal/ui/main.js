@@ -324,7 +324,7 @@ async function refresh() {
     data.latest > Number(localStorage.artifactSeen || 0)
       ? "Artifacts •"
       : "Artifacts";
-  options("#project", data.projects);
+  projects.update(data.projects);
   options("#model", data.models);
   render();
 }
@@ -402,9 +402,116 @@ async function update() {
   }
 }
 $("#refresh").onclick = update;
+function projectPicker() {
+  const input = $("#project"), menu = $("#projectMenu"), list = $("#projectOptions");
+  let names = [], chosen = "Home", browsing = false, active;
+
+  function validate() {
+    input.setCustomValidity(names.includes(input.value) ? "" : "Choose a project from the list.");
+  }
+  function hide() {
+    menu.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+  function highlight(option) {
+    active?.setAttribute("aria-selected", "false");
+    active = option;
+    if (!active) return input.removeAttribute("aria-activedescendant");
+    active.setAttribute("aria-selected", "true");
+    input.setAttribute("aria-activedescendant", active.id);
+    active.scrollIntoView({ block: "nearest" });
+  }
+  function choose(name) {
+    input.value = chosen = name;
+    validate();
+    $("#name").focus();
+  }
+  function suggest(keep) {
+    // Browse the full roster on focus, then narrow it as the user types.
+    const query = input.value.toLowerCase();
+    const prefix = [], other = [];
+    for (const name of names) {
+      const lower = name.toLowerCase();
+      if (name === (browsing ? chosen : input.value)) prefix.unshift(name);
+      else if (lower.startsWith(query)) prefix.push(name);
+      else if (lower.includes(query)) other.push(name);
+    }
+    const matches = prefix.concat(other);
+    list.replaceChildren(...matches.map((name, index) => {
+      const option = el("div", name);
+      option.id = "project-" + index;
+      option.setAttribute("role", "option");
+      option.onclick = () => choose(name);
+      return option;
+    }));
+    $("#projectEmpty").hidden = !!matches.length;
+    menu.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+    menu.scrollIntoView({ block: "nearest" });
+    highlight(list.children[matches.indexOf(keep)] || list.firstElementChild);
+  }
+  // Keep the field focused until the tap completes, including on touch screens.
+  menu.onpointerdown = (e) => e.preventDefault();
+  input.onfocus = () => {
+    // Mobile Safari positions the caret after focus, undoing select().
+    // Keep the current project as a hint until the first edit instead.
+    browsing = input.value === chosen;
+    if (browsing) {
+      input.placeholder = chosen;
+      input.value = "";
+    }
+    suggest();
+  };
+  input.onclick = () => { if (menu.hidden) suggest(); };
+  input.oninput = () => {
+    browsing = false;
+    input.placeholder = "Find a project";
+    validate();
+    suggest();
+  };
+  input.onblur = () => {
+    if (browsing) input.value = chosen;
+    if (names.includes(input.value)) chosen = input.value;
+    validate();
+    hide();
+  };
+  input.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Escape" && !menu.hidden) {
+      e.preventDefault();
+      hide();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (menu.hidden) suggest();
+      else if (active) choose(active.textContent);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (menu.hidden) suggest();
+      else if (active) highlight(e.key === "ArrowDown"
+        ? active.nextElementSibling || list.firstElementChild
+        : active.previousElementSibling || list.lastElementChild);
+    }
+  };
+  return {
+    update(items) {
+      if (names.join("|") === items.join("|")) return;
+      names = items;
+      validate();
+      if (!menu.hidden) suggest(active?.textContent);
+    },
+    reset() {
+      input.value = chosen;
+      validate();
+      hide();
+    },
+  };
+}
+const projects = projectPicker();
 function newSession() {
   $("#problem").textContent = "";
   $("#name").value = "";
+  projects.reset();
   $("#create").showModal();
 }
 $("#start").onclick = $("#new").onclick = newSession;
@@ -725,6 +832,7 @@ function resize() {
       (vv?.height || innerHeight) + "px",
     );
     document.body.style.setProperty("--top", (vv?.offsetTop || 0) + "px");
+    if (!$("#projectMenu").hidden) $("#projectMenu").scrollIntoView({ block: "nearest" });
     size();
   });
 }

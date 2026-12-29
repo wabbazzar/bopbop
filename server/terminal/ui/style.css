@@ -494,6 +494,50 @@ dialog::backdrop {
 dialog header {
   padding: 0 0 10px;
 }
+#create {
+  top: var(--top, 0px);
+  bottom: calc(100% - var(--height, 100dvh) - var(--top, 0px));
+  /* Keep the input still as the list grows, leaving room for three rows. */
+  margin-block: max(8px, (var(--height, 100dvh) - 556px) / 2) auto;
+  max-height: calc(var(--height, 100dvh) - 16px);
+}
+#projectField label {
+  margin-bottom: 6px;
+}
+#projectMenu {
+  margin-top: 4px;
+  scroll-margin-block: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+#projectOptions {
+  max-height: clamp(44px, var(--height, 100dvh) - 100px, 144px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#projectOptions [role="option"] {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#projectOptions [aria-selected="true"] {
+  background: var(--line);
+  color: var(--accent);
+}
+#projectOptions [role="option"]:hover {
+  box-shadow: inset 3px 0 var(--accent);
+}
+#projectEmpty {
+  padding: 12px;
+  font-size: 14px;
+  color: var(--warn);
+}
 label {
   display: grid;
   gap: 6px;

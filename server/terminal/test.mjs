@@ -1,5 +1,5 @@
 import { chromium, webkit, expect } from "@playwright/test";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync } from "node:fs";
 const [origin, tmp] = process.argv.slice(2);
 if (!/^https:\/\/localhost:\d+$/.test(origin)) throw Error();
 const browser = await chromium.launch({
@@ -32,9 +32,9 @@ try {
     },
   });
   const click = async (s) => p.locator(s).click();
-  const shot = async (name) => {
+  const shot = async (name, page = p) => {
     if (process.env.TEST_SHOTS)
-      await p.screenshot({
+      await page.screenshot({
         path: process.env.TEST_SHOTS + "/" + name + ".png",
       });
   };
@@ -243,6 +243,26 @@ try {
     observeErrors(mobile);
     observeInput(mobile);
     await mobile.goto(origin);
+    await mobile.locator("#new").tap();
+    const field = mobile.getByRole("combobox", { name: "Project" });
+    await expect(field).toHaveValue("Home");
+    await field.tap();
+    await mobile.keyboard.type("amp");
+    const suggestion = mobile.getByRole("listbox").getByRole("option", { name: "sample", exact: true });
+    // Resize while editing, including the keyboard on a small phone and a rotation.
+    for (const [width, height] of [[390, 579], [568, 320], [320, 568], [320, 303]]) {
+      await mobile.setViewportSize({ width, height });
+      await expect(field).toHaveValue("amp");
+      await expect(field).toBeInViewport({ ratio: 0.95 });
+      await expect(suggestion).toBeInViewport({ ratio: 0.95 });
+      expect((await suggestion.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      await shot(`projects-${width}x${height}`, mobile);
+    }
+    await suggestion.tap();
+    await expect(field).toHaveValue("sample");
+    await expect(mobile.locator("#name")).toBeFocused();
+    await mobile.setViewportSize({ width: 390, height: 844 });
+    await mobile.locator("#cancel").tap();
     await mobile.locator(".row").filter({ hasText: "workshop" }).click();
     await expect(mobile.locator("#state")).toContainText("Live");
     await fits(mobile);
@@ -374,6 +394,38 @@ try {
   });
   observeErrors(desktop);
   await desktop.goto(origin);
+  await desktop.locator("#start").click();
+  const project = desktop.getByRole("combobox", { name: "Project" });
+  const options = desktop.getByRole("listbox").getByRole("option");
+  await desktop.fill("#name", "picker-check");
+  await project.click();
+  await desktop.keyboard.type("SaM");
+  await expect(options).toHaveText(["sample"]);
+  // Change the real roster while editing. A prefix beats an alphabetically earlier substring.
+  mkdirSync(tmp + "/demo-sample");
+  await desktop.locator("#refresh").evaluate(button => button.onclick());
+  await expect(project).toHaveValue("SaM");
+  await expect(options).toHaveText(["sample", "demo-sample"]);
+  await shot("projects-desktop", desktop);
+  await project.press("ArrowDown");
+  await expect(options.last()).toHaveAttribute("aria-selected", "true");
+  await project.press("ArrowUp");
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await project.press("Escape");
+  await expect(project).toHaveAttribute("aria-expanded", "false");
+  await expect(desktop.locator("#create")).toBeVisible();
+  await project.fill("../missing");
+  await expect(desktop.locator("#create").getByRole("status")).toContainText("No matching projects");
+  await desktop.locator("#create form").evaluate(form => form.requestSubmit());
+  await expect(project).toBeFocused();
+  expect(await project.evaluate(el => el.validity.valid)).toBe(false);
+  await project.fill("sam");
+  await project.press("ArrowDown");
+  await project.press("Enter");
+  await expect(project).toHaveValue("demo-sample");
+  await expect(desktop.locator("#name")).toBeFocused();
+  await expect(desktop.locator("#name")).toHaveValue("picker-check");
+  await desktop.locator("#cancel").click();
   await desktop.locator(".row").filter({ hasText: "workshop" }).click();
   await expect(desktop.locator("#state")).toContainText("Live");
   await expect(desktop.locator("#keys")).toBeVisible();
@@ -719,7 +771,9 @@ try {
   await click("#new");
   await p.selectOption("#agent", "bopbop");
   await expect(p.locator("#modelField")).toBeHidden();
-  await p.selectOption("#project", "sample");
+  await p.fill("#project", "sam");
+  await p.locator("#project").press("Enter");
+  await expect(p.locator("#project")).toHaveValue("sample");
   await p.fill("#name", "fixture-bopbop");
   await click("form .primary");
   await expect(p.locator("#title")).toContainText("fixture-bopbop");

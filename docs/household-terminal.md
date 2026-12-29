@@ -39,8 +39,13 @@ invalidates saved Terminal sessions and leaves enrolled credentials intact.
 - Select a pane or create a named session for BopBop CLI, Claude, Codex, an
   installed Ollama model or the shell. **BopBop CLI** launches this checkout's
   `bin/bopbop local` in the selected project and uses the operator's CLI
-  settings. **Local model** runs the selected model directly through Ollama. Projects are direct subdirectories of the code
-  directory or Home. The launcher uses the installed CLI's normal permissions.
+  settings. **Local model** runs the selected model directly through Ollama.
+  The launcher uses the installed CLI's normal permissions.
+- In **New session**, leave **Project** at **Home** or type part of a
+  directory name. Names starting with your text appear first. Tap a match
+  or use ↑ and ↓ followed by Enter. Then enter a session name and choose
+  **Start session**. Suggestions come from the direct subdirectories of
+  the code directory. The browser filters the list locally.
 - Tap the terminal to type directly into the running program. The **/** and
   **$** buttons type one character at the cursor without pressing Return.
   **↑** and **↓** send arrow keys without opening the keyboard. Use them
