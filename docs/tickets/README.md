@@ -82,4 +82,4 @@ and production test rides remain separate from fixture results.
 | [20. Reference memory](pending/020_feature_reference_recall.md) | Reopen the last verified memo or recipe note from a new conversation | Deployed, owner test pending |
 | [21. Calendar changes](pending/021_feature_brief_changes.md) | Highlight changes since the prior complete brief | Deployed, owner test pending |
 | [22. Public repository guards](pending/022_feature_publish_guard.md) | Inspect staged bytes, approved artwork and outgoing commits before transfer | Active in this checkout |
-| [23. Private library skills](pending/023_feature_private_library.md) | Search, add and check movie, show or book jobs from Chat | Owner test pending |
+| [23. Private library skills](pending/023_feature_private_library.md) | Search, add and check movie, show or book jobs from Chat | Deployed for one member, owner test pending |

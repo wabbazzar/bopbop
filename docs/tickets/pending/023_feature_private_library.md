@@ -1,7 +1,7 @@
 # 023 — Private library skills for household Chat
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-28 owner approved private skill integration and media priorities
 
@@ -57,3 +57,9 @@ Terminal fixture. The optional live completion trial was skipped.
 The final membership check was reformatted for lint. A fresh export
 passed all 130 household tests and the six socket jobs again. Systemd
 unit verification and a transient service preflight passed.
+
+The household modules in 4e38f2c are active. The installed service
+accepted only the granted member. With isolated account stores, seven
+model selections and three kinds of status request per member yielded
+21 allowed and 21 denied checks. The installed queue recorded zero
+real jobs. Try “Check my movie download” or a search for a known title.
