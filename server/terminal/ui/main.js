@@ -637,6 +637,7 @@ function retryLater() {
     Math.min(10000, 500 * 2 ** attempts++) * (0.9 + 0.2 * Math.random()),
   );
 }
+let sentGrid;
 function size() {
   if (!fit || !screen.clientWidth) return;
   // Size the actual PTY, including shared sessions, to the available screen.
@@ -648,7 +649,12 @@ function size() {
   dims.rows = Math.max(2, Math.min(140, dims.rows));
   if (term.cols !== dims.cols || term.rows !== dims.rows)
     term.resize(dims.cols, dims.rows);
-  if (live) sendJSON(dims);
+  // A redundant SIGWINCH repaints tmux and clears an active touch selection.
+  // Compare against this client's request, not the shared tmux window size.
+  if (live && (sentGrid?.cols !== dims.cols || sentGrid.rows !== dims.rows)) {
+    sendJSON(dims);
+    sentGrid = dims;
+  }
   return dims;
 }
 const links = setupLinks();
@@ -861,7 +867,9 @@ async function connect(takeover = false) {
     socket.binaryType = "arraybuffer";
     lastSeen = Date.now();
     socket.onopen = () => {
-      if (round === generation) sendJSON({ ticket: data.ticket, ...dims });
+      if (round !== generation) return;
+      sendJSON({ ticket: data.ticket, ...dims });
+      sentGrid = dims;
     };
     socket.onmessage = (e) => {
       if (round !== generation) return;

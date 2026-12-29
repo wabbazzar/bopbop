@@ -64,12 +64,21 @@ try {
       ["-S", tmp + "/tmux", "capture-pane", "-p", "-t", name],
       { encoding: "utf8" },
     );
-  // Only observe binary PTY input during the simulated dictation in this fixture.
+  // Only retain PTY input during simulated dictation. Track grid sizes per connection.
   const recording = new WeakMap();
+  const duplicateSizes = [];
   const observeInput = (page) => page.on("websocket", (socket) => {
     if (new URL(socket.url()).pathname !== "/stream") return;
+    let lastSize;
     socket.on("framesent", ({ payload }) => {
       if (Buffer.isBuffer(payload)) recording.get(page)?.push(payload.toString());
+      else {
+        const { cols, rows } = JSON.parse(payload);
+        if (!cols) return;
+        const size = cols + "x" + rows;
+        if (size === lastSize) duplicateSizes.push(size);
+        lastSize = size;
+      }
     });
   });
   const dictate = async (page, target) => {
@@ -453,9 +462,15 @@ try {
   });
   await drag("Start", point(2));
   await expect(p.locator("#copySelection")).toBeVisible();
+  // A layout notification without a grid change must leave the selection intact.
+  await p.evaluate(() => new Promise(resolve => {
+    dispatchEvent(new Event("resize"));
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  }));
   await drag("End");
   await p.locator("#copySelection").tap();
   await expect.poll(() => p.evaluate(() => window.selectedCopy)).toBe("hello");
+  expect(duplicateSizes).toEqual([]);
   await drag("Start", point(0));
   await drag("Move", point(6));
   await drag("Move", point(12));
