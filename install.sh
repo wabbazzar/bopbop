@@ -4,7 +4,7 @@
 #   2. Python venv for the server
 #   3. signal-cli-rest-api container (docker) + device-link instructions
 #   4. systemd user service (bopbop.service)
-#   5. git pre-commit leak guard (when run inside a git checkout)
+#   5. Git commit and push guards (when run inside a git checkout)
 #
 # Flags:
 #   --no-signal     skip the signal-cli container step
@@ -35,6 +35,9 @@ step "Preflight"
 for dep in python3 curl systemctl; do
     command -v "$dep" >/dev/null || { echo "missing dependency: $dep" >&2; exit 1; }
 done
+if [[ -e "$REPO_DIR/.git" ]]; then
+    python3 "$REPO_DIR/scripts/install-gitleaks.py"
+fi
 selected_harness="claude"
 if [[ -f "$BOPBOP_HOME/env" ]]; then
     configured_harness=$(grep -E '^BOPBOP_AGENT_HARNESS=' "$BOPBOP_HOME/env" \

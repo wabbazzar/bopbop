@@ -19,6 +19,16 @@ data/
 *.key
 *.p12
 *.pfx
+.pgpass
+.auth/
+sessions.json
+session.json
+session-export.json
+cookies.json
+cookies.txt
+storageState.json
+storage-state.json
+auth-state.json
 env
 /private/
 /artifacts/

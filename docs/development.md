@@ -105,9 +105,25 @@ npm run build
 
 ## Public repository guards
 
-Run `git config --local core.hooksPath .githooks` in each fresh clone.
-The installer sets this for the source checkout. Confirm both hooks are
-executable. Before committing, run `git diff --check` and
+Install the scanner before running checks and enable both executable
+hooks in each fresh clone. The installer does this for a source checkout.
+
+```sh
+python3 scripts/install-gitleaks.py
+git config --local core.hooksPath .githooks
+```
+
+The helper verifies the release archive against a pinned SHA-256 before
+installing Gitleaks 8.30.1 in `~/.local/bin`. It preserves an existing
+executable. The guard looks there first and also supports Gitleaks on
+PATH. After setup, scans run locally without downloads. An absent or
+failed scanner blocks the check. The guard sends text to Gitleaks over
+stdin, ignores inline exemptions, and suppresses raw diagnostics.
+Keep literal passwords, credentials in URLs and browser session exports
+out of source. Refer to environment variables and use disposable test
+accounts. A clean result only covers recognizable patterns.
+
+Before committing, run `git diff --check` and
 `bash scripts/leak-check.sh --staged`. This checks the blobs Git has
 staged even if someone changed or removed the working file afterward.
 The pre-push hook checks outgoing commits and their messages, including

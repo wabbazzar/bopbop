@@ -9,6 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: python3 scripts/install-gitleaks.py
       - name: Scan for owner/machine-specific data and secrets
         run: bash scripts/leak-check.sh
 
@@ -19,6 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - run: python3 scripts/install-gitleaks.py
       - name: Install terminal test dependencies
         run: |
           sudo apt-get update

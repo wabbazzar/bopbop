@@ -1,9 +1,11 @@
 """Exercise the public Git guard in independent repositories with no network."""
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,7 +23,7 @@ class LeakCheck(unittest.TestCase):
         self.remote = folder / "remote.git"
         self.env = {
             "HOME": str(folder),
-            "PATH": os.environ["PATH"],
+            "PATH": str(Path.home() / ".local/bin") + os.pathsep + os.environ["PATH"],
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_ALLOW_PROTOCOL": "file",
         }
@@ -102,6 +104,12 @@ class LeakCheck(unittest.TestCase):
             ".env.local.bak",
             ".env.local",
             "credentials.json",
+            "sessions.json",
+            "session-export.json",
+            "backups/Cookies.txt",
+            "browser/storageState.json",
+            ".auth/user.json",
+            ".pgpass",
             "db.sqlite3",
             "dump.sql",
             "work.DOCX",
@@ -118,6 +126,55 @@ class LeakCheck(unittest.TestCase):
                 self.git("rm", "-q", "-f", "--", path)
         self.stage("work.md", SECRET + " # leak-allow")
         self.guard(blocked=True)
+
+    def test_passwords_urls_and_session_values(self):
+        sample = "synthetic-only-7^test"
+        for value in [
+            'DB_PASSWORD=' + sample,
+            'password = ' + json.dumps(sample),
+            json.dumps(dict(password=sample)),
+            "passwd: " + sample,
+            "postgresql://demo:" + sample + "@example.invalid/dev",
+            "https://demo:" + sample + "@example.invalid/",
+            json.dumps({"cookie": sample}),
+            json.dumps(dict(cookies=[dict(name="sid", value=sample)])),
+        ]:
+            with self.subTest(kind=value[:5]):
+                path = self.stage("settings.txt", value)
+                self.assertNotIn(sample, self.guard(None, blocked=True))
+                path.write_text("safe")
+                self.assertNotIn(sample, self.guard(blocked=True))
+        self.stage("settings.txt", 'password = os.getenv("DB_PASSWORD")\nDB_PASSWORD=${DB_PASSWORD}\n')
+        self.guard()
+
+    def test_gitleaks_inspects_staged_content_and_outgoing_history(self):
+        # A provider token outside the built-in patterns.
+        token = "glpat-" + "7XkYZ" * 4
+        path = self.stage("note", token + " # gitleaks:allow")
+        path.write_text("safe")
+        output = self.guard(blocked=True)
+        self.assertIn("gitleaks", output.lower())
+        self.assertNotIn(token, output)
+        self.commit()
+        self.stage("note", "clean")
+        self.commit()
+        output = self.git("push", "origin", "main", blocked=True)
+        self.assertNotIn(token, output)
+        self.assertIn("gitleaks", output.lower())
+        self.assertEqual(self.git("ls-remote", "origin"), "")
+
+    def test_scanner_failure_blocks_without_forwarding_diagnostics(self):
+        self.stage("note", "ordinary")
+        path = self.env["PATH"]
+        self.env["PATH"] = str(self.repo.parent)
+        output = self.command(sys.executable, "-I", "scripts/leak_check.py", "--staged", blocked=True)
+        self.assertIn("missing Gitleaks", output)
+        self.env["PATH"] = path
+        broken = self.repo.parent / "gitleaks"
+        broken.write_text("#!/bin/sh\necho private-diagnostic >&2\nexit 2\n")
+        broken.chmod(0o755)
+        self.env["PATH"] = str(broken.parent) + os.pathsep + self.env["PATH"]
+        self.assertNotIn("private-diagnostic", self.guard(blocked=True))
 
     def test_disguised_data_and_forbidden_approvals(self):
         for value in [

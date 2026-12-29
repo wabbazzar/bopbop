@@ -1,10 +1,13 @@
 """Check public Git content without printing matching values or Git diagnostics."""
 
+from contextlib import contextmanager
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 APPROVALS = b"scripts/public-assets.sha256"
@@ -19,6 +22,19 @@ PATTERNS = {
     "aws-key": rb"(?:AKIA|ASIA)[0-9A-Z]{16}",
     "slack-token": rb"xox[baprs]-[a-z0-9-]{10,}",
     "private-key": rb"-----BEGIN[ A-Z]*PRIVATE KEY-----",
+    "credential-url": rb"\b[a-z][a-z0-9+.-]*://[^:/@\s]*:[^/@\s]+@",
+    "password-literal": (
+        rb"(?<![\w-])([\"']?)[\w-]{0,64}(?:password|passwd|passphrase|pwd)\1[ \t]*[:=][ \t]*"
+        rb"([\"'])(?!\$\{[\w.]+\}\2)(?:(?!\2)[^\r\n])+\2"
+    ),
+    "password-setting": (
+        rb"(?m)^[ \t]*(?:export[ \t]+)?[\"']?[\w.-]{0,64}(?:password|passwd|passphrase|pwd)"
+        rb"[\"']?[ \t]*[:=][ \t]*(?!\$\{?\w+\}?[ \t]*$)[^\s\"'#(){}]+[ \t]*(?:#.*)?$"
+    ),
+    "session-export": (
+        rb'"cookie"\s*:\s*"(?![~^]?\d+\.\d+\.\d+")[^"\r\n]+"'
+        rb'|"cookies"\s*:\s*\[\s*\{'
+    ),
     "signal-uuid-pair": rb"sourceUuid.{0,40}[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}",
 }
 CHECKS = [
@@ -27,6 +43,8 @@ CHECKS = [
 PRIVATE = re.compile(
     rb"\.env(?:[./_-]|$)"
     rb"|(?:^|/)(?:credentials|secrets|tokens?|client_secret[^/]*|service[-_]account)\.(?:json|ya?ml|toml|ini)$"
+    rb"|(?:^|/)(?:sessions?|cookies?|storage[-_]?state|auth[-_]?state)(?:[._-][^/]*)?\.(?:jsonl?|txt|ya?ml|pkl)$"
+    rb"|(?:^|/)(?:\.auth/|\.pgpass$)"
     rb"|(?:^|/)(?:id_(?:rsa|ed25519|ecdsa)|\.netrc|\.npmrc)$"
     rb"|\.(?:db|db3|sqlite[0-9]*|sql|dump|bak|backup|pem|p12|pfx|key|kdbx"
     rb"|zip|7z|tar|tgz|gz|bz2|xz|rar|zst|jar|war|cab|iso"
@@ -52,11 +70,43 @@ def reject(reason, path=b"", number=None):
     raise SystemExit(f"LEAK [{reason}] {label}{line}")
 
 
-def check_text(data, path=b""):
+@contextmanager
+def gitleaks():
+    # One local scanner per invocation. Feed exactly the same snapshots as the
+    # built-in checks, without writing secrets or trusting repository overrides.
+    binary = Path.home() / ".local/bin/gitleaks"
+    if not binary.is_file():
+        binary = shutil.which("gitleaks")
+    if not binary:
+        reject("missing Gitleaks - run python3 scripts/install-gitleaks.py")
+    with tempfile.TemporaryDirectory() as cwd, subprocess.Popen(
+        [binary, "stdin", "--redact", "--no-banner", "--ignore-gitleaks-allow",
+         "--exit-code", "42"],
+        cwd=cwd, env={"PATH": os.environ["PATH"]}, stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ) as proc:
+        yield proc.stdin
+        proc.stdin.close()
+        status = proc.wait()
+        if status == 42:
+            reject("Gitleaks detected a credential")
+        if status:
+            reject("Gitleaks scan failed")
+
+
+def check_text(stream, data, path=b""):
+    stream.write(data)
+    stream.write(b"\n\n")
     if path == b"bin/agent_sessions.py":
         # Public package-manager location, the sole historical leak-allow.
         package = b"linuxbrew/.linuxbrew/bin/tmux"
         data = data.replace(b"/home/" + package, b"")
+    # Only these exact, pre-existing test values are intentional.
+    if path == b"server/household/test_home.py":
+        for fixture in (b"invalid", b"test password long enough"):
+            data = data.replace(b'"password"' + b': "' + fixture + b'"', b'')
+    if path == b"server/tests/test_pack_tools.py":
+        data = data.replace(b"http://user:" + b"password@localhost'", b"")
     for reason, pattern in CHECKS:
         hit = pattern.search(data)
         if hit:
@@ -73,8 +123,8 @@ def approvals(data):
     return result
 
 
-def inspect(path, data, approved):
-    check_text(path)
+def inspect(stream, path, data, approved):
+    check_text(stream, path)
     if PRIVATE.search(path):
         reject("private file type", path)
     if re.search(rb"(?m)^version https://git-lfs\.github\.com/spec/", data):
@@ -88,7 +138,7 @@ def inspect(path, data, approved):
         except UnicodeDecodeError:
             binary = True
     if not binary:
-        check_text(data, path)
+        check_text(stream, data, path)
     if (binary or EMBEDDED.search(data)) and hashlib.sha256(
         data
     ).hexdigest().encode() != approved.get(path):
@@ -110,13 +160,13 @@ def working_file(name):
     return path.read_bytes()
 
 
-def workspace():
+def workspace(stream):
     # verify.py uses an alternate intent-to-add index. Its new entries have
     # empty blob IDs, so read tracked working files, including unstaged edits.
     approved = approvals(working_file(APPROVALS)) if os.path.isfile(APPROVALS) else {}
     for path in git("ls-files", "-z").split(b"\0"):
         if path and os.path.lexists(path):
-            inspect(path, working_file(path), approved)
+            inspect(stream, path, working_file(path), approved)
 
 
 def read_object(proc, oid, kind=b"blob"):
@@ -181,17 +231,17 @@ def changes(commit=None):
     return changed, manifest
 
 
-def check_revision(proc, seen, commit=None):
+def check_revision(stream, proc, seen, commit=None):
     paths, manifest = changes(commit)
     approved = approvals(read_object(proc, manifest)[1]) if manifest else {}
     for path, oid in paths.items():
         key = (path, oid, approved.get(path))
         if key not in seen:
-            inspect(path, read_object(proc, oid)[1], approved)
+            inspect(stream, path, read_object(proc, oid)[1], approved)
             seen.add(key)
 
 
-def pushed_tip(proc, oid):
+def pushed_tip(stream, proc, oid):
     # Inspect annotated tags including nested tags. A direct blob/tree target
     # has no trustworthy path against which to check asset approval.
     while True:
@@ -200,11 +250,11 @@ def pushed_tip(proc, oid):
             return oid
         if kind != b"tag":
             reject("unsupported push target")
-        check_text(data.partition(b"\n\n")[2])
+        check_text(stream, data.partition(b"\n\n")[2])
         oid = data.split(b"\n", 1)[0].removeprefix(b"object ")
 
 
-def outgoing(proc, remote):
+def outgoing(stream, proc, remote):
     commits = set()
     for line in sys.stdin.buffer:
         _, tip, destination, old = line.split()
@@ -212,8 +262,8 @@ def outgoing(proc, remote):
             raise ValueError
         if not tip.strip(b"0"):
             continue
-        check_text(destination)
-        revs = [pushed_tip(proc, tip)]
+        check_text(stream, destination)
+        revs = [pushed_tip(stream, proc, tip)]
         if old.strip(b"0"):
             try:
                 baseline = git("rev-parse", "--verify", old + b"^{commit}").strip()
@@ -230,10 +280,10 @@ def outgoing(proc, remote):
     return commits
 
 
-def main(args):
+def main(stream, args):
     os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
     if not args:
-        workspace()
+        workspace(stream)
     else:
         with subprocess.Popen(
             ["git", "cat-file", "--batch"],
@@ -243,24 +293,25 @@ def main(args):
         ) as proc:
             seen = set()
             if args == ["--staged"]:
-                check_revision(proc, seen)
+                check_revision(stream, proc, seen)
             elif len(args) == 3 and args[0] == "--pre-push":
-                for commit in outgoing(proc, args[1]):
+                for commit in outgoing(stream, proc, args[1]):
                     message = read_object(proc, commit, b"commit")[1].partition(
                         b"\n\n"
                     )[2]
-                    check_text(message)
-                    check_revision(proc, seen, commit)
+                    check_text(stream, message)
+                    check_revision(stream, proc, seen, commit)
             else:
                 raise ValueError
             proc.stdin.close()
             if proc.wait():
                 raise ValueError
-    print("leak-check: clean")
 
 
 if __name__ == "__main__":
     try:
-        main(sys.argv[1:])
+        with gitleaks() as scanner:
+            main(scanner, sys.argv[1:])
+        print("leak-check: clean")
     except (OSError, ValueError, IndexError, StopIteration, subprocess.SubprocessError):
         reject("could not inspect the complete Git snapshot")

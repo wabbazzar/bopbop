@@ -55,3 +55,18 @@ d32cdfb activated both executable hooks on local main. With a temporary
 index and object store the installed hook rejected an unapproved test
 image. Repository rules still have no required pull request reviews.
 Checking a commit or branch locally does not publish it.
+
+2026-12-29 · The follow-up audit reproduced missed password assignments,
+credential-bearing URLs and session exports. Added explicit checks and a
+checksum-pinned Gitleaks installer. Feed Gitleaks the same text, names
+and messages as the existing checks. Keep provider diagnostics suppressed
+and fail when the scanner is unavailable. Preserve only the exact legacy
+fixture strings in their owning test files.
+
+The focused suite passed 11 tests and 29 subtests. It exercised a
+credential deleted in a later commit against an isolated remote, a missing
+scanner, a failing scanner, uncommitted replacement text and redaction.
+The hooks also rejected synthetic findings near the end of a large
+staged file. Run `python3 scripts/install-gitleaks.py` before testing a
+fresh checkout. The setup was exercised locally on Linux x64. Hosted
+workflow configuration was inspected locally.

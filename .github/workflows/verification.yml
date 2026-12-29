@@ -40,6 +40,7 @@ jobs:
           test "$GITHUB_SHA" = "$REVISION"
           [[ "$TICKET" =~ ^[0-9]{3}$ ]]
           python scripts/tickets.py --ready "$TICKET"
+      - run: python scripts/install-gitleaks.py
       - run: python scripts/verify.py policy
       - id: approval
         if: github.event_name == 'push'
@@ -79,4 +80,5 @@ jobs:
           python -m pip install -r server/requirements-dev.txt
           npm ci
           npx playwright install --with-deps chromium webkit
+      - run: python scripts/install-gitleaks.py
       - run: python scripts/verify.py all
