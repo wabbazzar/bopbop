@@ -10,6 +10,7 @@ import "./style.css";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { touchSelection } from "./selection.js";
 import { setupLinks } from "./links.js";
+import { setupSplash } from "./splash.js";
 import { localStore, showLibrary, chatStore } from "../../../src/lib/artifacts";
 import { setTabBusy } from "../../../src/lib/favicon";
 
@@ -18,6 +19,7 @@ const $ = (s) => document.querySelector(s),
   screen = $("#screen"),
   draft = $("#draft");
 const phone = matchMedia("(max-width:740px)");
+const splash = setupSplash(phone);
 const launch = location.hash.slice(1);
 const embedded = window.top !== window;
 let activityOrigin, chatFiles, library;
@@ -147,6 +149,8 @@ function gate() {
   tracking = undefined;
   shutdown();
   main.hidden = true;
+  splash(null);
+  $("#actions").hidden = screen.hidden = true;
   library?.close();
   $("#fileMenu").close();
   $("#gate").hidden = false;
@@ -355,6 +359,7 @@ async function open() {
       if (!embedded || chatFiles) browse();
       return;
     }
+    splash("idle");
     if (rows.some((r) => r.id === localStorage.last)) select(localStorage.last);
     else {
       main.classList.remove("closed");
@@ -620,7 +625,10 @@ function shutdown() {
   scrollTimer = null;
   $("#jump").hidden = true;
 }
-function detach() {
+function detach(ended = false) {
+  // A previous confirmation warning belongs to the pane we are leaving.
+  clearTimeout(toastTimer);
+  $("#toast").hidden = true;
   shutdown();
   current = "";
   delete localStorage.last;
@@ -628,7 +636,7 @@ function detach() {
   $("#title").textContent = "Terminal";
   status("");
   $("#actions").hidden = screen.hidden = true;
-  $("#empty").hidden = false;
+  splash(ended ? "ended" : "idle");
   main.classList.remove("closed");
   render();
 }
@@ -659,12 +667,16 @@ $("#manage").onclick = () => {
       }
       try {
         if (action === "end") detach();
+        const round = generation;
         await api("manage", { id: r.id, action, confirm: r.name, name: reply });
+        // A delayed confirmation must not interrupt a new pane or a locked view.
+        if (action === "end" && round === generation) splash("ended");
         await refresh();
-        if (action === "rename")
+        if (action === "rename" && current === r.id)
           $("#title").textContent = reply + " · " + r.agent;
-      } catch {
-        toast("Session changed or name unavailable. Check the session list.");
+      } catch (error) {
+        if (error.status === 401) gate();
+        else toast("Session changed or name unavailable. Check the session list.");
       }
     };
   }
@@ -729,7 +741,7 @@ async function select(id, swiping = false) {
   main.classList.toggle("closed", phone.matches);
   $("#title").textContent =
     r.name + (r.pane !== "0.0" ? " · " + r.pane : "") + " · " + r.agent;
-  $("#empty").hidden = true;
+  splash(null);
   screen.hidden = $("#actions").hidden = false;
   render();
   if (!live) connect();
@@ -1031,8 +1043,7 @@ async function connect(takeover = false) {
         connect(true);
       else detach();
     } else if (e.status === 410) {
-      detach();
-      toast("Session ended.");
+      detach(true);
       update();
     } else retryLater();
   }

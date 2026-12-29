@@ -46,6 +46,10 @@ invalidates saved Terminal sessions and leaves enrolled credentials intact.
   or use ↑ and ↓ followed by Enter. Then enter a session name and choose
   **Start session**. Suggestions come from the direct subdirectories of
   the code directory. The browser filters the list locally.
+- After a session ends, BopBop pops up in the workspace or above Sessions
+  on your phone. Tap BopBop or focus the character and press Enter or Space
+  for a grin. With reduced motion enabled the face changes without bouncing.
+  Detaching leaves the session running.
 - Tap the terminal to type directly into the running program. The **/** and
   **$** buttons type one character at the cursor without pressing Return.
   **↑** and **↓** send arrow keys without opening the keyboard. Use them

@@ -79,10 +79,17 @@
           <button id="manage" aria-label="Manage session" data-use="term.manage">•••</button
           ><button id="detach" aria-label="Detach" data-use="term.detach">×</button>
         </header>
-        <div id="empty">
-          <img alt="" src="/mark.svg" width="46" />
-          <h2>Pick up a session</h2>
-          <p>Choose a running agent or start a new one.</p>
+        <div id="empty" hidden>
+          <button type="button" id="bop" aria-label="Say hi to BopBop">
+            <span id="pearl" aria-hidden="true"></span>
+            <span class="sparks" aria-hidden="true">
+              <i>✦</i><i>♥︎</i><i>✧</i><i>✦</i><i>♥︎</i>
+            </span>
+          </button>
+          <div role="status">
+            <h2 id="splashTitle"></h2>
+            <p id="splashHint"></p>
+          </div>
           <button id="start" class="primary" data-use="term.start">New session</button>
         </div>
         <div id="screen" hidden>

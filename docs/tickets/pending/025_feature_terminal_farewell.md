@@ -1,6 +1,6 @@
 # 025 — BopBop waves goodbye after a Terminal session
 
-Status: In progress
+Status: Verified
 Deployment: Pending
 Acceptance: Pending
 Approval: 2026-12-29 owner requested a playful character after ending a session
@@ -30,10 +30,10 @@ exercise it with real tmux sessions in `server/terminal/test.mjs`. Return
 changed files, commands, counts and blockers within 40 lines. Preserve
 existing assertions and report failures.
 
-- [ ] Show BopBop after a successful End. Keep cancellation, failed End,
+- [x] Show BopBop after a successful End. Keep cancellation, failed End,
   simple Detach and choosing another pane accurate.
-- [ ] Verify a visible reaction to activation and respect reduced motion.
-- [ ] Inspect desktop, 320px and 390px layouts and landscape. Keep New
+- [x] Verify a visible reaction to activation and respect reduced motion.
+- [x] Inspect desktop, 320px and 390px layouts and landscape. Keep New
   session and the next pane usable. Check mobile WebKit and Chromium.
 
 Run `python3 scripts/verify.py --plan --base 62400c9` and repeat without
@@ -44,3 +44,25 @@ Revert the UI commit for rollback. Try a real phone before owner acceptance.
 
 2026-12-29 · Plan a responsive scene with one shared character. Preserve the
 existing confirmation and authorization checks. Record release separately.
+
+2026-12-29 · Builder: subagent (2 agents). The new test failed against
+62400c9 because the original view had no farewell. The built Terminal
+fixture passed in Chromium and WebKit with real tmux sessions. Click,
+Enter and Space change the character's expression. With reduced motion
+the browser reported zero running animations. The negative cases covered
+Detach, cancelling End, a mismatched name and a server conflict.
+
+Inspected the desktop and mobile renders. Moved the character above
+the list on phones and allowed room for the bounce at narrow widths.
+The existing SVG and motion data ship in the Terminal bundle. The live
+service and physical phone test ride remain separate.
+
+A screenshot of a second End attempt exposed a stale confirmation
+warning over the farewell. Detach now clears the outgoing pane's toast
+before shutdown. The wrong-name then successful End regression passed,
+along with the separate reduced-motion check.
+
+The full gate passed policy, 412 Python tests, 29 subtests, 132 household
+tests, 11 JavaScript tests, both household browser engines, 54 PWA tests
+and the Terminal fixture. The optional live Ollama experiment was skipped.
+The final scanner and farewell changes also passed their focused reruns.

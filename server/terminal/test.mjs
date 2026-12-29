@@ -262,9 +262,32 @@ try {
     await expect(field).toHaveValue("sample");
     await expect(mobile.locator("#name")).toBeFocused();
     await mobile.setViewportSize({ width: 390, height: 844 });
+    await mobile.selectOption("#agent", "shell");
+    await mobile.fill("#name", "bye-webkit");
+    await mobile.locator("#create .primary").tap();
+    await expect(mobile.locator("#state")).toContainText("Live");
+    await mobile.locator("#manage").tap();
+    mobile.once("dialog", d => d.accept("bye-webkit"));
+    await mobile.locator("#end").tap();
+    await expect(mobile.locator("#splashTitle")).toHaveText("Session ended");
+    await expect(mobile.locator("#list .item")).toHaveCount(2);
+    for (const [width, height] of [[390, 844], [568, 320], [320, 568]]) {
+      await mobile.setViewportSize({ width, height });
+      await expect(mobile.locator("#bop")).toBeInViewport({ ratio: 0.95 });
+      await expect(mobile.locator("#new")).toBeInViewport({ ratio: 0.95 });
+      await expect(mobile.locator(".row").first()).toBeInViewport();
+      await shot(`farewell-${width}x${height}`, mobile);
+    }
+    await mobile.locator("#bop").tap();
+    await expect(mobile.locator("#pearl-face")).toHaveAttribute("data-expression", "happy");
+    await shot("farewell-tap", mobile);
+    await mobile.locator("#new").tap();
+    await expect(mobile.locator("#create")).toBeVisible();
     await mobile.locator("#cancel").tap();
+    await mobile.setViewportSize({ width: 390, height: 844 });
     await mobile.locator(".row").filter({ hasText: "workshop" }).click();
     await expect(mobile.locator("#state")).toContainText("Live");
+    await expect(mobile.locator("#empty")).toBeHidden();
     await fits(mobile);
     await checkToolbar(mobile);
     await mobile.getByRole("button", {name: "Arrow down"}).tap();
@@ -442,6 +465,19 @@ try {
     await checkToolbar(desktop, false);
     expect(await bar.evaluateAll(buttons => buttons.every(b => b.scrollWidth <= b.clientWidth + 1))).toBe(true);
   }
+  await desktop.locator("#detach").click();
+  await expect(desktop.locator("#empty")).toBeVisible();
+  await expect(desktop.locator("#splashTitle")).not.toHaveText("Session ended");
+  // A confirmed request can still lose a race with another client.
+  await expect.poll(columns).toBe(212);
+  await desktop.locator(".row").filter({ hasText: "workshop" }).click();
+  await expect(desktop.locator("#state")).toContainText("Live");
+  await desktop.route(origin + "/manage", r => r.fulfill({ status: 409 }), { times: 1 });
+  await desktop.locator("#manage").click();
+  desktop.once("dialog", d => d.accept("workshop"));
+  await desktop.locator("#end").click();
+  await expect(desktop.locator("#toast")).toContainText("Session changed");
+  await expect(desktop.locator("#splashTitle")).not.toHaveText("Session ended");
   await desktop.close();
   await shot("list");
   await p.locator(".row").filter({ hasText: "atlas" }).click();
@@ -798,6 +834,15 @@ try {
   p.once("dialog", (d) => d.accept("fixture-bopbop"));
   await click("#end");
   await expect(p.locator("#list .item")).toHaveCount(2);
+  const farewell = p.locator("#splashTitle");
+  const face = p.locator("#pearl-face");
+  await expect(farewell).toHaveText("Session ended");
+  await expect(farewell).toBeVisible();
+  await expect(face).toHaveAttribute("data-expression", "awake");
+  await shot("farewell-desktop");
+  await p.locator("#bop").press("Enter");
+  await expect(face).toHaveAttribute("data-expression", "happy");
+  await shot("farewell-keyboard");
   await click("#new");
   await p.selectOption("#agent", "local");
   await expect(p.locator("#model")).toBeVisible();
@@ -808,6 +853,7 @@ try {
   await click("form .primary");
   await expect(p.locator("#title")).toContainText("fixture-shell");
   await expect(p.locator("#state")).toContainText("Live");
+  await expect(p.locator("#empty")).toBeHidden();
   // The roster reorders on attach. A fixed swipe cycle must still reach
   // each pane exactly once, even if none of them is pinned.
   const across = async (left, header = false, cancel = false) => {
@@ -938,15 +984,30 @@ try {
   await click("#rename");
   await expect(p.locator("#title")).toContainText("edited");
   await click("#manage");
+  p.once("dialog", d => d.dismiss());
+  await click("#end");
+  await expect(p.locator("#empty")).toBeHidden();
+  await click("#manage");
   p.once("dialog", (d) => d.accept("wrong"));
   await click("#end");
+  await expect(p.locator("#toast")).toContainText("Session kept");
   expect(cmd("list-sessions", "-F", "#{session_name}")).toContain("edited");
+  await expect(p.locator("#empty")).toBeHidden();
+  await p.emulateMedia({ reducedMotion: "reduce" });
   await click("#manage");
   p.once("dialog", (d) => d.accept("edited"));
   await click("#end");
   await expect(p.locator("#list .item")).toHaveCount(2);
+  await expect(farewell).toHaveText("Session ended");
+  await expect(p.locator("#toast")).toBeHidden();
+  await p.locator("#bop").press("Space");
+  await expect(face).toHaveAttribute("data-expression", "happy");
+  expect(await p.locator("#empty").evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await shot("farewell-reduced");
+  await p.emulateMedia({ reducedMotion: "no-preference" });
   await p.locator(".row").filter({ hasText: "atlas" }).click();
   await expect(p.locator("#state")).toContainText("Live");
+  await expect(p.locator("#empty")).toBeHidden();
   await click("#lock");
   const parent = process.argv[4] + "/app";
   await p.setViewportSize({ width: 390, height: 844 });
