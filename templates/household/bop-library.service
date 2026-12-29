@@ -1,0 +1,36 @@
+[Unit]
+Description=BopBop private library queue
+Requires=bop-library.socket
+After=bop-library.socket
+
+[Service]
+# Replace the example account, runtime directory and application paths.
+User=library-owner
+WorkingDirectory=/opt/private-library
+EnvironmentFile=/etc/bop-home/library
+Environment=BOP_LIBRARY_STATE=/var/lib/bop-library
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+ExecStart=/usr/bin/python3 -B /opt/private-library/scripts/bop_library.py
+StateDirectory=bop-library
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/opt/private-library/data/media-vpn
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+# The private wrapper checks the host route and egress before running.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+CapabilityBoundingSet=
+StandardOutput=null
+StandardError=null

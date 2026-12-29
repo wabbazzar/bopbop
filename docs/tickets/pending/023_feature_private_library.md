@@ -1,6 +1,6 @@
 # 023 — Private library skills for household Chat
 
-Status: In progress
+Status: Verified
 Deployment: Pending
 Acceptance: Pending
 Approval: 2026-12-28 owner approved private skill integration and media priorities
@@ -36,3 +36,24 @@ model plans, the public search route or GitHub review requirements.
 The household worker already isolates the selected harness and guards
 app calls. Keep long-running jobs separate from the HTTP request and
 distinguish accepted work from verified availability.
+
+2026-12-28 · Phase 1 · builder: subagent (1 agent). Before the change
+a direct add reached a model. The new Chat tests check each of seven
+model selections through a disposable socket, malformed and negative
+requests, cross-member denials, service settings, attachments and retries.
+The combined test suite passed 130 household tests.
+
+2026-12-28 · Phase 2 · builder: subagent (1 agent). The private worker
+passed 189 offline tests covering media, catalog, socket and delivery
+behavior. A cross-repository check connected Chat to the worker and
+a stand-in delivery executable. Six jobs ran exactly once, with verified,
+partial, search and unknown replies. Live media acquisitions, client
+playback and conditional remote catalog updates remain untested.
+
+2026-12-28 · Phase 3 · builder: inline (operator configuration and
+verification). The full combined gate passed 409 core tests, 11 JS tests,
+130 household tests, both browser engines, 54 PWA journeys and the
+Terminal fixture. The optional live completion trial was skipped.
+The final membership check was reformatted for lint. A fresh export
+passed all 130 household tests and the six socket jobs again. Systemd
+unit verification and a transient service preflight passed.

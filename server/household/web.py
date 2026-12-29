@@ -27,6 +27,7 @@ if __package__:
         artifacts,
         brief_changes,
         connected,
+        library,
         search,
         toolbox,
         transcript,
@@ -41,6 +42,7 @@ else:
     import artifacts
     import brief_changes
     import connected
+    import library
     import search
     import toolbox
     import transcript
@@ -877,6 +879,9 @@ def chat(image=None):
         cloud = target in p["cloud"]
     ref = value("artifact", 32)
     attachment = ""
+    private_job = library.matches(question)
+    if private_job and (ref or image):
+        return {"error": "Ask about a library job separately from an attachment."}, 400
     if (ref or image) and search.BOT.match(question):
         return {
             "error": "Send /naughtybot with public keywords separately from the attachment."
@@ -922,6 +927,9 @@ def chat(image=None):
             brief=result.pop("google_lookup", False),
             scope="apps",
         )
+
+    if private_job:
+        return app_result(connected.library_turn(state, p, bridge, question))
 
     def infer_private(body):
         if transcript.head()[0] != state["revision"]:

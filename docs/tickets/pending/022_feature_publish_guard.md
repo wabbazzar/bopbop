@@ -1,7 +1,7 @@
 # 022 — Keep private assets and secrets out of public Git history
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-28 owner approved the publishing safeguards without mandatory PR review
 
@@ -50,3 +50,8 @@ The isolated full gate passed 409 core tests with the optional live
 completion trial skipped, 11 JS tests, 118 household tests, both
 household browser engines, 54 PWA tests and the Terminal fixture.
 The outgoing range against the tracked remote branch passed inspection.
+
+d32cdfb activated both executable hooks on local main. With a temporary
+index and object store the installed hook rejected an unapproved test
+image. Repository rules still have no required pull request reviews.
+Checking a commit or branch locally does not publish it.

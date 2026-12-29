@@ -11,10 +11,11 @@ from itertools import pairwise
 from flask import abort, g
 
 if __package__:
-    from . import apps, recall, review, transcript
+    from . import apps, library, recall, review, transcript
     from .toolbox import Stop, Task, Tool, enabled
 else:
     import apps
+    import library
     import recall
     import review
     import transcript
@@ -435,7 +436,21 @@ def study_activity(report):
     }
 
 
-def build_task(state, profile, bridge, question, google_request=None):
+def library_turn(state, profile, bridge, question):
+    task = None
+    try:
+        request = library.parse(question)
+        task = build_task(state, profile, bridge, question, library_request=request)
+        reply = library.answer(task, request)
+        outcome = "completed"
+    except Stop as exc:
+        reply, outcome = exc.message, exc.outcome
+    if task:
+        task.finish(outcome)
+    return {"reply": reply, "plain": True, "tool_outcome": outcome}
+
+
+def build_task(state, profile, bridge, question, google_request=None, *, library_request=None):
     owner = g.user["name"]
     google = g.google
 
@@ -458,6 +473,12 @@ def build_task(state, profile, bridge, question, google_request=None):
         if service["state"] != "connected":
             return False
         if app != "naughtybot" and time.time() - profile["asof"] > 300:
+            return False
+        if (
+            app in ("jellyfin", "folio")
+            and tool.direct_only
+            and (owner != os.getenv("BOP_LIBRARY_MEMBER") or not 0 <= time.time() - profile["asof"] <= 300)
+        ):
             return False
         if app in ("memos", "stirberry"):
             source = getattr(g, "tool_bindings", {}).get(app)
@@ -501,6 +522,8 @@ def build_task(state, profile, bridge, question, google_request=None):
                     direct_only=direct_only,
                 )
             )
+
+    library.register(owner, add, library_request)
 
     if google_request and google.get("writable") and google.get("binding"):
 

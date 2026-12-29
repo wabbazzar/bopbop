@@ -494,6 +494,60 @@ Never replay an uncertain write through a second path.
   continues through the separate search routes above. The pilot does not
   confer messaging authority on the Signal indicator.
 
+#### Private library requests
+
+When enabled for your account, Settings → Connected apps shows library
+actions under Jellyfin for movies and shows, and Folio for books.
+Type a request in Chat with any model selected.
+
+| Goal | Example |
+| --- | --- |
+| Preview availability without adding | “Search for the movie Arrival” |
+| Add a movie | “Add the movie Arrival (2016)” or `/add-movie Arrival 2016` |
+| Add a season | “Add the show Severance season 2” or `/add-show Severance season 2` |
+| Add a book | “Add the book Dune by Frank Herbert” or `/add-book Dune by Frank Herbert --category fiction` |
+| Check the latest job of one type | “Check my movie download”, “Check my show download” or “Check my book download” |
+
+An explicit add starts a job. A movie needs a year for an add. Include
+a season for a specific season. A book can include an author, year,
+`--format epub` or a subject from the library. Use one title per message.
+Use quotes around a title containing a word that could be a condition.
+The same status question works for a search. Append the 12-character
+job ID in the receipt to check a specific request. A queued job may
+outlive the browser tab. Only a verified result confirms delivery.
+Check status after an interruption before trying another add.
+
+The web worker validates direct requests and sends a bounded packet
+to a separately installed worker over a local socket. It never loads
+personal skill directories. The private service owns execution, source
+policy, delivery verification and the job database. Model suggestions,
+attachments and public web searches cannot start jobs. These keys are
+off until the operator explicitly grants a member access.
+
+1. Install the private worker outside the public repository. Use the
+   [socket](../templates/household/bop-library.socket) and
+   [service](../templates/household/bop-library.service) as templates.
+   Replace the example user, application paths and numeric runtime
+   directory. Limit writable directories to the queue state and the
+   private worker's monitor data. Keep the web service isolated.
+2. Set `BOP_LIBRARY_MEMBER` to the one authorized account in a root-only
+   environment file at `/etc/bop-home/library`. Load the same file in
+   the web service with a systemd drop-in. Keep provider credentials
+   with the private application. The public service needs only this
+   member grant and access to the socket.
+3. Install `library.py` with the matching web and connected modules.
+   Enable the desired operations through `BOPBOP_HOME_TOOLS`. Jellyfin
+   owns `add_movie`, `search_movie`, `movie_status`, `add_show`,
+   `search_show` and `show_status`. Folio owns `add_book`,
+   `search_book` and `book_status`. A bare app grant includes all
+   its operations for the designated member. A disconnected app,
+   stale feed or unavailable worker cannot authorize a new addition.
+4. Reload systemd, start the socket and restart the web service.
+   Check both a granted and an ungranted session with a status request.
+   For rollback, remove the web grant and restart the web service.
+   Check active jobs before stopping the socket and worker. Disabling
+   an app prevents new requests and does not retract an accepted job.
+
 #### Recall a verified save
 
 Ask “What did I last save in Memos?” or “What did I last save in Memos and

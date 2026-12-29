@@ -1,0 +1,12 @@
+[Unit]
+Description=BopBop private library requests
+
+[Socket]
+ListenStream=/run/bop-library.sock
+SocketGroup=bop-web
+SocketMode=0660
+Accept=no
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
