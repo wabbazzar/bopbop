@@ -1,4 +1,4 @@
-# 028 — A quiet greeting when entering Terminal
+# 028 — A smooth transition into Terminal
 
 Status: Verified
 Deployment: Deployed
@@ -7,11 +7,9 @@ Approval: 2026-12-29 owner requested a fun transition from the web app to Termin
 
 ## Outcome
 
-The first entrance started late and cut off while the operator was trying
-to use Terminal. Replace the full-screen bounce with a small greeting
-in the existing Back to BopBop button. Leave the face in place. No timer
-should cover the workspace, delay input or dismiss the greeting on touch.
-Keep standalone and other private views unchanged.
+Ease out of Chat on click and bring the workspace into view when ready.
+Keep input available during the transition. Respect reduced motion and
+leave standalone Terminal and the other private views unchanged.
 
 ## Verification
 
@@ -64,3 +62,9 @@ Activated eb54323 and verified the packaged fixture and live assets.
 With Brotli enabled the server returned 172305 bytes for the script
 and 9385 bytes for the stylesheet, down from 713296 and 41895.
 Rollback points to c85006a. Device timing was not measured.
+
+2026-12-30 · The back button alone left an abrupt cut between screens.
+The embedded workspace now fades and settles over 260ms once visible.
+The gate appears only on slower launches. Checked visibility, reduced
+motion, restoration, input and the separate private views in the built
+fixture against 6804bab. The web side ships with 031.

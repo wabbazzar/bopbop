@@ -91,11 +91,14 @@ if (embedded) {
       showActivity();
     }
   });
-  // Start only when a Back button becomes visible, even after a slow unlock.
+  // Start the entrance on the first visible workspace, even after a slow unlock.
   if (launch && !heatOnly && !libraryOnly && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    main.classList.add("greeting");
+    document.documentElement.classList.add("entering");
     function settled(event) {
-      if (event.animationName === "hello") main.classList.remove("greeting");
+      if (event.target !== main || event.animationName !== "workspace-in") return;
+      document.documentElement.classList.remove("entering");
+      main.removeEventListener("animationend", settled);
+      main.removeEventListener("animationcancel", settled);
     }
     main.addEventListener("animationend", settled);
     main.addEventListener("animationcancel", settled);

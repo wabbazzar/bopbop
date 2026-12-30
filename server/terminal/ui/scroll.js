@@ -40,7 +40,10 @@ export function desktopScroll(grid, scroll) {
     const elapsed = Math.max(0, Math.min(50, now - drag.time));
     drag.time = now;
     // A small neutral zone lets the user pause without releasing the button.
-    const speed = Math.min(60, Math.max(0, Math.abs(drag.dy) - 7) / 4);
+    // Accelerate with distance while keeping small adjustments precise.
+    // Even at full speed a 40ms batch stays below the server's 100 steps.
+    const distance = Math.max(0, Math.abs(drag.dy) - 7);
+    const speed = Math.min(540, distance * (0.4 + distance / 160));
     drag.fraction += Math.sign(drag.dy) * speed * elapsed / 1000;
     const steps = Math.trunc(drag.fraction);
     drag.fraction -= steps;

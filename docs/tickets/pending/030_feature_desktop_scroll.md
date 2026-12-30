@@ -41,3 +41,11 @@ Capture outside the grid, release, window blur and detach all passed.
 2026-12-30 · Prepared and activated 6b9c0d6 separately from the household
 changes. The service check and all six served JS and CSS variants passed.
 Rollback target eb54323. Physical mouse and trackpad acceptance pending.
+
+2026-12-30 · Owner reported insufficient response at distance. Increase
+speed quadratically beyond the seven pixel neutral zone with a cap of
+540 wheel reports per second. The real tmux regression checks a long
+drag passes 155 history lines within a second, pauses and reverses.
+Policy, core (412 tests, 29 subtests) and Terminal (11 JS tests and
+Chromium and WebKit fixtures) passed against 6804bab. The optional live
+Ollama trial was skipped. Rollback target 6b9c0d6.

@@ -541,15 +541,15 @@ aside .back-chat { margin-right: auto; padding-inline: 0; gap: 4px; }
   aside .back-chat img { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .greeting .back-chat img {
-    transform-origin: 50% 80%;
-    animation: hello 1.5s ease-in-out;
-  }
+  .entering #gate:not(:focus-within) { animation: gate-in 150ms 100ms ease-out backwards; }
+  .entering main { animation: workspace-in 260ms cubic-bezier(.2,.72,.25,1); }
 }
-@keyframes hello {
-  0%, 100% { transform: none; }
-  40% { transform: translateY(-2px) rotate(-10deg); }
-  72% { transform: rotate(4deg); }
+@keyframes gate-in {
+  from { opacity: 0; }
+}
+@keyframes workspace-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
 }
 #gate .back-chat {margin:12px auto}
 #preview { padding: 6px 8px 2px; }

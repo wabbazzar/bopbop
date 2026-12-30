@@ -91,8 +91,9 @@ invalidates saved Terminal sessions and leaves enrolled credentials intact.
 - A desktop wheel notch scrolls 12 lines of shell history or sends four
   wheel events to a mouse-aware application. Trackpads accumulate small
   movements. For continuous scrolling, hold the middle mouse button in
-  Terminal and move above or below the marker. Move farther for speed,
-  return to the marker to pause or release to stop.
+  Terminal and move above or below the marker. Keep the pointer close for fine
+  adjustments. Pull farther away to accelerate through long histories.
+  Return to the marker to pause or release to stop.
 - Tap **⇄** (Swap panes) beside **Draft** to return to the last pane you
   used. Tap again to switch back. On first use or if that pane has closed,
   the button picks the next live pane. It dims when there is no other pane.
@@ -274,6 +275,10 @@ clocks intact and sends no private credentials to the parent.
 An expired WebSocket ticket triggers a new handshake.
 A browser without embedded authentication can open the standalone terminal
 from the unlock screen. Allow access to the local network when prompted.
+
+Opening Terminal from Chat brings the workspace into view with a short
+fade and an eight-pixel rise. The motion starts when the workspace is
+visible and respects reduced motion. Input never waits for the effect.
 
 The disposable fixture exercises a separate parent site, passkey unlock,
 session restoration and revocation, the dedicated heat map, a shared

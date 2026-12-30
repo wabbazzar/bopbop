@@ -1005,7 +1005,7 @@ try {
     await p.locator("#draft").fill(text);
     await p.locator("#draft").press("Enter");
   };
-  await shell("seq 101 300");
+  await shell("seq 1 300");
   await expect
     .poll(() =>
       Number(
@@ -1034,8 +1034,9 @@ try {
   await p.mouse.move(x, y - 3);
   await p.waitForTimeout(120);
   expect(position()).toBe(12);
-  await p.mouse.move(x, y - 110);
-  await expect.poll(position).toBeGreaterThan(30);
+  // A long pull should traverse several screens without waiting seconds.
+  await p.mouse.move(x, y - 180);
+  await expect.poll(position, {timeout: 1000, intervals: [50]}).toBeGreaterThan(155);
   await p.mouse.move(x, y);
   await p.waitForTimeout(150);
   const stopped = position();
@@ -1131,11 +1132,11 @@ try {
   await click("#lock");
   const parent = process.argv[4] + "/app";
   await p.setViewportSize({ width: 390, height: 844 });
-  // A slow connection must never spend the greeting behind the unlock screen.
-  const watchGreeting = await p.addInitScript(() => {
-    window.greetings = [];
+  // A slow connection must never spend the workspace entrance behind the unlock screen.
+  const watchEntrance = await p.addInitScript(() => {
+    window.entrances = [];
     addEventListener("animationstart", e => {
-      if (e.target.matches("main .back-chat img")) window.greetings.push(e.animationName);
+      if (e.target.matches("main")) window.entrances.push(e.animationName);
     });
   });
   let continueEntry;
@@ -1151,6 +1152,8 @@ try {
   await expect(inside.locator("#gate .back-chat")).toBeVisible();
   await noCover();
   await expect(backIcon).toHaveCount(0);
+  await expect(inside.locator("#gate")).toHaveCSS("opacity", "1");
+  expect(await inside.locator("main").evaluate(() => window.entrances)).toEqual([]);
   continueEntry();
   await inside.locator("#auth").click();
   await expect(inside.locator("#list .item")).toHaveCount(2);
@@ -1158,7 +1161,7 @@ try {
   await expect(backIcon).toHaveCSS("pointer-events", "none");
   await expect(backIcon).toHaveAttribute("alt", "");
   await backIcon.evaluate(img => img.decode());
-  await expect.poll(() => backIcon.evaluate(() => window.greetings)).toEqual(["hello"]);
+  await expect.poll(() => backIcon.evaluate(() => window.entrances)).toEqual(["workspace-in"]);
   for (const [width, height] of [[320,568], [1350,850], [390,844]]) {
     await p.setViewportSize({width, height});
     await expect(backIcon).toBeInViewport({ratio: 0.95});
@@ -1184,7 +1187,7 @@ try {
   await expect(inside.locator("#auth")).toBeVisible();
   await expect(inside.locator("#gate .back-chat")).toBeVisible();
   await noCover();
-  await expect(inside.locator("main")).not.toHaveClass(/greeting/);
+  await expect(inside.locator("html")).not.toHaveClass(/entering/);
   expect(embeddedSession()).toEqual(original);
   await p.emulateMedia({ reducedMotion: "no-preference" });
   await p.goto(parent);
@@ -1192,9 +1195,9 @@ try {
   await noCover();
   // Allow the subtle motion to finish. The character stays in the button.
   await expect(backIcon).toBeVisible();
-  await expect.poll(() => backIcon.evaluate(() => window.greetings)).toEqual(["hello"]);
-  await expect(inside.locator("main")).not.toHaveClass(/greeting/);
-  await watchGreeting.dispose();
+  await expect.poll(() => backIcon.evaluate(() => window.entrances)).toEqual(["workspace-in"]);
+  await expect(inside.locator("html")).not.toHaveClass(/entering/);
+  await watchEntrance.dispose();
   await expect(backIcon).toBeVisible();
   expect(embeddedSession().expires).toBe(original.expires);
   expect(embeddedSession().at).toBe(original.at);
@@ -1300,7 +1303,7 @@ try {
   await expect(inside.getByRole("heading", {name:"Terminal heat map"})).toBeVisible();
   await expect(inside.locator(".hm-keys")).toBeVisible();
   await noCover();
-  await expect(inside.locator("main")).not.toHaveClass(/greeting/);
+  await expect(inside.locator("html")).not.toHaveClass(/entering/);
   expect(privateRequests).not.toContain("/ticket");
   expect(privateRequests).not.toContain("/roster");
   await shot("heat-screen");
@@ -1312,7 +1315,7 @@ try {
   });
   await expect(inside.locator(".artifact-library")).toBeVisible();
   await noCover();
-  await expect(inside.locator("main")).not.toHaveClass(/greeting/);
+  await expect(inside.locator("html")).not.toHaveClass(/entering/);
   await expect(inside.getByText("public.txt", { exact: true })).toBeVisible();
   await inside.getByText("Quarterly report.txt", { exact: true }).click();
   expect(await p.evaluate(() => window.chosen)).toBeUndefined();
