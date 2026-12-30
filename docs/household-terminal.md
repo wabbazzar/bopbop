@@ -88,6 +88,11 @@ invalidates saved Terminal sessions and leaves enrolled credentials intact.
   confirmation because a shell can execute pasted lines. Swipe down on the
   terminal to see earlier messages. History also scrolls up. Back to live
   returns to current output.
+- A desktop wheel notch scrolls 12 lines of shell history or sends four
+  wheel events to a mouse-aware application. Trackpads accumulate small
+  movements. For continuous scrolling, hold the middle mouse button in
+  Terminal and move above or below the marker. Move farther for speed,
+  return to the marker to pause or release to stop.
 - Tap **⇄** (Swap panes) beside **Draft** to return to the last pane you
   used. Tap again to switch back. On first use or if that pane has closed,
   the button picks the next live pane. It dims when there is no other pane.

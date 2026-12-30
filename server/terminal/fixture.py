@@ -184,8 +184,13 @@ async def run(root):
         (root / "wheel.py").write_text("""import os,tty
 tty.setraw(0)
 os.write(1,b'\\x1b[?1049h\\x1b[?1000h\\x1b[?1006hagent-ready')
+up = down = 0
 while True:
     chunk=os.read(0,4096)
+    up += chunk.count(b'[<64;')
+    down += chunk.count(b'[<65;')
+    # Show just the latest direction so a previous wheel can't pass a swipe check.
+    os.write(1, f'\\x1b[2J\\x1b[Hup={up} down={down}'.encode())
     if b'[<64;' in chunk: os.write(1,b'\\r\\nearlier-message')
     if b'[<65;' in chunk: os.write(1,b'\\r\\nnewest-message')
     if b'finish' in chunk: break
