@@ -1014,6 +1014,45 @@ try {
     )
     .toBeGreaterThan(20);
   await expect(p.locator(".xterm-rows")).toContainText("300");
+  await expect(p.locator("#compose")).toBeVisible();
+  const position = () => Number(cmd("display-message", "-p", "-t", "fixture-shell", "#{scroll_position}"));
+  const grid = await p.locator(".xterm-screen").boundingBox();
+  const x = grid.x + grid.width / 2, y = grid.y + grid.height / 2;
+  await p.mouse.move(x, y);
+  await p.mouse.wheel(0, -100);
+  await expect.poll(position).toBe(12);
+  await p.mouse.wheel(0, -100);
+  await expect.poll(position).toBe(24);
+  await p.mouse.wheel(0, 100);
+  await expect.poll(position).toBe(12);
+  for (let n = 0; n < 5; n++) await p.mouse.wheel(0, -5);
+  await expect.poll(position).toBe(15);
+  await p.mouse.wheel(0, 25);
+  await expect.poll(position).toBe(12);
+  await p.mouse.down({ button: "middle" });
+  await expect(p.locator("#terminal")).toHaveClass(/middle-scroll/);
+  await p.mouse.move(x, y - 3);
+  await p.waitForTimeout(120);
+  expect(position()).toBe(12);
+  await p.mouse.move(x, y - 110);
+  await expect.poll(position).toBeGreaterThan(30);
+  await p.mouse.move(x, y);
+  await p.waitForTimeout(150);
+  const stopped = position();
+  await p.waitForTimeout(150);
+  expect(position()).toBe(stopped);
+  await p.mouse.move(x, y + 45);
+  await expect.poll(position).toBeLessThan(stopped);
+  await p.mouse.up({ button: "middle" });
+  await expect(p.locator("#terminal")).not.toHaveClass(/middle-scroll/);
+  await expect(p.locator("#draft")).toBeHidden();
+  await p.waitForTimeout(150);
+  const released = position();
+  await p.waitForTimeout(150);
+  expect(position()).toBe(released);
+  await click("#jump");
+  await expect.poll(position).toBe(0);
+  console.log("Desktop wheel and middle-button speed, reverse and release passed");
   await swipeDown();
   await expect
     .poll(() =>
@@ -1044,6 +1083,12 @@ try {
     .toBe("0");
   await shell("python3 " + tmp + "/wheel.py");
   await expect(p.locator(".xterm-rows")).toContainText("agent-ready");
+  await p.mouse.move(x, y);
+  await p.mouse.wheel(0, -100);
+  await expect(p.locator(".xterm-rows")).toContainText("up=4 down=0");
+  await p.mouse.wheel(0, 100);
+  await expect(p.locator(".xterm-rows")).toContainText("up=4 down=4");
+  await expect(p.locator("#jump")).toBeHidden();
   await swipeDown();
   await expect(p.locator(".xterm-rows")).toContainText("earlier-message");
   await click("#jump");

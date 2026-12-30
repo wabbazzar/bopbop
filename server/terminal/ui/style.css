@@ -362,6 +362,25 @@ footer {
   height: 100%;
   width: 100%;
 }
+#terminal.middle-scroll {
+  cursor: ns-resize;
+  user-select: none;
+}
+.middle-scroll::after {
+  content: "↕";
+  position: fixed;
+  z-index: 10;
+  left: var(--anchor-x);
+  top: var(--anchor-y);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  width: 26px;
+  border-radius: 50%;
+  text-align: center;
+  font: bold 18px/26px system-ui;
+  color: var(--bg);
+  background: var(--accent);
+}
 .xterm .xterm-helper-textarea {
   font-size: 16px;
 }

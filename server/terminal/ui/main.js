@@ -9,6 +9,7 @@ import "@xterm/xterm/css/xterm.css";
 import "./style.css";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { touchSelection } from "./selection.js";
+import { desktopScroll } from "./scroll.js";
 import { setupLinks } from "./links.js";
 import { setupSplash } from "./splash.js";
 import { localStore, showLibrary, chatStore } from "../../../src/lib/artifacts";
@@ -610,8 +611,10 @@ function status(text, ready = false) {
   $("#state").className = ready ? "live" : "warning";
   updateSubmit();
 }
-let removeSelection;
+let removeSelection, removeScroll;
 function shutdown() {
+  removeScroll?.();
+  removeScroll = null;
   removeSelection?.();
   removeSelection = null;
   links.reset();
@@ -1005,6 +1008,7 @@ async function connect(takeover = false) {
     term.loadAddon(new WebLinksAddon(links.preview));
     links.attach(term);
     term.open($("#terminal"));
+    removeScroll = desktopScroll($("#terminal"), scrollBySteps);
     removeSelection = touchSelection(
       term,
       screen,
@@ -1201,7 +1205,10 @@ function keys() {
     ...actions.map(([label, sequence]) => {
       if (label in arrows) return arrow(label);
       const b = el("button", label === "History" ? "Hist" : label);
-      if (label === "History") b.setAttribute("aria-label", label);
+      if (label === "History") {
+        b.setAttribute("aria-label", label);
+        b.title = "Scroll up · Hold the middle mouse button and move up or down for continuous scrolling";
+      }
       b.dataset.use = "key." + (label === "^C" ? "stop" : label.toLowerCase());
       if (["Ctrl", "Alt"].includes(label))
         b.ariaPressed = String(label === "Ctrl" ? ctrl : alt);
