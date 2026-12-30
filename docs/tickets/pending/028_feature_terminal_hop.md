@@ -1,7 +1,7 @@
 # 028 — A quiet greeting when entering Terminal
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-29 owner requested a fun transition from the web app to Terminal
 
@@ -59,3 +59,8 @@ the visible animation, final static icon and reduced motion.
 
 The Terminal gate passed 412 core tests, 29 subtests, 11 JS tests and
 the real tmux fixture. The opt-in live Ollama trial was skipped.
+
+Activated eb54323 and verified the packaged fixture and live assets.
+With Brotli enabled the server returned 172305 bytes for the script
+and 9385 bytes for the stylesheet, down from 713296 and 41895.
+Rollback points to c85006a. Device timing was not measured.
