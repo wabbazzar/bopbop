@@ -52,7 +52,7 @@ The schema-driven tool-name menus work independently of that integration.
 | [28. Terminal entrance](pending/028_feature_terminal_hop.md) | Ease from Chat into the workspace as it opens | Deployed |
 | [29. Gmail filters](pending/029_bug_mail_routing.md) | Keep mail questions in context and review rules for new messages | Deployed |
 | [30. Desktop scrolling](pending/030_feature_desktop_scroll.md) | Match desktop wheel speed and hold the middle button to scroll | Deployed |
-| [31. App context](pending/031_bug_app_context.md) | Keep unrelated apps out of Chat when the topic changes | In progress |
+| [31. App context](pending/031_bug_app_context.md) | Keep unrelated apps out of Chat when the topic changes | Deployed |
 
 The standalone agent remains the execution engine. UI references consume tool
 definitions; tools own their schemas, examples and documentation. Exact model

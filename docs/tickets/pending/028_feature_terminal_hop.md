@@ -76,3 +76,8 @@ on fast connections and handles cancellation, late grants and failed
 requests. The old build failed the delayed-grant test. Chromium passed
 the revised tests with a simulated frame. The Settings check now verifies
 initial heat map visibility before browser automation scrolls the dialog.
+
+2026-12-30 · The web half shipped with 2693dec. An additional check
+loaded the built web client and installed Terminal bundle together with
+a simulated session list in Chromium and phone-sized WebKit. Both fades,
+the visible workspace and Back passed. Device acceptance is pending.
