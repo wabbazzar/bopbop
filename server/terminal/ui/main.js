@@ -813,13 +813,22 @@ function editDraft(open, focus = true) {
   }
 }
 $("#compose").onclick = () => editDraft(true);
+// Capture the chord before xterm can translate it into PTY input.
+$("#desk").addEventListener("keydown", (e) => {
+  if (!current || e.isComposing || e.defaultPrevented || e.altKey || e.metaKey) return;
+  if (e.code !== "Space" || !e.ctrlKey || !e.shiftKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!e.repeat) editDraft(true);
+}, true);
 // Older bundles use this control to toggle direct input. Track the new
 // single-purpose return to the terminal separately from those past taps.
 $("#direct").dataset.use = "term.fold";
-$("#direct").onclick = () => {
+function minimizeDraft() {
   editDraft(false);
   term?.focus();
-};
+}
+$("#direct").onclick = minimizeDraft;
 screen.addEventListener("focusin", (e) => {
   if (e.target === term?.textarea && !draft.hidden) editDraft(false);
 });
@@ -1426,7 +1435,11 @@ let submitting = false;
 $("#insert").onclick = () => submitDraft(false);
 $("#send").onclick = () => submitDraft(true);
 draft.onkeydown = (e) => {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.repeat) {
+  if (e.isComposing || e.repeat) return;
+  if (e.key === "Escape" && !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+    e.preventDefault();
+    minimizeDraft();
+  } else if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
     submitDraft(true);
   }

@@ -64,7 +64,7 @@ try {
       ["-S", tmp + "/tmux", "capture-pane", "-p", "-t", name],
       { encoding: "utf8" },
     );
-  // Only retain PTY input during simulated dictation. Track grid sizes per connection.
+  // Only retain PTY input during targeted checks. Track grid sizes per connection.
   const recording = new WeakMap();
   const duplicateSizes = [];
   const observeInput = (page) => page.on("websocket", (socket) => {
@@ -81,6 +81,28 @@ try {
       }
     });
   });
+  const draftShortcut = async (page) => {
+    const draft = page.locator("#draft");
+    const helper = page.locator(".xterm-helper-textarea");
+    const frames = [];
+    recording.set(page, frames);
+    await page.keyboard.press("Control+Shift+Space");
+    await expect(draft).toBeFocused({ timeout: 2000 });
+    await page.keyboard.type("keep this draft");
+    await page.keyboard.press("Escape");
+    await expect(draft).toBeHidden();
+    await expect(helper).toBeFocused();
+    await page.keyboard.press("Control+Shift+Space");
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue("keep this draft");
+    await draft.fill("");
+    await page.keyboard.press("Escape");
+    await expect(helper).toBeFocused();
+    // Only a plain Escape pressed back in xterm should reach the PTY.
+    await page.keyboard.press("Escape");
+    await expect.poll(() => frames).toEqual(["\x1b"]);
+    recording.delete(page);
+  };
   const dictate = async (page, target) => {
     const helper = page.locator(".xterm-helper-textarea");
     const frames = [];
@@ -306,6 +328,7 @@ try {
     await mobile.locator(".xterm-screen").tap();
     await expect(mobile.locator("#draft")).toBeHidden();
     await expect(mobile.locator(".xterm-helper-textarea")).toBeFocused();
+    await draftShortcut(mobile);
     await mobile.locator("#slash").tap();
     await mobile.locator("#dollar").tap();
     await mobile.keyboard.type("native");
@@ -425,6 +448,7 @@ try {
     storageState: await p.context().storageState(),
   });
   observeErrors(desktop);
+  observeInput(desktop);
   await desktop.goto(origin);
   await expect(desktop.locator("#splashTitle")).toHaveText("Ready when you are");
   await expect(desktop.locator("#bop")).toBeInViewport({ ratio: 0.95 });
@@ -466,6 +490,7 @@ try {
   await expect(desktop.locator("#keys")).toBeVisible();
   await expect(desktop.locator("#draft")).toBeHidden();
   await expect(desktop.locator(".xterm-helper-textarea")).toBeFocused();
+  await draftShortcut(desktop);
   await checkToolbar(desktop, false);
   const bar = desktop.locator("#actions button:visible");
   await expect(bar).toHaveCount(20);

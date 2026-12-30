@@ -57,6 +57,9 @@ invalidates saved Terminal sessions and leaves enrolled credentials intact.
   with the onscreen keyboard. Tap **⇧←** beside the horizontal arrows
   to send Shift+Left when an agent asks a question. The running program
   decides how to handle it. The shortcut never presses Enter.
+- Press **Ctrl+Shift+Space** in Terminal to open or resume **Draft**.
+  Press **Esc** in Draft to return to the terminal and keep your edits.
+  When typing directly in the terminal, Esc still goes to the running program.
 - Open **Draft** for dictation, multiline editing or paste review. Use the
   iPhone keyboard mic or Wispr here so replacements stay editable until
   insertion. Terminal never requests microphone access. Tap the terminal
@@ -185,7 +188,7 @@ origin even when Terminal is embedded in chat.
 The private service combines usage from all authorized browsers by screen
 width. Use the screen picker to inspect Terminal, Draft, Sessions, New session,
 Manage, Output, Attach, Artifacts and File viewer. The phone map shows
-the seven fixed controls below two rows of keyboard shortcuts. The wide
+the eight fixed controls below two rows of keyboard shortcuts. The wide
 map shows the session list on the left and Sessions in the header. The map uses placeholders for
 the pane and output. Tapping a key in the map inspects its counts without
 typing anything. See [map controls and colors](pwa.md#button-usage-and-weekly-reviews).
