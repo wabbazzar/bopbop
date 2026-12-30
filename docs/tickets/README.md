@@ -47,7 +47,7 @@ The schema-driven tool-name menus work independently of that integration.
 | [10. Button usage and weekly reviews](010-button-usage.md) | Owner heat maps and layout suggestions | Implemented and deployed |
 | [24. Project suggestions](pending/024_feature_project_picker.md) | Type to find a project in New session | Deployed |
 | [25. Terminal farewell](pending/025_feature_terminal_farewell.md) | BopBop reacts when a session ends | Deployed |
-| [26. Swap panes](pending/026_feature_pane_switch.md) | Return to the previous live pane with one tap | Verified |
+| [26. Swap panes](pending/026_feature_pane_switch.md) | Return to the previous live pane with one tap | Deployed |
 
 The standalone agent remains the execution engine. UI references consume tool
 definitions; tools own their schemas, examples and documentation. Exact model

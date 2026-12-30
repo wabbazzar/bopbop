@@ -1,7 +1,7 @@
 # 026 — Return to the last Terminal pane in one tap
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-29 owner requested pane switching and immediate deployment
 
@@ -62,3 +62,8 @@ subtests, 133 household tests, 11 JS tests, 54 PWA checks, both household
 browsers and the real tmux fixture. The opt-in live Ollama experiment
 was skipped. Confirmed the initial desktop welcome in a separate
 screenshot and added an assertion for the character on initial load.
+
+2026-12-29 · Activated Terminal 58d5629. The packaged browser suite
+passed and the release check verified the running directory and served
+HTTPS assets against the exact commit. Rollback points to 2ace5dc.
+Owner testing runs independently.
