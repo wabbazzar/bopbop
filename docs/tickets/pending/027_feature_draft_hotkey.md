@@ -1,7 +1,7 @@
 # 027 — Open Draft from the Terminal keyboard
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-29 owner requested a desktop hotkey for Draft
 
@@ -39,3 +39,6 @@ the normalized absolute path. No launcher or test assertions changed.
 
 The full Terminal gate passed 412 core tests, 29 subtests, 11 JS tests and
 the built tmux fixture. The optional live Ollama experiment was skipped.
+
+Activated 08724a3. The packaged fixture, service check and HTTPS asset
+comparison passed. The prior release is 58d5629.
