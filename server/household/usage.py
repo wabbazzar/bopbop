@@ -106,7 +106,14 @@ def advice(stats, layout):
         hot = active[0]
         n = stats[hot][0]
         upper = max(active, key=lambda k: stats[k][2])
-        if layout == "phone" and stats[upper][2] >= 5:
+        high_reach = layout == "phone" and stats[upper][2] >= 5
+        suggest_swap = high_reach and upper == "term.pane" and "term.swap" in stats
+        if suggest_swap:
+            tips.append(
+                f"You reached up to open a pane {stats[upper][2]} times. "
+                "Use Swap panes beside Draft to return to the last pane."
+            )
+        elif high_reach:
             tips.append(
                 f"Try a bottom shortcut for {LABELS[upper]}. You reached the top third "
                 f"for it {stats[upper][2]} times. Keep the original during the trial."
@@ -128,6 +135,7 @@ def advice(stats, layout):
             and eligible(k)
             and not stats[k][0]
             and stats[k][1] >= 3
+            and not (suggest_swap and k == "term.swap")
             and k
             not in (
                 "nav.back",

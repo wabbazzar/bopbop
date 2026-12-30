@@ -602,7 +602,7 @@ dialog.usage-report {
   gap: 4px;
 }
 .hm-fixed {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 .usage-report :is(.hm-keys, .hm-fixed) button[data-heat] {
   font:
@@ -616,11 +616,12 @@ dialog.usage-report {
 [data-layout='phone'] .hm-terminal {
   min-height: clamp(370px, 52dvh, 480px);
 }
-[data-layout='phone'] .hm-keys [data-heat='key.enter'] {
+[data-layout='phone'] .hm-keys :is([data-heat='key.enter'], [data-heat='key.prefix'], [data-heat='key.shiftLeft']) {
   grid-column: span 2;
 }
 [data-layout='phone'] :is(.hm-keys, .hm-fixed) {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
 }
 [data-layout='phone'] :is(.hm-keys, .hm-fixed) button[data-heat] {
   font-size: 11px;

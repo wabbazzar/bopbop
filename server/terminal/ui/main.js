@@ -173,6 +173,9 @@ function gate() {
   $("#list").replaceChildren();
   rows = [];
   current = "";
+  previousPane = "";
+  swipeOrder = [];
+  updateSwap();
   showActivity();
   clearDraft();
   $("#title").textContent = "Terminal";
@@ -262,6 +265,7 @@ function orderedRows() {
 }
 function render() {
   showActivity();
+  updateSwap();
   const list = $("#list"),
     nodes = [];
   for (const r of orderedRows()) {
@@ -696,7 +700,8 @@ $("#menu").onclick = () => {
 // Keep neighbors stable when attaching changes the roster's activity order.
 // A manual choice starts a new cycle in the order displayed in the list.
 let swipeOrder = [];
-function neighbor(step) {
+let previousPane = "";
+function neighbor(step, preferred) {
   if (!current || submitting || rows.length < 2) return;
   const byId = new Map(rows.map((row) => [row.id, row]));
   const ids = new Set(swipeOrder.filter((id) => byId.has(id)));
@@ -705,7 +710,9 @@ function neighbor(step) {
   const n = swipeOrder.length;
   const from = swipeOrder.indexOf(current);
   if (from < 0 || n < 2) return;
-  const i = (from + step + n) % n;
+  const i = preferred !== current && byId.has(preferred)
+    ? swipeOrder.indexOf(preferred)
+    : (from + step + n) % n;
   const row = byId.get(swipeOrder[i]);
   return {
     title:
@@ -717,6 +724,14 @@ function neighbor(step) {
       n,
     open: () => select(row.id, true),
   };
+}
+function updateSwap() {
+  const button = $("#swap");
+  const target = neighbor(1, previousPane);
+  button.disabled = !target;
+  button.title = target ? "Switch to " + target.title : "Switch pane";
+  button.setAttribute("aria-label", button.title);
+  button.onclick = target?.open ?? null;
 }
 async function select(id, swiping = false) {
   const r = rows.find((r) => r.id === id);
@@ -733,6 +748,7 @@ async function select(id, swiping = false) {
       return;
     shutdown();
     clearDraft();
+    if (current) previousPane = current;
     current = id;
     localStorage.last = id;
     attempts = 0;
@@ -1431,6 +1447,7 @@ async function submitDraft(send) {
   }
   if (!batch.length && !text) return;
   submitting = true;
+  updateSwap();
   let transferring = 0;
   $("#send").disabled = $("#insert").disabled = true;
   try {
@@ -1518,6 +1535,7 @@ async function submitDraft(send) {
     else toast("Check the terminal before retrying.");
   } finally {
     submitting = false;
+    updateSwap();
     updateSubmit();
   }
 }

@@ -1,7 +1,7 @@
 # 025 — BopBop waves goodbye after a Terminal session
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-29 owner requested a playful character after ending a session
 
@@ -66,3 +66,6 @@ The full gate passed policy, 412 Python tests, 29 subtests, 132 household
 tests, 11 JavaScript tests, both household browser engines, 54 PWA tests
 and the Terminal fixture. The optional live Ollama experiment was skipped.
 The final scanner and farewell changes also passed their focused reruns.
+
+2026-12-29 · Activated 2ace5dc. The isolated release fixture and live HTTPS
+asset comparison passed. The owner is testing independently.

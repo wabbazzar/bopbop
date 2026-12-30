@@ -85,3 +85,9 @@ For bugs, reproduce the failure on the previous behavior and keep an
 automated regression through the actual entry point when possible.
 Use an isolated worktree and run `python3 scripts/verify.py --base <commit>`
 before handoff. Keep release evidence and physical-device acceptance separate.
+
+For owner-requested Terminal changes on this installation, deploy the verified
+commit as soon as the checks pass unless the owner asks to hold it. Use the
+[isolated Terminal release](docs/development.md#private-terminal-releases)
+and verify the served assets. The owner can test in parallel. This applies
+only to Terminal and leaves other services and unrelated commits alone.

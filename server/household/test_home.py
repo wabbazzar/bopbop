@@ -734,6 +734,20 @@ class Home(unittest.TestCase):
         for payload in ({"report": True}, {"batch": [["wide", "chat.send", 1, 0]]}):
             self.assertEqual(self.call("usage", payload).status_code, 403)
 
+    def test_pane_review_recognizes_existing_swap_button(self):
+        stats = {
+            "term.pane": [18, 4, 9],
+            "term.swap": [0, 4, 0],
+            "pair.termPane": [8, 4, 0],
+        }
+        tips = " ".join(web.usage.advice(stats, "phone"))
+        self.assertIn("Swap panes", tips)
+        self.assertNotIn("bottom shortcut", tips)
+        self.assertNotIn("moving Swap panes", tips)
+        # The shortcut is still eligible for review when reaches drop off.
+        stats["term.pane"][2] = 0
+        self.assertIn("moving Swap panes", " ".join(web.usage.advice(stats, "phone")))
+
     def test_completed_layout_reviews(self):
         from datetime import date, timedelta
 

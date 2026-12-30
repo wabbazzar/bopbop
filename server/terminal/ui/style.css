@@ -369,7 +369,7 @@ footer {
   border-top: 1px solid var(--line);
   flex: none;
   /* Keep the fixed controls aligned with the keyboard row at every width. */
-  --columns: 6;
+  --columns: 7;
   --key-gap: 4px;
   --key-height: 44px;
   --key-size: 13px;
@@ -407,7 +407,7 @@ footer {
   background: #393556;
   border-color: var(--accent);
 }
-#actions:not(.drafting) :is(#attach, #menu, #compose) {
+#actions:not(.drafting) :is(#attach, #menu, #compose, #swap) {
   color: var(--accent);
   background-color: #242340;
 }
@@ -450,17 +450,19 @@ footer {
 }
 @container (min-width: 1024px) {
   #actions:not(.drafting):has(#keys:not([hidden])) {
-    grid-template-columns: repeat(19, minmax(0, 1fr));
+    grid-template-columns: repeat(20, minmax(0, 1fr));
   }
   #keys:not([hidden]) { grid-column: span 13; }
-  #actions:not(.drafting) #keys:not([hidden]) + .input { grid-column: span 6; }
+  #actions:not(.drafting) #keys:not([hidden]) + .input { grid-column: span 7; }
 }
 @media (max-width: 740px) {
   #actions {
-    --columns: 7;
+    --columns: 8;
     --key-gap: 3px;
     --key-size: clamp(11px, 3.2vw, 13px);
   }
+  #keys { --columns: 8; }
+  #keys :is([data-use="key.prefix"], [data-use="key.shiftLeft"]) { grid-column: span 2; }
   #actions:not(.drafting) { padding: 4px; }
   #actions:has(#keys:not([hidden])) { --key-height: 30px; }
   #actions:not(.drafting) .input #menu svg { width: 18px; height: 18px; }

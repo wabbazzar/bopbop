@@ -2,7 +2,7 @@
 
 The household header offers the operator a Terminal shortcut. The private web app
 opens in a full-height frame inside the household page. The back arrow in
-the pane header returns to chat. On phones the menu beside **Draft** opens
+the pane header returns to chat. On phones the bottom-right menu opens
 Sessions. From Sessions, tap **BopBop** to return to chat. The private origin
 owns all terminal data and input. Anyone operating it has a real shell with the desktop user's
 privileges. Its service must stay off the public origin.
@@ -81,6 +81,11 @@ invalidates saved Terminal sessions and leaves enrolled credentials intact.
   confirmation because a shell can execute pasted lines. Swipe down on the
   terminal to see earlier messages. History also scrolls up. Back to live
   returns to current output.
+- Tap **⇄** (Swap panes) beside **Draft** to return to the last pane you
+  used. Tap again to switch back. On first use or if that pane has closed,
+  the button picks the next live pane. It dims when there is no other pane.
+  On desktop, hover to see the destination. A pending draft still asks for
+  confirmation. Reloading or locking clears the swap history.
 - Swipe quickly left across the terminal for the next live pane or right
   for the previous one. The title bar also accepts sideways swipes. The
   cycle includes unpinned panes and wraps around. It keeps the list order
@@ -272,9 +277,9 @@ Midnight #101225 is the work surface, slate #1b1e37 groups controls,
 snow #f2f2ff is primary text, lavender #b6adff marks actions, mint #74e4bc
 shows a live connection and amber #ffc781 marks intervention. Controls use
 a 44px minimum height and 12px radius except for the compact keyboard
-shortcuts. The phone row has seven equal columns for Attach, /, $, ↑, ↓,
-Draft and Sessions. With the keyboard open all three rows use 30px keys
-with 3px gaps. Enter spans two columns. Left and Right align above Up
+shortcuts. The phone row has eight equal columns for Attach, /, $, ↑, ↓,
+Draft, Swap panes and Sessions. With the keyboard open all three rows use 30px keys
+with 3px gaps. Enter, Prefix and Shift+Left span two columns. Left and Right align above Up
 and Down, followed by Shift+Left and History. At 1024px of available pane width the controls
 fit on one line.
 No animated transitions are needed.

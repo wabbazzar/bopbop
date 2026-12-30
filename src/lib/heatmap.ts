@@ -13,6 +13,7 @@ const icons: Record<string, string> = {
   'term.attach': 'M12 5v14M5 12h14',
   'term.back': 'M15 4l-8 8 8 8',
   'term.menu': 'M4 6h16M4 12h16M4 18h16',
+  'term.swap': 'M3 7h18l-4-4M21 17H3l4 4',
   'term.links':
     'M10 13a5 5 0 0 0 7 .5l4-4a5 5 0 0 0-7-7l-2.3 2.3M14 11a5 5 0 0 0-7-.5l-4 4a5 5 0 0 0 7 7l2.3-2.3',
 };
@@ -192,7 +193,7 @@ export function scene(name: string, wide: boolean, term: boolean, seen: (id: str
         keys(Object.keys(catalog['Shortcut keys'])) +
         '</div>' +
         '<div class="hm-fixed">' +
-        keys(['term.attach', 'key.slash', 'key.dollar', 'key.up', 'key.down', 'term.compose']) +
+        keys(['term.attach', 'key.slash', 'key.dollar', 'key.up', 'key.down', 'term.compose', 'term.swap']) +
         (wide ? '' : key('term.menu')) +
         '</div>' +
         '</div></div>'

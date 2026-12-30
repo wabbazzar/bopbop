@@ -39,8 +39,8 @@ test('terminal preserves shortcut order and the phone menu position', () => {
       Object.keys(catalog['Shortcut keys']),
     );
     assert.equal(ids.includes('term.pane'), wide);
-    assert.deepEqual(ids.slice(-6 - Number(!wide)), [
-      'term.attach', 'key.slash', 'key.dollar', 'key.up', 'key.down', 'term.compose',
+    assert.deepEqual(ids.slice(-7 - Number(!wide)), [
+      'term.attach', 'key.slash', 'key.dollar', 'key.up', 'key.down', 'term.compose', 'term.swap',
       ...(!wide ? ['term.menu'] : []),
     ]);
     const draft = controls(scene('Draft', wide, true, () => false));

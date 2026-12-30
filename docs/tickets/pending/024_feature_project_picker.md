@@ -1,7 +1,7 @@
 # 024 — Find a Terminal project by typing
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-29 owner requested desktop and iPhone project suggestions
 
@@ -75,3 +75,6 @@ optional live Ollama trial was skipped. The desktop test added a matching
 directory during editing. Chromium launched the real CLI in the selected
 directory. Mobile WebKit exercised tap selection and focus. Deployment
 and a physical iPhone test ride remain pending.
+
+2026-12-29 · Activated 2ace5dc. The isolated release fixture and live HTTPS
+asset comparison passed. The owner is testing independently.

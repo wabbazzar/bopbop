@@ -151,17 +151,18 @@ try {
     expect(frames).toEqual([paste("I said it twice"), "\r"]);
     recording.delete(page);
   };
+  const fixedControls = (phone) => [
+    "term.attach", "key.slash", "key.dollar", "key.up", "key.down", "term.compose",
+    "term.swap", ...(phone ? ["term.menu"] : []),
+  ];
   const checkToolbar = async (frame, phone = true) => {
     const row = frame.locator(".input button:visible");
-    await expect(row).toHaveCount(phone ? 7 : 6);
+    await expect(row).toHaveCount(phone ? 8 : 7);
     const buttons = await row.evaluateAll((els) => els.map((b) => ({
       x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight,
       fits: b.scrollWidth <= b.clientWidth + 1, id: b.dataset.use,
     })));
-    expect(buttons.map(b => b.id)).toEqual([
-      "term.attach", "key.slash", "key.dollar", "key.up", "key.down", "term.compose",
-      ...(phone ? ["term.menu"] : []),
-    ]);
+    expect(buttons.map(b => b.id)).toEqual(fixedControls(phone));
     const first = buttons[0];
     for (const [i, b] of buttons.entries()) {
       expect(b.fits).toBe(true);
@@ -290,6 +291,14 @@ try {
     await expect(mobile.locator("#empty")).toBeHidden();
     await fits(mobile);
     await checkToolbar(mobile);
+    // No previous live destination after End. Switch to the next pane and back.
+    for (const name of ["atlas", "workshop"]) {
+      await expect(mobile.locator("#swap")).toHaveAccessibleName(new RegExp(name));
+      await mobile.locator("#swap").tap();
+      await expect(mobile.locator("#title")).toContainText(name);
+      await expect(mobile.locator("#state")).toContainText("Live");
+    }
+    await fits(mobile);
     await mobile.getByRole("button", {name: "Arrow down"}).tap();
     await mobile.getByRole("button", {name: "Arrow up"}).tap();
     await expect.poll(() => pane("workshop")).toContain("^[[B^[[A");
@@ -417,6 +426,9 @@ try {
   });
   observeErrors(desktop);
   await desktop.goto(origin);
+  await expect(desktop.locator("#splashTitle")).toHaveText("Ready when you are");
+  await expect(desktop.locator("#bop")).toBeInViewport({ ratio: 0.95 });
+  await shot("welcome-desktop", desktop);
   await desktop.locator("#start").click();
   const project = desktop.getByRole("combobox", { name: "Project" });
   const options = desktop.getByRole("listbox").getByRole("option");
@@ -456,7 +468,7 @@ try {
   await expect(desktop.locator(".xterm-helper-textarea")).toBeFocused();
   await checkToolbar(desktop, false);
   const bar = desktop.locator("#actions button:visible");
-  await expect(bar).toHaveCount(19);
+  await expect(bar).toHaveCount(20);
   expect(await bar.evaluateAll(buttons => new Set(buttons.map(b=>b.offsetTop)).size)).toBe(1);
   if (process.env.TEST_SHOTS)
     await desktop.screenshot({ path: process.env.TEST_SHOTS + "/desktop.png" });
@@ -465,6 +477,17 @@ try {
     await checkToolbar(desktop, false);
     expect(await bar.evaluateAll(buttons => buttons.every(b => b.scrollWidth <= b.clientWidth + 1))).toBe(true);
   }
+  // Restrict this browser's roster without ending either real fixture pane.
+  await desktop.route(origin + "/roster", async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.rows = json.rows.filter(row => row.name === "workshop");
+    await route.fulfill({ response, json });
+  });
+  await desktop.locator("#refresh").click();
+  await expect(desktop.locator("#list .item")).toHaveCount(1);
+  await expect(desktop.locator("#swap")).toBeDisabled();
+  await desktop.unroute(origin + "/roster");
   await desktop.locator("#detach").click();
   await expect(desktop.locator("#empty")).toBeVisible();
   await expect(desktop.locator("#splashTitle")).not.toHaveText("Session ended");
@@ -895,11 +918,24 @@ try {
   await checkPane(visited[1]);
   await across(true, true);
   await checkPane("fixture-shell");
+  // With three panes a forward cycle is different from returning to the last pane.
+  await p.locator("#swap").tap();
+  await checkPane(visited[1]);
+  await p.locator("#swap").tap();
+  await checkPane("fixture-shell");
   await click("#compose");
   await p.locator("#draft").fill("unsent test");
   p.once("dialog", (d) => d.dismiss());
   await across(false);
   await checkPane("fixture-shell");
+  await expect(p.locator("#draft")).toHaveValue("unsent test");
+  await click("#direct");
+  const discard = p.waitForEvent("dialog");
+  p.once("dialog", d => d.dismiss());
+  await p.locator("#swap").tap();
+  expect((await discard).message()).toContain("Discard");
+  await checkPane("fixture-shell");
+  await click("#compose");
   await expect(p.locator("#draft")).toHaveValue("unsent test");
   await p.locator("#draft").fill("");
   console.log(
@@ -1092,7 +1128,14 @@ try {
   expect(await report.evaluate(d=>d.scrollWidth<=d.clientWidth)).toBe(true);
   const keysMap=report.locator(".hm-keys [data-heat]");
   await expect(keysMap).toHaveCount(13);
-  await expect(report.locator(".hm-fixed [data-heat]")).toHaveCount(7);
+  const fixedMap = report.locator(".hm-fixed [data-heat]");
+  const mappedControls = () => fixedMap.evaluateAll(keys => keys.map(k => k.dataset.heat));
+  expect(await mappedControls()).toEqual(fixedControls(true));
+  // Two WebKit taps, two Chromium taps and the cancelled switch are all presses.
+  const swapMap = report.locator('.hm-fixed [data-heat="term.swap"]');
+  await expect(swapMap.locator("strong")).toHaveText("5");
+  await swapMap.tap();
+  await expect(inside.locator("#title")).toContainText("workshop");
   expect(await keysMap.evaluateAll(keys=>new Set(keys.map(k=>k.offsetTop)).size)).toBe(2);
   // This tap was in WebKit before the first device locked its session.
   // Reading the report here must include it in the same server-side total.
@@ -1107,6 +1150,7 @@ try {
   await expect(report.locator(".hm-picked b")).toHaveText("Lock");
   await report.getByLabel("Map screen").selectOption("Terminal");
   await report.getByLabel("Screen layout").selectOption("wide");
+  expect(await mappedControls()).toEqual(fixedControls(false));
   await expect(report.locator('.hm-canvas [data-heat="key.slash"] strong')).toHaveText("1");
   await expect(report.locator('.hm-canvas [data-heat="key.dollar"] strong')).toHaveText("0");
   expect(await keysMap.evaluateAll(keys=>new Set(keys.map(k=>k.offsetTop)).size)).toBe(1);
