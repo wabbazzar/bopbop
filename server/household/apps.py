@@ -29,7 +29,9 @@ BASE = (
     "For personal facts missing from the prompt, request the broker instead of guessing, denying all access or asking for a paste. "
     "It can read primary Calendar times this week and the next seven days, Gmail unread count, saved Stirberry recipe timing and method, "
     "Shredly workout counts, Quizly cards, BopThere trips, latest Jellyfin addition, Folio reading progress, "
-    "Immich counts, Memos counts and Signal activity. It cannot read mail bodies or messages. TV controls are in the TV panel. "
+    "Immich counts, Memos counts and Signal activity. It cannot read individual emails or attachments. "
+    "Chat can prepare Gmail filters for user review with separate Google permission. "
+    "For mail explanations answer directly. Never request a lookup for a sender or domain. TV controls are in the TV panel. "
     "For a lookup, return just BOPBOP_LOOKUP followed by one JSON object in the answer text. "
     'For summaries use only the apps array, for example BOPBOP_LOOKUP {"apps":["shredly"]}. '
     'For planning use BOPBOP_LOOKUP {"apps":["stirberry","calendar"],"recipe":"pasta","event":"concert"}. '
@@ -338,6 +340,8 @@ def recent_turns(state):
 
 
 def named_apps(text):
+    # An address or hostname in a message is data, even if a component names an app.
+    text = re.sub(r"(?:[\w.+%-]+@)?(?:[\w-]+\.)+[a-z]{2,}\b", " ", text)
     keys = {k for k in LABELS if re.search(r"\b" + k + r"\b", text)}
     if "signal" in keys and re.search(r"\b(?:wifi|wi-fi|cell|cellular|radio|traffic|strength|signal processing)\b", text):
         keys.discard("signal")
@@ -348,7 +352,7 @@ def named_apps(text):
         "folio": r"my reading progress|what (?:book )?(?:am i|was i) reading",
         "jellyfin": r"jelly fin|(?:latest|last|newest) (?:movie|film) (?:we |i )?added",
         "immich": r"how many (?:photos|videos|pictures) (?:do i|do we|are in my)",
-        "gmail": r"(?:unread (?:mail|emails?|messages) in my inbox|my unread emails?)",
+        "gmail": r"(?:unread (?:mail|emails?|messages in my inbox)|unread in my inbox)",
         "stirberry": r"stir[ -]berry|my cookbook|our cookbook",
     }.items():
         if re.search(r"\b(?:" + pattern + r")\b", text):

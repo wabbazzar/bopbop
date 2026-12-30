@@ -46,7 +46,7 @@ app summaries and remote responses. Check real devices separately.
 
 - Install the contents of `server/household/build/` at `/opt/bop-home/build`, the pinned Python
   environment at `/opt/bop-home/venv`, and web, bridge, snapshot and enroll
-  modules plus apps, artifacts, transcript, daily, review, usage, indicators, models, search, connected, toolbox, connector and google_link
+  modules plus apps, artifacts, transcript, daily, review, usage, indicators, models, search, connected, toolbox, connector, mail_filters and google_link
   from `server/household/` under `/opt/bop-home/server`. Install
   `src/lib/controls.json` beside `usage.py` and
   `bin/bopbop_inference.py` beside `bridge.py`. Include `server/household/templates/info.html`
@@ -316,6 +316,30 @@ key in root-only files under `/etc/bop-home` as defined by the service
 unit. The Google worker stores encrypted grants. Account linking uses a
 ten-minute session-bound state, PKCE, verified email and unique Google
 subject. Do not log callback parameters. Test with two independent accounts.
+
+### Gmail filters
+
+In Settings, connect Google and choose **Enable Gmail filters**. The
+same-account consent adds [basic mail settings](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.filters/create)
+and [label management](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.labels/create)
+to the existing grant. Calendar creation remains an independent choice.
+Add both optional scopes to the Google consent configuration before rollout.
+
+Ask “Create a Gmail filter from reports@example.org” or “Create a Gmail
+filter” for an empty form. Enter a sender,
+a subject phrase or both. Gmail must match both when both are present.
+Review the label and choose whether to skip the inbox. Confirmation
+applies to future mail only. BopBop cannot inspect messages or attachments,
+forward mail, delete messages or change existing filters.
+
+Chat treats senders and domains as data. A filter follow-up can use the
+immediately preceding mail topic in the same context. Only the current
+request can prefill fields. The draft expires after 24 hours and belongs
+to the current member, thread and linked Google account. The worker checks
+for an existing label and identical rule under the member lock. If a write
+is unconfirmed, inspect Gmail filters and labels before starting another
+draft. Label creation may have succeeded even if the rule failed. Disconnect
+clears saved filter drafts and leaves Gmail rules intact.
 
 ### Connected chat and Calendar
 

@@ -43,6 +43,7 @@ for(const engine of [chromium,webkit]){
         await route.fulfill({status,json:{error:'Fixture lost the response'}});
       },{times:1});
       await input.fill(message);
+      await expect(p.getByRole('button',{name:'Send message',exact:true})).toBeEnabled();
       if(engine===chromium)await input.press('Enter');
       else await click('Send message');
       await expect.poll(()=>id).toBeTruthy();
@@ -104,6 +105,53 @@ for(const engine of [chromium,webkit]){
     await expect(input).toHaveValue('');
     await expect(restore).toHaveCount(0);
     expect(sends).toBe(beforeFailure+3);
+    await p.goto(origin+'/?code=fixture&state=test-state');
+    await expect(p.getByRole('button',{name:'Enable Gmail filters'})).toBeEnabled();
+    await click('Close');
+    await p.getByLabel('Message',{exact:true}).fill('Create a Gmail filter for DMARC reports');
+    await click('Send message');
+    const card=p.getByRole('region',{name:'Gmail filter'});
+    await expect(card).toContainText('manage basic mail settings and labels');
+    // Simulate the entire permissions round trip locally. Granting access must
+    // return to the same draft without submitting it.
+    await p.route('https://accounts.google.com/**',route=>route.fulfill({
+      contentType:'text/html',body:`<a href="${origin}/?code=fixture&amp;state=filter-state">Grant fixture access</a>`
+    }));
+    const filters=[];
+    p.on('request',r=>{if(r.url().endsWith('/api/gmail-filter'))filters.push(r.postDataJSON())});
+    await click('Enable Gmail filters');
+    await p.getByRole('link',{name:'Grant fixture access'}).click();
+    const review=card.getByRole('button',{name:'Review filter'});
+    await expect(review).toBeDisabled();
+    await expect(p.getByRole('dialog')).toHaveCount(0);
+    await card.getByLabel('Sender email').fill('sender@example.org');
+    await card.getByLabel('Subject contains').fill('Report domain');
+    await card.getByLabel('Apply label').fill('Mail reports');
+    if(engine===chromium)await card.getByLabel('Skip the Inbox').check();
+    await expect(review).toBeEnabled();
+    expect(await card.evaluate(el=>el.scrollWidth<=el.clientWidth && el.parentElement.scrollWidth<=el.parentElement.clientWidth)).toBe(true);
+    if(engine===webkit)await p.setViewportSize({width:390,height:844});
+    if(process.env.BOP_FIXTURE_DIR)await p.screenshot({path:process.env.BOP_FIXTURE_DIR+'/'+engine.name()+'-gmail-review.png'});
+    let prompt;
+    p.once('dialog',d=>{prompt=d.message();return d.dismiss()});
+    await review.click();
+    expect(prompt).toContain('sender@example.org and with “Report domain”');
+    expect(prompt).toContain(engine===chromium?'Skip the Inbox':'Leave the Inbox unchanged');
+    expect(prompt).toContain('Mail reports');
+    expect(filters).toHaveLength(0);
+    p.once('dialog',d=>d.accept());
+    await review.click();
+    const result=engine===chromium?'Gmail filter created':'Check your filters in Gmail';
+    await expect(card).toContainText(result);
+    await p.reload();
+    await expect(card).toContainText(result);
+    await expect(review).toHaveCount(0);
+    expect(filters).toHaveLength(1);
+    expect(filters[0].confirmed).toBe(true);
+    await click('Settings');
+    await expect(p.getByText('Gmail filters enabled',{exact:true})).toBeVisible();
+    await click('Disconnect');
+    await expect(p.getByRole('button',{name:'Connect Google',exact:true})).toBeVisible();
     console.log(engine.name(), 'confirmed, unconfirmed, attachment and stale prompt checks passed');
   }finally{await browser.close()}
 }

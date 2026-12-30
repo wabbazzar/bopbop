@@ -28,6 +28,7 @@ if __package__:
         brief_changes,
         connected,
         library,
+        mail_filters,
         search,
         toolbox,
         transcript,
@@ -43,6 +44,7 @@ else:
     import brief_changes
     import connected
     import library
+    import mail_filters
     import search
     import toolbox
     import transcript
@@ -364,7 +366,7 @@ def google_request(action, **args):
 def google_action():
     limit(("google", g.user["name"]), 12)
     action = value("action")
-    if action not in ("start", "enable", "finish", "disconnect"):
+    if action not in ("start", "enable", "enable_filters", "finish", "disconnect"):
         abort(400)
     data = google_request(action, code=value("code", 2048), state=value("state"))
     if not (data.get("url") or data.get("ok")):
@@ -392,7 +394,7 @@ def confirm_calendar():
     if not row:
         return {"error":"This draft expired. Ask for a fresh event."},404
     draft=json.loads(row["draft"])
-    if draft.get("kind") == "note":
+    if draft.get("kind") not in (None, "event"):
         abort(404)
     if not draft.get("created"):
         data=google_request("create", draft=draft)
@@ -404,6 +406,76 @@ def confirm_calendar():
             transcript.advance("model")
         g.db.commit()
     return {"ok":True}
+
+
+@app.post("/api/gmail-filter")
+def confirm_gmail_filter():
+    owner = g.user["name"]
+    limit(("gmail-filter", owner), 6)
+    fields = request.get_json().copy()
+    ref = fields.pop("id", None)
+    if (
+        fields.pop("confirmed", None) is not True
+        or not isinstance(ref, str)
+        or not re.fullmatch("[a-f0-9]{32}", ref)
+        or set(fields) != {"sender", "subject", "label", "archive"}
+    ):
+        abort(400)
+    if not mail_filters.valid_filter(fields):
+        return {
+            "error": "Enter a sender email or subject phrase and a custom label. "
+            "Use a simple label name such as Reports."
+        }, 400
+    row = g.db.execute(
+        """SELECT id,draft FROM chat.turns WHERE owner=? AND scope='apps'
+           AND thread=(SELECT thread FROM chat.head WHERE owner=?)
+           AND json_extract(draft,'$.id')=? AND stamp>?""",
+        (owner, owner, ref, time.time() - 86400),
+    ).fetchone()
+    if not row:
+        return {"error": "This draft expired. Ask for a fresh filter."}, 404
+    draft = json.loads(row["draft"])
+    if draft.get("kind") != "filter":
+        abort(404)
+    if draft.get("created"):
+        if any(draft.get(k) != v for k, v in fields.items()):
+            return {"error": "This filter was already saved with different settings."}, 409
+        return {"ok": True}
+    uncertain = {"error": "Filter creation unconfirmed. Check Gmail before making another filter."}
+    if draft.get("submitted"):
+        return uncertain, 409
+    status = google_request("status")
+    if (
+        status.get("linked") is not True
+        or status.get("filters") is not True
+        or not draft.get("binding")
+        or status.get("binding") != draft["binding"]
+    ):
+        return {"error": "Check Gmail filter access for this account in Settings."}, 403
+
+    # Claim exactly this review before contacting Google. A timeout may hide a
+    # successful write, so even a concurrent tab must never resubmit the draft.
+    reviewed = dict(fields, kind="filter", id=ref, binding=draft["binding"])
+    claimed = json.dumps(dict(reviewed, submitted=True))
+    if not g.db.execute(
+        """UPDATE chat.turns SET draft=? WHERE owner=? AND id=? AND draft=? AND scope='apps'
+           AND thread=(SELECT thread FROM chat.head WHERE owner=?) AND stamp>?""",
+        (claimed, owner, row["id"], row["draft"], owner, time.time() - 86400),
+    ).rowcount:
+        return {"error": "This review changed. Check Chat and Gmail."}, 409
+    transcript.advance("model")
+    g.db.commit()
+    result = google_request("create_filter", draft=reviewed)
+    if result.get("created") is not True:
+        return uncertain, 502
+    completed = json.dumps(dict(reviewed, submitted=True, created=True))
+    if g.db.execute(
+        "UPDATE chat.turns SET draft=? WHERE owner=? AND id=? AND draft=?",
+        (completed, owner, row["id"], claimed),
+    ).rowcount:
+        transcript.advance("model")
+    g.db.commit()
+    return {"ok": True}
 
 
 @app.post("/api/recipe-note")
@@ -964,6 +1036,12 @@ def chat(image=None):
     photo_followup = False
     native = model in search.NATIVE
     bot = p["services"]["naughtybot"]["state"] == "connected"
+    mail = typed and mail_filters.is_mail(question, previous, apps.named_apps(question.lower()))
+    if mail:
+        result = mail_filters.respond(question, g.google)
+        if result:
+            return app_result(dict(result, plain=True, google_lookup=True,
+                                   tool_outcome="approval" if "draft" in result else "unsupported"))
     if typed:
         # Related turns about local photos stay local even with a text-only
         # cloud selection. A real model change clears the old scope.
@@ -983,7 +1061,9 @@ def chat(image=None):
             scope, cloud, model = "local", False, VISION
         # The selected plan owns its searches. NaughtyBot is always explicit
         # on these plans, and a separate turn without native tools.
-        if command := search.BOT.match(question):
+        if mail:
+            query = None
+        elif command := search.BOT.match(question):
             query, authorized = question[command.end() :].strip(), True
         elif native:
             if search.SLASH.match(question):
@@ -1016,7 +1096,7 @@ def chat(image=None):
                 }
             )
 
-        if query is None and not (native and search.SLASH.match(question)):
+        if not mail and query is None and not (native and search.SLASH.match(question)):
             period = brief_period(
                 question,
                 date.fromisoformat(p["brief"]["date"]),
@@ -1093,7 +1173,7 @@ def chat(image=None):
             }, 413
     facts = {k: v["summary"] for k, v in p["services"].items() if v["summary"] and not toolbox.enabled(k)}
     capabilities = apps.capabilities(p) if typed and not sources else None
-    if photo_followup:
+    if photo_followup or mail:
         capabilities = None
         facts = {}
     if (image or photo_followup) and p["webSearch"] and not sources:
@@ -1132,7 +1212,7 @@ def chat(image=None):
         return transcript.save(state, question, data, scope=scope)
     if status == 200 and data.get("reply"):
         if "BOPBOP_SEARCH" in data["reply"]:
-            if not native and bot and not attachment:
+            if not mail and not native and bot and not attachment:
                 data["reply"], data["pending"] = search.suggestion(data["reply"])
             else:
                 data["reply"] = (
@@ -1141,6 +1221,9 @@ def chat(image=None):
                 )
         lookup = apps.parse(data["reply"])
         if lookup is not None:
+            if mail:
+                return app_result({"plain": True, "google_lookup": True, "tool_outcome": "unsupported",
+                                   "reply": mail_filters.LIMITS})
             if ref or image or photo_followup:
                 return {
                     "error": "Ask about an app separately from the attachment."

@@ -22,12 +22,13 @@
     {key:'signal',title:'Signal',url:'',about:'Bridge health and last activity date',icon:'M5 17a9 9 0 1 1 4 3l-6 1 2-4Z'}
   ];
   const tvIcon='M3 5h18v13H3zM8 21h8m-4-3v3';
-  type Brief={until:string,showEvening?:boolean,evening?:string[],shared?:boolean,monday:boolean,date:string,day:string[],week:string[],night:string,google:{ready:boolean,linked:boolean,writable:boolean,account:string,issue:string,mail:number|null}};
+  type Brief={until:string,showEvening?:boolean,evening?:string[],shared?:boolean,monday:boolean,date:string,day:string[],week:string[],night:string,google:{ready:boolean,linked:boolean,writable:boolean,filters:boolean,account:string,issue:string,mail:number|null}};
   type Profile = {agents:Record<string,{name:string,model:string,route:string,mode:string}>,toolApps?:string[],toolHelp?:Record<string,string>,autoCalendar?:boolean,usage:boolean,usageReady:boolean,terminal:boolean,brief:Brief,services:Record<string,{state:string;summary:string;url?:string}>,model:string,models:Record<string,string>,cloud:Record<string,string>,vision:string,webSearch:string,asof:number,disabled:string[],pins:string[]};
   type TV = {app:string,power:boolean|null,apps:string[],requests:{name:string,title:string}[]};
   type CalendarDraft={kind?:'event',id:string,title:string,start:string,minutes:number,created?:boolean};
   type NoteDraft={kind:'note',id:string,title:string,recipe:string,text:string,created?:boolean};
-  type Turn={via?:string,draft?:CalendarDraft|NoteDraft,appRefs?:Record<string,string>,user:string,reply:string,artifact?:string,plain?:boolean,thread:number,stamp:number};
+  type FilterDraft={kind:'filter',id:string,sender:string,subject:string,label:string,archive:boolean,submitted?:boolean,created?:boolean};
+  type Turn={via?:string,draft?:CalendarDraft|NoteDraft|FilterDraft,appRefs?:Record<string,string>,user:string,reply:string,artifact?:string,plain?:boolean,thread:number,stamp:number};
   type HistoryState={revision:number,thread:number,turns:Turn[]};
   let revision=$state(-1),thread=$state(0),expanded=$state(false);
   const clock=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
@@ -207,11 +208,19 @@
     const data=await api('session');
     if(!data.signedIn){clear();error='Sign in and start Google setup again.';return}
     session=data;
+    let upgraded=false;
     try{
       if(!params.has('code'))throw new Error('Google connection cancelled.');
-      await api('google',{action:'finish',code:params.get('code'),state:params.get('state')});
+      const result=await api('google',{action:'finish',code:params.get('code'),state:params.get('state')});
+      upgraded=result.upgrade;
       notice='Google connected.';
-    }finally{await loadHome();tab='settings';sheet?.showModal();panelOpen=true}
+    }finally{
+      await loadHome();
+      const last=visibleTurns.at(-1)?.draft;
+      if(upgraded && profile?.brief.google.filters && last?.kind==='filter' && !last.submitted && !last.created){
+        notice='';
+      }else{tab='settings';sheet?.showModal();panelOpen=true}
+    }
   }
   const eventClock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
   function calendarUrl(event:CalendarDraft){
@@ -249,10 +258,37 @@
     if(key==='immich')return new URL('/photos/'+id,base).href;
     return base;
   }
-  function google(action:'start'|'enable'|'disconnect'){
+  const filterAccess='Google asks for permission to manage basic mail settings and labels. BopBop checks for existing filters and labels, then creates only what you confirm. It can’t read messages or attachments.';
+  function createFilter(filter:FilterDraft,stamp:number){
+    if(working||thinking||filter.submitted||filter.created||!profile?.brief.google.filters)return;
+    if(Date.now()/1000-stamp>=86400){error='This draft expired. Ask for a new Gmail filter.';return}
+    const sender=filter.sender.trim(),subject=filter.subject.trim(),label=filter.label.trim();
+    if((!sender&&!subject)||!label)return;
+    const match=[sender && 'from '+sender,subject && 'with “'+subject+'” in the subject'].filter(Boolean).join(' and ');
+    const action=filter.archive?'Skip the Inbox.':'Leave the Inbox unchanged.';
+    if(!confirm('Create a Gmail filter for '+profile.brief.google.account+'?\n\nApply “'+label+'” to new mail '+match+'. '+action+' Create the label if needed. Existing mail stays unchanged.'))return;
+    void run(async()=>{
+      try{
+        await api('gmail-filter',{id:filter.id,confirmed:true,sender,subject,label,archive:filter.archive});
+      }catch(e){
+        // A lost response can hide a successful write. Never replay the request.
+        if(!session || (e instanceof Error && e.message==='Session changed.'))throw e;
+        if(e instanceof ResponseError && e.status===400){
+          throw new Error('Check the sender address and use a simple label name. Choose a custom label such as Reports.');
+        }
+        if(!(e instanceof ResponseError && e.status<500))filter.submitted=true;
+        await syncHistory().catch(()=>{});
+        if(!filter.submitted)throw e;
+        return;
+      }
+      filter.created=true;
+      await loadHome();
+    });
+  }
+  function google(action:'start'|'enable'|'enable_filters'|'disconnect'){
     void run(async()=>{
       const data=await api('google',{action});
-      if(action==='start'||action==='enable'){
+      if(action!=='disconnect'){
         const url=new URL(data.url);
         if(url.origin!=='https://accounts.google.com')throw new Error('Invalid sign-in address.');
         location.assign(url.href);return
@@ -551,7 +587,8 @@
             {/if}
             <div class="question">{turn.user}{#if turn.artifact}<button data-use="chat.view" class="view-file" onclick={()=>artifacts(turn.artifact)}>View attachment ↗</button>{/if}</div>
             {#if turn.via}<small>{turn.via}</small>{/if}
-            {#if turn.reply}<article>{#if turn.plain}<div class="literal">{turn.reply}</div>
+            {#if turn.reply}<article>{#if turn.plain}
+              {#if turn.draft?.kind!=='filter'}<div class="literal">{turn.reply}</div>{/if}
               {#if turn.draft?.kind==='note'}
                 {const note=$derived(turn.draft)}
                 <section class="calendar-draft" aria-label="Stirberry note">
@@ -562,6 +599,43 @@
                   {:else}
                     <textarea rows="3" aria-label="Recipe note" maxlength="1000" placeholder="What should you remember next time?" bind:value={note.text} disabled={working}></textarea>
                     <button class="primary" data-use="chat.note" disabled={thinking||working||!note.text.trim()} onclick={()=>saveRecipeNote(note)}>Save note to Stirberry</button>
+                  {/if}
+                </section>
+              {:else if turn.draft?.kind==='filter'}
+                {const filter=$derived(turn.draft)}
+                <section class="calendar-draft gmail-filter" aria-label="Gmail filter">
+                  <b>Gmail filter{filter.created?' created':filter.submitted?' · Unconfirmed':' · Draft'}</b>
+                  {#if filter.created || filter.submitted}
+                    {#if !filter.created}<strong>Check your filters in Gmail. BopBop won’t submit this again.</strong>{/if}
+                    {#if filter.sender}<span>From {filter.sender}</span>{/if}
+                    {#if filter.subject}<span>Subject contains “{filter.subject}”</span>{/if}
+                    <span>Apply “{filter.label}”{filter.archive?' and skip the Inbox':''} to new mail.</span>
+                  {:else if turn.thread!==thread || Date.now()/1000-turn.stamp>=86400}
+                    <small>Draft expired. Ask for a new Gmail filter.</small>
+                  {:else if !profile?.brief.google.linked}
+                    <small>Connect Google in Settings to use Gmail filters.</small>
+                    <button data-use="chat.filterAccess" onclick={()=>panel('settings')}>Open Settings</button>
+                  {:else if !profile.brief.google.filters}
+                    <small>Enable filters for {profile.brief.google.account}, then review this draft.</small>
+                    <small>{filterAccess}</small>
+                    <button data-use="chat.filterAccess" disabled={working||thinking} onclick={()=>google('enable_filters')}>Enable Gmail filters</button>
+                  {:else}
+                    <small>{profile.brief.google.account} · New mail only. Existing mail stays unchanged.</small>
+                    <form autocomplete="off" onsubmit={e=>{e.preventDefault();createFilter(filter,turn.stamp)}}>
+                      <small>Enter a sender or a subject phrase. If you enter both, both must match.</small>
+                      <div class="criteria">
+                        <label>Sender email<input type="email" maxlength="254" inputmode="email" autocapitalize="none" spellcheck="false" bind:value={filter.sender} disabled={working}/></label>
+                        <label>Subject contains<input maxlength="120" bind:value={filter.subject} disabled={working}/></label>
+                      </div>
+                      <div class="criteria">
+                        <div>
+                          <label>Apply label<input required maxlength="64" bind:value={filter.label} disabled={working}/></label>
+                          <small>Gmail creates the label if needed.</small>
+                        </div>
+                        <label class="archive"><input type="checkbox" bind:checked={filter.archive} disabled={working}/>Skip the Inbox (archive)</label>
+                      </div>
+                      <button type="submit" class="primary" data-use="chat.filter" disabled={working||thinking||!filter.label.trim()||(!filter.sender.trim()&&!filter.subject.trim())}>Review filter</button>
+                    </form>
                   {/if}
                 </section>
               {:else if turn.draft}
@@ -728,6 +802,11 @@
           {:else}
             <p>Calendar is read-only. To add events here, approve Google’s permission to manage events on calendars you own. BopBop creates only personal events on your primary calendar.</p>
             <button data-use="settings.allow" disabled={working||thinking} onclick={()=>google('enable')}>Enable event creation</button>
+          {/if}
+          <h3>Gmail filters{profile.brief.google.filters?' enabled':''}</h3>
+          <p>{filterAccess}</p>
+          {#if !profile.brief.google.filters}
+            <button data-use="settings.filters" disabled={working||thinking} onclick={()=>google('enable_filters')}>Enable Gmail filters</button>
           {/if}
         {/if}
         <small>Email bodies stay in Gmail. {#if !profile.brief.google.linked || profile.brief.google.issue}Linking clears earlier model context. {/if} <a data-use="settings.privacy" href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a></small>

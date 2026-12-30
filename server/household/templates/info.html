@@ -23,7 +23,8 @@ nav a:first-child{background:#5142b5;color:white;padding:10px 22px;text-decorati
 <h1>Privacy at home</h1>
 <p>BopBop Home is a private household assistant. Connecting a Google account is optional. Each person authorizes their own account.</p>
 <h2>What Google shares</h2>
-<p>We use your Google account identifier and verified email address to identify the account you connected. Gmail metadata access lets us fetch your unread inbox count. We do not request message bodies, attachments, subjects or senders.</p>
+<p>We use your Google account identifier and verified email address to identify the account you connected. Gmail metadata access lets us fetch your unread inbox count. We do not fetch individual messages, their headers or attachments.</p>
+<p>You can separately enable Gmail filters. Google grants permission to manage basic mail settings and labels. When you confirm a filter, the Google worker checks your label names and existing rules for duplicates. It can create the requested label and a rule to label future mail and optionally skip the inbox. The lists stay in the Google worker. Chat stores your draft and the criteria you confirm. Disconnecting clears these drafts and leaves your Gmail labels and rules in place.</p>
 <p>Read-only Calendar access lets us show the week’s schedule and suggest date nights. We read titles, dates, times, event status and attendance responses on your primary calendar, including up to 90 days before this week. Declined and cancelled events are excluded. BopBop cannot send email or change events through these permissions.</p>
 <h2>Who sees your information</h2>
 <p>Your brief is personal. Only a plan you explicitly share appears in both household briefs. Shared plans expire after Sunday. Direct answers stay local. For tasks requiring reasoning, enabled app tools can share relevant records with your selected model. Web search is disabled on those requests. Anything you type into chat may be processed by a local model on the household server. With Claude or Codex selected, that plan receives a resized copy of your photo with location metadata removed. Other selections use the local vision model. The destination appears before you send. Saved exchanges include your text and the response, which may describe the image. Images stay out of the saved text history. Artifacts stores the original file separately. We do not sell Google data, use it for advertising or train models with it.</p>
@@ -43,7 +44,7 @@ nav a:first-child{background:#5142b5;color:white;padding:10px 22px;text-decorati
 <h1>Your day at a glance</h1>
 <p>BopBop Home brings a household’s schedule, outing ideas and connected apps into personal morning and evening briefs. Members can chat with a local assistant, plan a date night together and control their living room TV.</p>
 <h2>Optional Google connection</h2>
-<p>Connect Google in Settings for the unread count in your Gmail inbox and this week’s events from your primary calendar. Past calendar entries help you revisit date-night ideas. Access starts read-only. You can optionally enable personal event creation and disconnect at any time.</p>
+<p>Connect Google in Settings for the unread count in your Gmail inbox and this week’s events from your primary calendar. Past calendar entries help you revisit date-night ideas. Access starts read-only. You can separately enable personal event creation and Gmail filters for new mail. Review each filter before saving it. You can disconnect at any time.</p>
 <p>Access is limited to existing household members. Sign in with your BopBop account first.</p>
 {% endif %}
 <nav><a href="/">Open BopBop</a><a href="{{ '/about' if privacy else '/privacy' }}">{{ 'About BopBop' if privacy else 'Privacy policy' }}</a></nav>

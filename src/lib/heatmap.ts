@@ -253,6 +253,7 @@ export function scene(name: string, wide: boolean, term: boolean, seen: (id: str
           'Calendar event',
           lines + key('chat.confirm') + row(key('chat.calendar'), key('chat.enable')),
         ) + panel('Stirberry note', lines + key('chat.note')) +
+        panel('Gmail filter', lines + row(key('chat.filter'), key('chat.filterAccess'))) +
         panel('Unconfirmed message', row(key('chat.restore'), key('chat.discard')))
       );
     case 'Private view':
@@ -269,7 +270,7 @@ export function scene(name: string, wide: boolean, term: boolean, seen: (id: str
         panel(
           'Google',
           row(key('settings.connect'), key('settings.disconnect')) +
-            row(key('settings.allow'), key('settings.privacy')),
+            row(key('settings.allow'), key('settings.filters')) + key('settings.privacy'),
         ) +
         panel(
           'Chat & privacy',

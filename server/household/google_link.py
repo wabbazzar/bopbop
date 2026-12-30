@@ -17,11 +17,17 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from flask import Flask, request
 
+if __package__:
+    from .mail_filters import valid_filter
+else:
+    from mail_filters import valid_filter
+
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 16384
 ZONE = ZoneInfo("America/Chicago")
 SCOPES = "openid email https://www.googleapis.com/auth/gmail.metadata https://www.googleapis.com/auth/calendar.events.owned.readonly"
 WRITE = "https://www.googleapis.com/auth/calendar.events.owned"
+FILTER_SCOPES = "https://www.googleapis.com/auth/gmail.settings.basic https://www.googleapis.com/auth/gmail.labels"
 pending = {}
 cache = {}
 guard = threading.RLock()
@@ -142,6 +148,11 @@ def binding(record):
     return hashlib.sha256(record["sub"].encode()).hexdigest()
 
 
+def requested_scopes(writable, filters):
+    scopes = SCOPES.replace(WRITE + ".readonly", WRITE) if writable else SCOPES
+    return scopes + " " + FILTER_SCOPES if filters else scopes
+
+
 def create_event(name, record, draft):
     # A server-stored, user-approved proposal. Never forward arbitrary event fields.
     if not record.get("writable") or draft.get("binding")!=binding(record):
@@ -175,6 +186,86 @@ def create_event(name, record, draft):
     return {"created":True}
 
 
+def create_filter(record, draft):
+    """Run only under the member lock, including the duplicate check."""
+    if (
+        not isinstance(draft, dict)
+        or set(draft) != {"kind", "id", "binding", "sender", "subject", "label", "archive"}
+        or draft["kind"] != "filter"
+        or not isinstance(draft["id"], str)
+        or not re.fullmatch("[a-f0-9]{32}", draft["id"])
+        or not valid_filter(draft)
+    ):
+        return {"error": "Invalid filter draft."}
+    denied = {"error": "Enable Gmail filters for the same Google account in Settings."}
+    if record.get("filters") is not True or draft["binding"] != binding(record):
+        return denied
+    creds = token(grant_type="refresh_token", refresh_token=record["refresh"])
+    if "scope" in creds and not set(FILTER_SCOPES.split()) <= set(creds["scope"].split()):
+        return denied
+
+    def check(response):
+        response.raise_for_status()
+        data = response.json()
+        if not isinstance(data, dict):
+            raise ValueError("Invalid Gmail response")
+        return data
+
+    def user_label(label):
+        return (
+            label.get("type") == "user"
+            and label.get("name") == draft["label"]
+            and isinstance(label.get("id"), str)
+            and bool(label["id"])
+        )
+
+    with httpx.Client(
+        base_url="https://gmail.googleapis.com/gmail/v1/users/me/",
+        headers={"Authorization": "Bearer " + creds["access_token"]},
+        trust_env=False,
+        timeout=5,
+    ) as gmail:
+        labels = check(gmail.get("labels", params={"fields": "labels(id,name,type)"}))["labels"]
+        if not isinstance(labels, list):
+            raise ValueError("Invalid label list")
+        matches = [
+            item for item in labels if item["name"].casefold() == draft["label"].casefold()
+        ]
+        if matches:
+            if len(matches) != 1 or not user_label(matches[0]):
+                return {"error": "Choose a distinct Gmail user label or match its exact spelling."}
+            label = matches[0]
+        else:
+            label = check(gmail.post("labels", json={"name": draft["label"]}))
+            if not user_label(label):
+                return {"error": "Label creation unconfirmed. Check Gmail labels before retrying."}
+
+        criteria = {}
+        if draft["sender"]:
+            criteria["from"] = draft["sender"]
+        if draft["subject"]:
+            criteria["subject"] = draft["subject"]
+        action = {"addLabelIds": [label["id"]]}
+        if draft["archive"]:
+            action["removeLabelIds"] = ["INBOX"]
+
+        def same_filter(rule):
+            if not isinstance(rule.get("id"), str) or not rule["id"]:
+                raise ValueError("Missing Gmail filter identity")
+            return rule["criteria"] == criteria and rule["action"] == action
+
+        path = "settings/filters"
+        listing = check(gmail.get(path))
+        existing = listing["filter"] if listing else []
+        if not isinstance(existing, list):
+            raise ValueError("Invalid filter list")
+        if not any(same_filter(rule) for rule in existing):
+            result = check(gmail.post(path, json={"criteria": criteria, "action": action}))
+            if not same_filter(result):
+                return {"error": "Filter creation unconfirmed. Check Gmail filters before retrying."}
+    return {"created": True}
+
+
 def operate(name, session, op, body):
     file = STATE / (name + ".token")
     if op == "disconnect":
@@ -187,11 +278,14 @@ def operate(name, session, op, body):
         (CREDS / "google.json").read_text()
     ):
         return {"ready": False, "issue": "Google setup is pending."}
-    if op in ("start","enable"):
-        upgrade=op=="enable"
-        if upgrade and not file.exists():
-            return {"error":"Connect Google before enabling event creation."}
-        requested=SCOPES.replace(WRITE+".readonly",WRITE) if upgrade else SCOPES
+    if op in ("start", "enable", "enable_filters"):
+        prior = {}
+        if op != "start":
+            if not file.is_file():
+                return {"error": "Connect Google before enabling changes."}
+            prior = json.loads(vault().decrypt(file.read_bytes()))
+        writable = op == "enable" or prior.get("writable") is True
+        filters = op == "enable_filters" or prior.get("filters") is True
         state = secrets.token_urlsafe(32)
         verifier = secrets.token_urlsafe(60)
         challenge = (
@@ -200,7 +294,7 @@ def operate(name, session, op, body):
             .rstrip("=")
         )
         with guard:
-            pending[name] = (session, state, verifier, time.time() + 600, upgrade)
+            pending[name] = (session, state, verifier, time.time() + 600, writable, filters)
         return {
             "url": "https://accounts.google.com/o/oauth2/v2/auth?"
             + urlencode(
@@ -208,7 +302,7 @@ def operate(name, session, op, body):
                     "client_id": client()["client_id"],
                     "redirect_uri": REDIRECT,
                     "response_type": "code",
-                    "scope": requested,
+                    "scope": requested_scopes(writable, filters),
                     "access_type": "offline",
                     "prompt": "consent select_account",
                     "code_challenge_method": "S256",
@@ -234,21 +328,25 @@ def operate(name, session, op, body):
             redirect_uri=REDIRECT,
             code_verifier=check[2],
         )
-        upgrade=check[4]
-        requested=SCOPES.replace(WRITE+".readonly",WRITE) if upgrade else SCOPES
+        writable, filters = check[4:]
+        upgrade = writable or filters
+        requested = requested_scopes(writable, filters)
         if not set(requested.split()[2:]).issubset(
             creds.get("scope", "").split()
         ) or not creds.get("refresh_token"):
             return {
-                "error": "Allow Gmail metadata and Calendar events to finish linking."
+                "error": "Allow all requested Gmail and Calendar permissions to finish linking."
             }
         who = get(
             "https://openidconnect.googleapis.com/v1/userinfo", creds["access_token"]
         )
         if who.get("email_verified") is not True:
             return {"error": "Choose a verified Google account."}
-        if upgrade and (not file.is_file() or json.loads(vault().decrypt(file.read_bytes()))["sub"]!=who["sub"]):
-            return {"error":"Choose the same Google account to enable event creation."}
+        if upgrade and (
+            not file.is_file()
+            or json.loads(vault().decrypt(file.read_bytes()))["sub"] != who["sub"]
+        ):
+            return {"error": "Choose the same Google account to enable changes."}
         with guard:
             for other in STATE.glob("*.token"):
                 if (
@@ -258,7 +356,8 @@ def operate(name, session, op, body):
                 ):
                     return {"error": "Choose a different Google account."}
             record = {
-                "writable": upgrade,
+                "writable": writable,
+                "filters": filters,
                 "refresh": creds["refresh_token"],
                 "account": who["email"],
                 "sub": who["sub"],
@@ -267,7 +366,14 @@ def operate(name, session, op, body):
             tmp.write_bytes(vault().encrypt(json.dumps(record).encode()))
             tmp.replace(file)
             cache.pop(name, None)
-        return {"ok": True,"upgrade":upgrade}
+        return {"ok": True, "upgrade": upgrade}
+    if op == "create_filter":
+        if not file.is_file():
+            return {"error": "Connect Google in Settings."}
+        try:
+            return create_filter(json.loads(vault().decrypt(file.read_bytes())), body.get("draft"))
+        except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
+            return {"error": "Filter creation unconfirmed. Check Gmail filters and labels before retrying."}
     if op=="create":
         if not file.is_file():
             return {"error":"Connect Google in Settings."}
@@ -278,7 +384,7 @@ def operate(name, session, op, body):
     if op != "status":
         return {"error": "Unknown operation."}
     if not file.is_file():
-        return {"ready": True, "linked": False}
+        return {"ready": True, "linked": False, "filters": False}
     stamp, data = cache.get(name, (0, {}))
     if (
         time.time() - stamp < 300
@@ -286,8 +392,14 @@ def operate(name, session, op, body):
     ):
         return data
     record = json.loads(vault().decrypt(file.read_bytes()))
-    data = {"ready": True, "linked": True, "account": record["account"],
-            "writable":record.get("writable",False),"binding":binding(record)}
+    data = {
+        "ready": True,
+        "linked": True,
+        "account": record["account"],
+        "writable": record.get("writable", False),
+        "filters": record.get("filters") is True,
+        "binding": binding(record),
+    }
     try:
         creds = token(grant_type="refresh_token", refresh_token=record["refresh"])
         data.update(read_google(creds["access_token"]))

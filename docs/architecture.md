@@ -27,7 +27,8 @@ of the CLI and private agent. Keep each interface's authority explicit.
   for intent and app adapters, `toolbox.py` for validated calls and receipts,
   and the isolated `connector.py` worker for account-bound MCP access. Models
   can propose scoped reads. Only server-resolved requests can execute writes.
-  The Google worker alone inserts personal events with a separate grant.
+  The Google worker alone inserts personal events and creates reviewed Gmail
+  filters and labels. Each capability requires its own opt-in grant.
 
 Build and test all interfaces from this repository. Install the household
 workers and static output separately as described in [the PWA guide](pwa.md).

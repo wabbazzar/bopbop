@@ -61,9 +61,15 @@ def main():
         web.search.lookup = lambda q: [{"title":"Source page","url":"https://example.org/","fact":"Fixture"}]
         # Exercise callback state without using real OAuth, TV or chat credentials.
         linked = set()
+        filters = set()
 
         def fake(action, **args):
             name = web.g.user["name"]
+            if action == "enable_filters" and name in linked:
+                return {"url": "https://accounts.google.com/fixture-filter-grant"}
+            if action == "finish" and args.get("state") == "filter-state" and name in linked:
+                filters.add(name)
+                return {"ok": True, "upgrade": True}
             if (
                 action == "finish"
                 and args.get("state") == "test-state"
@@ -73,6 +79,7 @@ def main():
                 return {"ok": True}
             if action == "disconnect":
                 linked.discard(name)
+                filters.discard(name)
                 return {"ok": True}
             if name in linked:
                 from datetime import datetime,timedelta
@@ -81,11 +88,18 @@ def main():
                 if action=="create":
                     assert args["draft"]["title"]=="Start Potato gratin"
                     return {"created":True}
+                if action == "create_filter":
+                    assert name in filters
+                    assert args["draft"]["sender"] == "sender@example.org"
+                    assert args["draft"]["subject"] == "Report domain"
+                    assert args["draft"]["label"] == "Mail reports"
+                    return {"created": True} if args["draft"]["archive"] else {"error": "Unconfirmed"}
                 return {
                     "ready": True,
                     "linked": True,
                     "account": name + "@example.com",
                     "mail": 3,
+                    "filters": name in filters,
                     "calendar": [{"name":"Gallery evening","start":event.isoformat(),"end":(event+timedelta(hours=2)).isoformat()}],
                     "writable":name=="alpha","binding":"fixture",
                 }

@@ -178,6 +178,17 @@ nav button{white-space:nowrap}
 .calendar-draft .link{min-height:0;padding:0;font-size:inherit;text-decoration:underline}
 .calendar-draft small{color:var(--muted)}.calendar-draft .primary{margin-top:6px}
 .calendar-draft textarea{width:100%;min-width:0;min-height:5.5em;padding:10px;resize:vertical;line-height:1.4}
+article:has(.gmail-filter){padding:0;border-radius:16px}
+article:has(.gmail-filter form){width:min(100%,38rem)}
+.gmail-filter,.gmail-filter form,.gmail-filter .criteria{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.gmail-filter{margin-top:0}
+.gmail-filter .criteria{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+.gmail-filter label{margin:0;gap:4px;min-width:0}
+.gmail-filter input{box-sizing:border-box;padding:9px 12px;border-radius:12px;background:var(--solid)}
+.conversation:has(article:last-child .gmail-filter form) .portrait{max-height:72px}
+.gmail-filter .archive{min-height:44px;display:flex;align-items:center;gap:10px;cursor:pointer}
+.gmail-filter .archive input{flex:none;height:20px;width:20px;min-height:0;margin:0;padding:0;accent-color:var(--action)}
+.gmail-filter .primary{margin:0}
 .app-source{display:block;width:fit-content;padding:12px 0 4px;font-size:.94rem}
 .stirberry{background:#ffdee9;color:#9d3153}
 

@@ -126,6 +126,7 @@ def digest(profile, outing, google, now=None):
             "ready": google.get("ready", False),
             "linked": google.get("linked", False),
             "writable": google.get("writable", False),
+            "filters": google.get("filters", False),
             "account": google.get("account", ""),
             "issue": google.get("issue", ""),
             "mail": google.get("mail"),
