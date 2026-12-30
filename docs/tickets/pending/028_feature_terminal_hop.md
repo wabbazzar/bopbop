@@ -1,7 +1,7 @@
 # 028 — A smooth transition into Terminal
 
-Status: In progress
-Deployment: Pending
+Status: Verified
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-29 owner requested a fun transition from the web app to Terminal
 
@@ -109,3 +109,14 @@ An extra local fixture encountered a 409 creating a disposable tmux
 session. The clean Terminal gate passed session creation and the new
 delayed stream test along with 412 core tests, 29 subtests and 11 JS
 tests. The opt-in live Ollama test was skipped.
+
+2026-12-30 · Deployed 219498d to both clients. Terminal preparation
+passed the real tmux test again. The live service check, six compressed
+and uncompressed Terminal responses, 42 web checksums and served index
+passed. The installed builds passed the original delayed launch probe
+in Chromium and WebKit. The household suite passed all 157 Python tests.
+Rollback targets are Terminal 68f8a7b and web package 82b704cf9fc1.
+
+For device acceptance, refresh Chat, open Terminal with a saved pane,
+then try a slow reconnect. Check that the loading message fades away,
+the terminal text comes in smoothly and Back works during launch.
