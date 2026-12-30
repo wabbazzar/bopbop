@@ -49,7 +49,7 @@ The schema-driven tool-name menus work independently of that integration.
 | [25. Terminal farewell](pending/025_feature_terminal_farewell.md) | BopBop reacts when a session ends | Deployed |
 | [26. Swap panes](pending/026_feature_pane_switch.md) | Return to the previous live pane with one tap | Deployed |
 | [27. Draft shortcut](pending/027_feature_draft_hotkey.md) | Open or resume Draft with Ctrl+Shift+Space | Deployed |
-| [28. Terminal entrance](pending/028_feature_terminal_hop.md) | BopBop bounces on the cursor when entering from Chat | Verified |
+| [28. Terminal entrance](pending/028_feature_terminal_hop.md) | BopBop bounces on the cursor when entering from Chat | Deployed |
 
 The standalone agent remains the execution engine. UI references consume tool
 definitions; tools own their schemas, examples and documentation. Exact model

@@ -1,7 +1,7 @@
 # 028 — BopBop jumps into Terminal
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-29 owner requested a fun transition from the web app to Terminal
 
@@ -46,3 +46,6 @@ the core suite. Rerun independently before release.
 The independent gate passed 412 core tests, 29 subtests, 11 JavaScript
 tests and the built Chromium and WebKit tmux fixture. The optional live
 Ollama experiment was skipped.
+
+Activated c85006a. The packaged fixture and live HTTPS comparison passed.
+The rollback release is 08724a3. Chat and its worker stayed unchanged.
