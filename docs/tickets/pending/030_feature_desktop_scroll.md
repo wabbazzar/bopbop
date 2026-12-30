@@ -1,7 +1,7 @@
 # 030 — Match desktop scrolling and hold the wheel to move through history
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-30 owner requested regular desktop speed and middle-button scrolling
 
@@ -37,3 +37,7 @@ The policy, core and Terminal gates passed against 457753b. The live
 Ollama experiment was skipped. A separate Chromium and WebKit probe
 recorded 4 and 26 steps for short and long drags over equal intervals.
 Capture outside the grid, release, window blur and detach all passed.
+
+2026-12-30 · Prepared and activated 6b9c0d6 separately from the household
+changes. The service check and all six served JS and CSS variants passed.
+Rollback target eb54323. Physical mouse and trackpad acceptance pending.

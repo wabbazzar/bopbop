@@ -51,6 +51,7 @@ The schema-driven tool-name menus work independently of that integration.
 | [27. Draft shortcut](pending/027_feature_draft_hotkey.md) | Open or resume Draft with Ctrl+Shift+Space | Deployed |
 | [28. Terminal entrance](pending/028_feature_terminal_hop.md) | BopBop greets you in the back button | Deployed |
 | [29. Gmail filters](pending/029_bug_mail_routing.md) | Keep mail questions in context and review rules for new messages | Verified |
+| [30. Desktop scrolling](pending/030_feature_desktop_scroll.md) | Match desktop wheel speed and hold the middle button to scroll | Deployed |
 
 The standalone agent remains the execution engine. UI references consume tool
 definitions; tools own their schemas, examples and documentation. Exact model
