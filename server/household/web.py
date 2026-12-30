@@ -1078,7 +1078,7 @@ def chat(image=None):
 
         if (
             query is None
-            and re.search(r"\bnaughty[ -]?bot\b", question, re.IGNORECASE)
+            and re.search(r"\bnaughty[ -]?bot\b", apps.routing_text(question))
             and re.search(
                 r"(?i)\b(?:what is|how does|how do I use|tell me about|explain|where is)\b",
                 question,
@@ -1098,7 +1098,7 @@ def chat(image=None):
 
         if not mail and query is None and not (native and search.SLASH.match(question)):
             period = brief_period(
-                question,
+                apps.routing_text(question),
                 date.fromisoformat(p["brief"]["date"]),
                 previous.get("scope") == "brief",
             )
@@ -1171,19 +1171,16 @@ def chat(image=None):
             return {
                 "error": "Attachment and message exceed the selected model’s text limit."
             }, 413
-    facts = {k: v["summary"] for k, v in p["services"].items() if v["summary"] and not toolbox.enabled(k)}
     capabilities = apps.capabilities(p) if typed and not sources else None
     if photo_followup or mail:
         capabilities = None
-        facts = {}
     if (image or photo_followup) and p["webSearch"] and not sources:
         capabilities = {
             "enabled": ["web", "naughtybot"] if bot else ["web"],
             "today": str(datetime.now(apps.ZONE).date()),
         }
-    prompt = transcript.prompt(
-        state, {} if sources or image else facts, content, scope, capabilities
-    )
+    # Private summaries stay in the app route, never in general conversation.
+    prompt = transcript.prompt(state, {}, content, scope, capabilities)
     if cloud:
         data, status = (
             cloud_chat(model, prompt, image) if image else cloud_chat(model, prompt)
@@ -1228,11 +1225,22 @@ def chat(image=None):
                 return {
                     "error": "Ask about an app separately from the attachment."
                 }, 400
-            routed=connected.route(question,state,p,bridge,infer_private,lookup)
+            routed = connected.route(question, state, p, bridge, infer_private, lookup)
+            if not routed:
+                routed = apps.resolve(question, p, g.recipes, g.google, lookup,
+                                      recent=list(apps.recent_turns(state)))
             if routed:
                 return app_result(routed)
-            return app_result(apps.resolve(question, p, g.recipes, g.google, lookup,
-                                           recent=list(apps.recent_turns(state))))
+            # One ordinary answer from the same model. No broker, tool or search retry.
+            retry = transcript.prompt(state, {}, content, scope)
+            started = time.monotonic()
+            data, status = (cloud_chat(model, retry) if cloud else
+                            bridge("chat", {"model": model, "prompt": retry}))
+            record("chat", model, started, status == 200, data.pop("usage", {}))
+            if status != 200:
+                return data, status
+            if not data.get("reply") or re.search(r"BOPBOP_(?:LOOKUP|SEARCH|TOOL)", data["reply"]):
+                data = {"plain": True, "reply": "I couldn’t answer that. Could you rephrase the question?"}
         if image or photo_followup:
             data["via"] = p["cloud"].get(model) or MODELS[model]
         if ref:

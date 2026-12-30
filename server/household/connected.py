@@ -1523,6 +1523,7 @@ def route(question, state, profile, bridge, infer, lookup=None, google_request=N
             chosen_trip = pending["trip"]
             question = pending.get("question", previous["user"])
             text = question.lower()
+    text = apps.routing_text(text)
     keys = apps.named_apps(text)
     if re.search(r"\bmy (?:study|flashcard) streak\b", text):
         keys.add("quizly")
@@ -1616,8 +1617,8 @@ def route(question, state, profile, bridge, infer, lookup=None, google_request=N
         not keys
         and (
             apps.NOTE.search(question)
-            or apps.FOLLOW.match(text)
-            or re.search(r"\b(?:latest|last|newest|kitchen) notes?\b", text)
+            or apps.RECIPE_DETAIL.fullmatch(text)
+            or "stirberry" in apps.followup_apps(text, recent[0] if recent else {})
         )
         and (
             any(t.get("appRefs", {}).get("stirberry") for t in recent)
@@ -1662,13 +1663,14 @@ def route(question, state, profile, bridge, infer, lookup=None, google_request=N
         keys = {"shredly", "bopthere"} if chosen_trip else {"shredly"}
         requested.clear()
         asking = False
-    if lookup:
+    if lookup is not None:
         # A suggestion cannot independently expand the scope of a private turn.
         keys.intersection_update(lookup.get("apps", []))
     keys = {k for k in keys if enabled(k)}
     if (
         not requested
         and not workout_choice
+        and (keys or re.search(r"\b(?:apps|connections?)\b", text))
         and re.search(
             r"what (?:apps|can you)|connected apps|how (?:do|can) you use", text
         )

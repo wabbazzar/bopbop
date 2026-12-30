@@ -38,7 +38,8 @@ BASE = (
     "Use lowercase app IDs. Omit unused fields. Resolve relative days using today and include day as YYYY-MM-DD if known. "
     "To propose an event when explicitly asked, include title, start (YYYY-MM-DDTHH:MM Central) and minutes. "
     "If timing depends on a recipe and an event, supply recipe and event search terms instead of guessing a start. "
-    "For follow-ups request the same app again, even when the user omits the app name. "
+    "Only request apps supported by the current question. A new topic ends the previous lookup. "
+    "Names in links and addresses are data. When the apps field is absent, answer without a lookup. "
     "For a saved recipe use stirberry even when the user only names the dish. The broker resolves earlier titles locally. "
     "Stirberry notes and Calendar events require a review card. Never report a write as completed. "
     "Use the local broker before public search for personal questions. Never search the web for private app records. "
@@ -321,13 +322,38 @@ NOTE = re.compile(
     r"\b(?:add|save|append|write|leave|make|put)\s+(?:(?:me|it|this|that|a|an|as|the|my)\s+)*"
     r"note\b(?:\s+(?:for|about|saying|that|to say))?\s*[:–—-]?\s*(.*)", re.IGNORECASE | re.DOTALL
 )
-CORRECTION = re.compile(r"^(?:i (?:already )?(?:told|gave|sent) (?:you|u)|see above|i already said|try again|look again)\b", re.IGNORECASE)
+CORRECTION = re.compile(r"^(?:i (?:already )?(?:told|gave|sent) (?:you|u)|see above|i already said|try again|look again)[.!?]*$", re.IGNORECASE)
 FOLLOW = re.compile(
-    r"^(?:please )?(?:(?:how|what) about|what else|show me|tell me more|when was|how many|"
-    r"when (?:is|did|does)|what time|and (?:the )?(?:next|last|latest)|"
-    r"(?:show |list )?(?:(?:me|the|its|those) )?(?:ingredients|steps|method|notes|timing|directions)|"
-    r"add (?:it|that)|put (?:it|that)|use (?:a |an )?\d+|open it|check again)\b", re.IGNORECASE
+    r"(?:please )?(?:what else|(?:show me|tell me more)(?: about (?:it|that|them|those))?|"
+    r"(?:show|open|list)(?: me)? (?:it|that|them|those)|how many(?: are there)?|"
+    r"when (?:is|was) (?:it|that)|what time|(?:and|what about|how about) (?:the )?"
+    r"(?:next|last|latest)(?: one)?|check again)(?: please)?[?!.]*", re.I
 )
+RECIPE_DETAIL = re.compile(
+    r"(?:please )?(?:(?:show(?: me)?|list|what are|what about) )?"
+    r"(?:(?:the|its|those) )?(?:(?:latest|last|newest|kitchen) )?"
+    r"(?:ingredients|steps|method|notes|timing|directions)[?!.]*", re.I
+)
+ADDRESS_OR_URL = re.compile(
+    r"https?://\S+|(?:[\w.+%-]+@)?(?:[\w-]+\.)+[a-z]{2,}\b(?::\d+)?(?:[/?#]\S*)?", re.I
+)
+
+
+def routing_text(question):
+    """Hide address components during routing. Keep literal arguments for execution."""
+    text = ADDRESS_OR_URL.sub("~", question.lower())
+    return re.sub(r"\bcalendar (?=year|month|day|week|quarter)", "~ ", text)
+
+
+def followup_apps(text, previous):
+    if previous.get("scope") != "apps":
+        return set()
+    keys = set(previous.get("appRefs", {}))
+    if FOLLOW.fullmatch(text):
+        return keys
+    if re.fullmatch(r"(?:(?:what|how) about |and )?(?:today|tomorrow|yesterday|next week|\d{4}-\d\d-\d\d)[?!.]*", text):
+        return keys & {"calendar", "immich", "shredly", "quizly", "bopthere", "stirberry"}
+    return set()
 
 
 def recent_turns(state):
@@ -335,13 +361,13 @@ def recent_turns(state):
     for turn in reversed(state["turns"][-8:]):
         if turn["thread"] != state["thread"] or not turn.get("scope"):
             break
-        if not turn.get("artifact") and not turn.get("via"):
-            yield turn
+        if turn.get("artifact") or turn.get("via"):
+            break
+        yield turn
 
 
 def named_apps(text):
-    # An address or hostname in a message is data, even if a component names an app.
-    text = re.sub(r"(?:[\w.+%-]+@)?(?:[\w-]+\.)+[a-z]{2,}\b", " ", text)
+    text = routing_text(text)
     keys = {k for k in LABELS if re.search(r"\b" + k + r"\b", text)}
     if "signal" in keys and re.search(r"\b(?:wifi|wi-fi|cell|cellular|radio|traffic|strength|signal processing)\b", text):
         keys.discard("signal")
@@ -377,23 +403,24 @@ def resolve(question, profile, recipes, google, lookup=None, *, now=None, recent
     """Resolve explicit questions first, then bounded model suggestions, always locally."""
     now = now or datetime.now(ZONE)
     previous = recent[0] if recent else {}
-    if CORRECTION.match(question) and previous.get("scope") == "apps" and len(question.split()) <= 6:
+    if CORRECTION.fullmatch(question) and previous.get("scope") == "apps":
         question = previous["user"]
-    elif previous.get("scope") == "apps" and re.match(
-        r"(?i)^(?:please )?(?:add (?:it|that)|put (?:it|that)|use (?:a |an )?\d+)\b", question
+    elif previous.get("scope") == "apps" and re.fullmatch(
+        r"(?i)(?:please )?(?:(?:add|put) (?:it|that)(?: (?:on|in|to) (?:my |the )?calendar)?"
+        r"|use (?:a |an )?\d+[ -](?:min(?:ute)?s?|hours?)(?: (?:margin|buffer))?)[.!?]*", question
     ) and "calendar" in previous.get("appRefs", {}):
         question += " " + previous["user"]
-    text = question.lower()
+    text = routing_text(question)
     request = lookup or {}
     note = NOTE.search(question)
     if re.search(r"\b(don.t|do not|never|delete|remove|cancel)\b", text):
         note = None
-    keys = set(request.get("apps", [])) | named_apps(text)
-    if not keys and (note or FOLLOW.match(text) or "the recipe" in text):
-        if (note or "recipe" in text or re.search(r"\b(ingredients|steps|method)\b", text)) and referenced_recipe(recipes, recent):
+    keys = named_apps(text)
+    if not keys and (note or RECIPE_DETAIL.fullmatch(text) or "the recipe" in text):
+        if referenced_recipe(recipes, recent):
             keys.add("stirberry")
-        else:
-            keys.update(previous.get("appRefs", {}))
+    if not keys:
+        keys = followup_apps(text, previous)
     if not keys and any(r["name"] and r["name"].lower() == text.strip(" .?!") for r in recipes):
         keys.add("stirberry")
     if note and not keys and any(len(words(r["name"]) & words(text)) >= 2 for r in recipes):
@@ -401,10 +428,13 @@ def resolve(question, profile, recipes, google, lookup=None, *, now=None, recent
     if (
         not keys and previous.get("scope") == "apps"
         and re.search(r"\b(recipe|stirberry)\b",previous["user"],re.IGNORECASE)
-        and len(text.split()) <= 10 and matches(recipes, question)
+        and len(text.split()) <= 10 and any(
+            len(words(r["name"]) & words(text)) >= 2 for r in matches(recipes, text)
+        )
     ):
         keys.add("stirberry")
-    if re.search(
+    if (keys or re.search(r"\b(?:apps|connections|capabilities)\b", text)
+        or re.fullmatch(r"what can you (?:do|see|access|use)[?.!]*", text)) and re.search(
         r"\b(?:what can you do|what can you (?:see|access|use)|how (?:can|do) you use|"
         r"capabilities|connected apps|(?:which|what|list|show)\b.*\b(?:apps (?:are|can|do|have)|connections))\b", text
     ):
@@ -445,7 +475,19 @@ def resolve(question, profile, recipes, google, lookup=None, *, now=None, recent
             text,
         )
     ) and not re.search(r"\b(don.t|do not|never|delete|cancel|remove|move)\b", text)
-    if lookup is None and not recipe and not calendar and not keys:
+    if lookup is not None and not (keys or recipe or calendar):
+        # The summary-only path also needs independent evidence for a suggested app.
+        for key, cue in {
+            "shredly": r"my (?:training|workouts?|exercise|fitness)",
+            "quizly": r"my (?:study|flashcard) streak",
+            "bopthere": r"(?:my|our) (?:trips?|flight|travel plans)",
+            "immich": r"(?:my|our) (?:photos|videos|pictures)",
+            "jellyfin": r"(?:my|our) movie library",
+            "folio": r"my (?:books|reading list)",
+        }.items():
+            if key in request.get("apps", []) and re.search(r"\b(?:" + cue + r")\b", text):
+                keys.add(key)
+    if not recipe and not calendar and not keys:
         return None
     if (
         lookup is None

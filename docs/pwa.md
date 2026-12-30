@@ -72,7 +72,8 @@ app summaries and remote responses. Check real devices separately.
   Map Shredly and Quizly by user ID and BopThere by membership username.
   A null entry leaves the service unlinked. Only the mapped aggregates reach
   the web worker. They expire after five minutes. Settings controls which
-  summaries reach the browser and local model. Linked sites keep their own logins.
+  summaries reach the browser. General Chat prompts omit these summaries.
+  Linked sites keep their own logins.
 - The paired Sony remote uses Android TV Remote credentials. Quick launch
   accepts configured packages only. Pins are personal. Requests are shared.
   Find on TV opens the Play Store for on-screen approval. Chat has no remote
@@ -349,8 +350,17 @@ private model reasoning over app results.
 
 Chat resolves straightforward requests locally. For other turns the shared
 instructions in `apps.py` explain the available lookups to the selected model.
-A model can request a bounded lookup in its answer. The web worker resolves
-it with the signed-in member's enabled sources. Results are displayed directly
+A model can request a bounded lookup in its answer. The current request
+must also identify the app or a supported personal topic. App names inside
+email addresses, hostnames and web links do not select an app or specialist.
+Short replies such as “Tell me more” refer to the immediately preceding
+app result. An unrelated question starts fresh. A specific recipe note can
+still refer back to a selected recipe in the active context.
+
+If a suggested lookup has no supporting request, Chat asks the same model
+once for an ordinary answer without app access. A repeated lookup ends in
+a request to rephrase. Direct lookups use the signed-in member's enabled
+sources. Results are displayed directly
 and excluded from subsequent model turns. App content never selects credentials,
 URLs, a shell command or a calendar recipient. Counts and latest-item summaries
 are limited to the fields the summary worker exports.

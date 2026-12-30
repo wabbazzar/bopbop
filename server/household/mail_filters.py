@@ -2,6 +2,11 @@
 
 import re
 
+if __package__:
+    from . import apps as routing
+else:
+    import apps as routing
+
 
 ADDRESS = re.compile(
     r"[A-Za-z0-9_+%-]+(?:\.[A-Za-z0-9_+%-]+)*@"
@@ -46,7 +51,8 @@ def is_mail(question, previous, apps):
         r"(?i)^(?:please )?(?:ask|consult|(?:save|create|add) (?:a )?(?:private )?memo:)", question
     ):
         return False
-    if not MAIL.search(question):
+    text = routing.routing_text(question)
+    if not MAIL.search(text):
         if re.search(r"\bfilter\b", question, re.I) and (
             ADDRESS.search(question) or re.search(r"\bsubject\b", question, re.I)
         ):
@@ -55,10 +61,11 @@ def is_mail(question, previous, apps):
             not apps and FILTER.search(question)
             and re.search(r"\b(?:them|those|these|it|that|the reports)\b", question, re.I)
             and previous.get("scope") and not previous.get("via") and not previous.get("artifact")
-            and (MAIL.search(previous["user"]) or MAIL.search(previous["reply"]))
+            and (MAIL.search(routing.routing_text(previous["user"]))
+                 or MAIL.search(routing.routing_text(previous["reply"])))
         )
     mail_topic = re.search(
-        r"\bdmarc\b|\b(?:e-?mails?|mail)\s+(?:from|about|for)\b", question, re.I
+        r"\bdmarc\b|\b(?:e-?mails?|mail)\s+(?:from|about|for)\b", text, re.I
     )
     if apps - {"gmail"} and not mail_topic and not FILTER.search(question):
         return False

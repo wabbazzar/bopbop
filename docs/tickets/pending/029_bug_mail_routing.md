@@ -1,7 +1,7 @@
 # 029 — Keep mail questions in context and review Gmail filters
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-30 owner reported the erroneous Chat exchange and requested Gmail filter creation
 
@@ -57,3 +57,8 @@ The shared control catalog selected every lane. Verification against
 457753b passed with 412 core tests, 152 household tests, 11 browser unit
 tests, 54 PWA checks and the Terminal fixture. The opt-in live Ollama
 experiment was skipped. No real Gmail or physical device was used.
+
+2026-12-30 · Installed the package from 23aa490. The Google, bridge and
+web services reported active, the served page matched the build and
+installed checksums passed. The member must grant Google filter access
+before saving a rule. No live message or filter was touched.

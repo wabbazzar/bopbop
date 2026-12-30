@@ -131,7 +131,18 @@ class Home(unittest.TestCase):
             payload = send.call_args.args[1]["prompt"]
             self.assertNotIn("first", payload)
             self.assertNotIn("second", payload)
-            self.assertIn("mine", payload)
+            # General Chat sees enabled names only. A direct request still resolves
+            # the authenticated member's data, even with a forged member name.
+            prompt = web.json.loads(payload)
+            self.assertEqual(prompt["name"], "alpha")
+            self.assertIn("bopthere", prompt["apps"]["enabled"])
+            self.assertNotIn("shredly", prompt["apps"]["enabled"])
+            self.assertEqual(prompt["connected_summaries"], {})
+            result = self.call("chat", {"message": "Check BopThere", "name": "beta"}).json
+            self.assertEqual(result["appRefs"], {"bopthere": ""})
+            self.assertIn("mine", result["reply"])
+            self.assertNotIn("other", result["reply"])
+            send.assert_called_once()
         self.call("settings", {"service": "tv", "enabled": False})
         self.assertEqual(self.call("tv", {"action": "status"}).status_code, 403)
         self.login("beta")

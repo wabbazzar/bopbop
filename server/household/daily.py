@@ -4,6 +4,11 @@ import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+if __package__:
+    from . import apps
+else:
+    import apps
+
 ZONE = ZoneInfo("America/Chicago")
 APPS = (
     "stirberry",
@@ -135,7 +140,8 @@ def digest(profile, outing, google, now=None):
 
 
 def direct(q, p):
-    text = q.lower()
+    text = apps.routing_text(q)
+    named = apps.named_apps(text)
     if re.search(
         r"\b(please add|add it|send|delete|download|schedule a|move my|install|remove|book a|cancel)\b",
         text,
@@ -152,7 +158,7 @@ def direct(q, p):
     if (
         re.search(r"\b(latest|last|most recent|newest|recently)\b", text)
         and re.search(r"\b(movies?|films?)\b", text)
-        and ("jellyfin" in text or "added" in text)
+        and ("jellyfin" in named or "added" in text)
     ):
         keys.append("jellyfin")
     for key, pattern in [
@@ -165,7 +171,7 @@ def direct(q, p):
         ("memos", r"how many|count|pinned|last edit"),
         ("signal", r"online|status|connected|last activity|working|running"),
     ]:
-        if key not in keys and key in text and re.search(pattern, text):
+        if key not in keys and key in named and re.search(pattern, text):
             keys.append(key)
     for key in keys:
         parts.append(
@@ -189,7 +195,7 @@ def direct(q, p):
     ):
         parts.extend(brief["day"])
         parts.append(brief["night"])
-    if "gmail" in text and ("unread" in text or "how many" in text):
+    if "gmail" in named and ("unread" in text or "how many" in text):
         n = brief["google"]["mail"]
         parts.append(
             f"{n} unread in your Gmail inbox."
