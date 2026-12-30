@@ -235,6 +235,7 @@ try {
   await p.goto(origin + "/#ticket");
   await click("#auth");
   await expect(p.locator("#list .item")).toHaveCount(2);
+  await expect(p.locator("#terminalHop")).toHaveCount(0);
   const cache = tmp + "/sessions.json";
   const saved = readFileSync(cache, "utf8");
   const cookie = (await p.context().cookies()).find(c => c.name === "__Host-terminal");
@@ -1072,10 +1073,37 @@ try {
   await click("#lock");
   const parent = process.argv[4] + "/app";
   await p.setViewportSize({ width: 390, height: 844 });
+  // Hold the landing before the frame can finish loading, even on slow runners.
+  const pauseHop = await p.addInitScript(() => {
+    addEventListener("animationstart", ({target}) => {
+      if (target.id !== "terminalHop") return;
+      for (const animation of target.getAnimations({subtree: true})) {
+        animation.pause();
+        animation.currentTime = 390;
+      }
+    });
+  });
   await p.goto(parent);
-  await shot("embedstart");
   const inside = p.frameLocator("iframe");
+  const hop = inside.locator("#terminalHop");
+  const landing = () => expect.poll(() => hop.evaluate(el =>
+    el.getAnimations({subtree: true}).filter(a => a.playState === "paused").length
+  )).toBeGreaterThan(1);
+  await expect(hop).toHaveAttribute("aria-hidden", "true");
+  await expect(hop).toHaveCSS("pointer-events", "none");
+  await landing();
+  await hop.locator("img").evaluate(img => img.decode());
+  await expect(hop.locator("img")).toBeInViewport({ratio: 0.95});
+  await shot("embedstart");
+  if (process.env.TEST_SHOTS) {
+    for (const [width, height] of [[320,568], [1350,850], [390,844]]) {
+      await p.setViewportSize({width, height});
+      await expect(hop.locator("img")).toBeInViewport({ratio: 0.95});
+      await shot("terminal-hop-" + width);
+    }
+  }
   await inside.locator("#auth").click();
+  await expect(hop).toHaveCount(0);
   await expect(inside.locator("#list .item")).toHaveCount(2);
   // Simulate an iPhone relaunch with the partitioned cookie intact but
   // third-party localStorage gone. The grant alone cannot unlock Terminal.
@@ -1083,11 +1111,19 @@ try {
   const original = embeddedSession();
   expect(original.login).toBeTruthy();
   await inside.locator("#gate").evaluate(() => delete localStorage.proof);
+  await p.emulateMedia({ reducedMotion: "reduce" });
   await p.goto(parent + "?other");
   await expect(inside.locator("#auth")).toBeVisible();
+  await expect(inside.locator("#gate .back-chat")).toBeVisible();
+  await expect(hop).toHaveCount(0);
   expect(embeddedSession()).toEqual(original);
+  await p.emulateMedia({ reducedMotion: "no-preference" });
   await p.goto(parent);
   await expect(inside.locator("#list .item")).toHaveCount(2);
+  await pauseHop.dispose();
+  await landing();
+  await hop.evaluate(el => el.getAnimations({subtree: true}).forEach(a => a.play()));
+  await expect(hop).toHaveCount(0);
   expect(embeddedSession().expires).toBe(original.expires);
   expect(embeddedSession().at).toBe(original.at);
   expect(embeddedSession().proof).not.toBe(original.proof);
@@ -1191,6 +1227,7 @@ try {
   });
   await expect(inside.getByRole("heading", {name:"Terminal heat map"})).toBeVisible();
   await expect(inside.locator(".hm-keys")).toBeVisible();
+  await expect(hop).toHaveCount(0);
   expect(privateRequests).not.toContain("/ticket");
   expect(privateRequests).not.toContain("/roster");
   await shot("heat-screen");
@@ -1201,6 +1238,7 @@ try {
     frame.src = frame.src.replace("?usage=1", "?artifacts=1");
   });
   await expect(inside.locator(".artifact-library")).toBeVisible();
+  await expect(hop).toHaveCount(0);
   await expect(inside.getByText("public.txt", { exact: true })).toBeVisible();
   await inside.getByText("Quarterly report.txt", { exact: true }).click();
   expect(await p.evaluate(() => window.chosen)).toBeUndefined();

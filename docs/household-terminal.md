@@ -9,6 +9,10 @@ privileges. Its service must stay off the public origin.
 
 ## Operation
 
+When you open Terminal from Chat, BopBop bounces on the prompt cursor
+while the pane connects. Tap or type to skip the animation. It stays off
+with reduced motion, in standalone tabs, in Artifacts and in heat maps.
+
 Open the shortcut within the owner account on a connected Tailscale device.
 By default, choose Unlock with passkey and register the owner passkey within
 90 seconds of launch. Reopen the shortcut if the first launch expired.

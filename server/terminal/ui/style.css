@@ -841,3 +841,92 @@ textarea::placeholder {
   border-radius: 16px;
   z-index: 7;
 }
+
+/* BopBop lands on the prompt's cursor as Chat reveals the Terminal frame. */
+#terminalHop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  user-select: none;
+  display: grid;
+  place-items: center;
+  font-size: clamp(64px, 22vmin, 106px);
+  background: radial-gradient(ellipse 4em 3em at 52% 48%, #383367, var(--bg));
+  --hop: 900ms;
+  animation: hop-reveal var(--hop) ease-out both;
+}
+.hop-prompt {
+  position: relative;
+  width: 1.74em;
+  height: 1em;
+  color: var(--accent);
+}
+.hop-prompt svg {
+  position: absolute;
+  bottom: 0;
+  width: .48em;
+  animation: hop-prompt var(--hop) ease-out both;
+}
+.hop-prompt img {
+  position: absolute;
+  width: 1em;
+  right: 0;
+  bottom: .07em;
+  transform-origin: 50% 93%;
+  animation: hop-bounce var(--hop) both;
+}
+.hop-cursor {
+  position: absolute;
+  inset: auto 0 0 auto;
+  width: 1em;
+  height: .12em;
+  border-radius: .08em;
+  background: var(--ok);
+  box-shadow: 0 0 .25em #74e4bc88;
+  animation: hop-cursor var(--hop) ease-in-out both;
+}
+.hop-stars {
+  position: absolute;
+  bottom: .2em;
+  right: .5em;
+}
+.hop-stars i {
+  position: absolute;
+  font: normal .22em/1 system-ui, sans-serif;
+  color: #ffb950;
+  animation: hop-star var(--hop) ease-out both;
+}
+.hop-stars i:nth-child(1) { --x: -4.4em; --y: -5em; }
+.hop-stars i:nth-child(2) { --x: 1.5em; --y: -6.4em; color: var(--ink); }
+.hop-stars i:nth-child(3) { --x: 4em; --y: -3em; color: #ff9fc3; }
+.hop-stars i:nth-child(4) { --x: 3em; --y: 1em; }
+@keyframes hop-reveal {
+  0%, 67% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes hop-prompt {
+  0% { transform: translateX(-80%) scale(.4); opacity: 0; }
+  22%, 65% { transform: none; opacity: 1; }
+  83%, 100% { transform: translateX(65%); }
+}
+@keyframes hop-bounce {
+  0% { transform: translate(-1.25em,-1.2em) rotate(-28deg) scale(.55); animation-timing-function: ease-in; }
+  26% { transform: translateY(.05em) scale(.92,1.08); }
+  34% { transform: translateY(.17em) scale(1.2,.69); animation-timing-function: ease-out; }
+  54% { transform: translateY(-.34em) rotate(9deg) scale(.98,1.03); animation-timing-function: ease-in; }
+  70% { transform: scale(1.04,.91); }
+  78%, 100% { transform: translateY(.04em) scale(.2,0); }
+}
+@keyframes hop-cursor {
+  0% { transform: scaleX(.15); }
+  23%, 47%, 70% { transform: none; }
+  34% { transform: translateY(130%) scaleX(1.18); }
+  83%, 100% { transform: scaleX(1.35); }
+}
+@keyframes hop-star {
+  0%, 32% { opacity: 0; transform: scale(0); }
+  52% { opacity: 1; }
+  62% { transform: translate(var(--x),var(--y)) rotate(30deg); }
+  87%, 100% { transform: translate(var(--x),var(--y)) scale(.1) rotate(60deg); opacity: 0; }
+}

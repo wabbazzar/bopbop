@@ -1,6 +1,36 @@
 import art from "../../../assets/pearl/art/pearl.svg";
 import tracks from "../../../assets/pearl/motion.json";
 
+export function playTerminalHop() {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  if (reduced.matches || document.hidden) return;
+  const scene = document.createElement("div");
+  scene.id = "terminalHop";
+  scene.setAttribute("aria-hidden", "true");
+  scene.innerHTML = `
+    <div class="hop-prompt">
+      <svg viewBox="0 0 48 80" fill="none" stroke="currentColor" stroke-width="11"
+        stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l32 32L8 72"/></svg>
+      <img src="/bopbop.svg" alt="">
+      <span class="hop-cursor"></span>
+      <span class="hop-stars"><i>✦</i><i>✧</i><i>✦</i><i>✦</i></span>
+    </div>`;
+  document.body.append(scene);
+  const events = new AbortController();
+  const options = { capture: true, signal: events.signal };
+  function dismiss() {
+    events.abort();
+    scene.remove();
+  }
+  // The underlying pane is live throughout. The first input goes straight to it.
+  window.addEventListener("pointerdown", dismiss, options);
+  window.addEventListener("keydown", dismiss, options);
+  reduced.addEventListener("change", dismiss, options);
+  scene.onanimationend = (event) => {
+    if (event.target === scene) dismiss();
+  };
+}
+
 export function setupSplash(phone) {
   const scene = document.querySelector("#empty");
   const bop = scene.querySelector("#bop");
