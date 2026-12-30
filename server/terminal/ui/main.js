@@ -10,7 +10,7 @@ import "./style.css";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { touchSelection } from "./selection.js";
 import { setupLinks } from "./links.js";
-import { playTerminalHop, setupSplash } from "./splash.js";
+import { setupSplash } from "./splash.js";
 import { localStore, showLibrary, chatStore } from "../../../src/lib/artifacts";
 import { setTabBusy } from "../../../src/lib/favicon";
 
@@ -77,8 +77,6 @@ if (embedded) {
       if (libraryOnly) browse();
     }
     if (event.source === parent && event.data === "watch-activity") {
-      // Chat has made the frame visible. A reload has no launch fragment.
-      if (!activityOrigin && launch && !heatOnly && !libraryOnly) playTerminalHop();
       activityOrigin = event.origin;
       if (!libraryOnly && !heatOnly) {
         for (const back of document.querySelectorAll(".back-chat")) {
@@ -92,6 +90,15 @@ if (embedded) {
       showActivity();
     }
   });
+  // Start only when a Back button becomes visible, even after a slow unlock.
+  if (launch && !heatOnly && !libraryOnly && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    main.classList.add("greeting");
+    function settled(event) {
+      if (event.animationName === "hello") main.classList.remove("greeting");
+    }
+    main.addEventListener("animationend", settled);
+    main.addEventListener("animationcancel", settled);
+  }
   document.documentElement.classList.add("embedded");
   parent.postMessage("terminal-ready", "*");
 }

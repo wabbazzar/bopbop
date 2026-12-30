@@ -1,33 +1,24 @@
-# 028 — BopBop jumps into Terminal
+# 028 — A quiet greeting when entering Terminal
 
 Status: Verified
-Deployment: Deployed
+Deployment: Pending
 Acceptance: Pending
 Approval: 2026-12-29 owner requested a fun transition from the web app to Terminal
 
 ## Outcome
 
-Make the switch from Chat to Terminal feel like BopBop hopping into the
-prompt. At db211ca the web app reveals the frame and replies to
-terminal-ready with watch-activity in src/household/+page.svelte.
-Use the existing parent handshake in server/terminal/ui/main.js to play
-once on entry with a launch grant. Keep other frames and standalone starts
-unchanged. Preserve authentication and the existing fallback.
-
-Reuse the local BopBop icon, a lavender chevron (#b6adff), a mint cursor
-(#74e4bc) and gold sparks (#ffb950) against midnight (#101225). Let the
-cursor spring under the landing and release the character into the terminal.
-One brief wordless flourish. Never block a click, focus or typed character.
-Respect reduced motion. No new service, dependency or outside assets.
+The first entrance started late and cut off while the operator was trying
+to use Terminal. Replace the full-screen bounce with a small greeting
+in the existing Back to BopBop button. Leave the face in place. No timer
+should cover the workspace, delay input or dismiss the greeting on touch.
+Keep standalone and other private views unchanged.
 
 ## Verification
 
-One slice (2 points). Delegation: subagent for the built frame regression.
-Check a real embedded launch, first interaction, cleanup and reduced motion,
-plus standalone and heat map exclusions. Inspect desktop and phone renders.
-Run python3 scripts/verify.py --base db211ca for the Terminal gate, then
-prepare, activate and verify the release. Roll back to 08724a3 with the
-release helper if needed.
+Check fast and delayed embedded launches, reduced motion and the 320px,
+390px and desktop layouts. Check compressed CSS and JS against the
+original files. Run the Terminal gate against 90b77ac. Verify the live
+release and compressed responses. Rollback target c85006a.
 
 ## Ledger
 
@@ -49,3 +40,22 @@ Ollama experiment was skipped.
 
 Activated c85006a. The packaged fixture and live HTTPS comparison passed.
 The rollback release is 08724a3. Chat and its worker stayed unchanged.
+
+2026-12-29 · Owner feedback supersedes the initial design. The 900ms
+overlay ran after the frame handshake and was removed on the first
+interaction. The live script transferred 713296 bytes without compression.
+Rework the entrance in the existing ticket and keep the old ledger above
+as release history.
+
+The revised greeting uses a 24px icon that moves two pixels in the
+existing Back button and settles over 1.5 seconds. The first compression
+check failed on the original bundle with identity instead of Brotli.
+The revised fixture compared decoded Brotli, gzip and uncompressed
+responses against the built JS and CSS. A first layout check assumed
+Sessions was always open. The corrected check covers both the restored
+pane and Sessions, including Lock at 320px. Inspected 320px, 390px
+and desktop renders. Tested a delayed entry, automatic restoration,
+the visible animation, final static icon and reduced motion.
+
+The Terminal gate passed 412 core tests, 29 subtests, 11 JS tests and
+the real tmux fixture. The opt-in live Ollama trial was skipped.

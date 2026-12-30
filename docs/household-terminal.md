@@ -9,9 +9,9 @@ privileges. Its service must stay off the public origin.
 
 ## Operation
 
-When you open Terminal from Chat, BopBop bounces on the prompt cursor
-while the pane connects. Tap or type to skip the animation. It stays off
-with reduced motion, in standalone tabs, in Artifacts and in heat maps.
+When you open Terminal from Chat, BopBop gives a small nod in the back
+button and stays there. The session list and pane are usable immediately.
+Reduced motion keeps the icon still.
 
 Open the shortcut within the owner account on a connected Tailscale device.
 By default, choose Unlock with passkey and register the owner passkey within
@@ -211,7 +211,9 @@ For an existing installation use the [isolated release procedure](development.md
 It builds a specific commit, runs the disposable fixture and switches the
 service and session registry together. Rebuilding in a development checkout
 does not update an isolated installation. The steps below describe initial
-setup and the requirements for the build and service.
+setup and the requirements for the build and service. Keep the generated
+`.br` and `.gz` files beside the main script and stylesheet so the server
+can send smaller downloads to browsers that accept compression.
 
 1. Run `npm ci` at the repository root for shared previews. Terminal needs
    Python 3.14 or later for partitioned cookies in the embedded view. In

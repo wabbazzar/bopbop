@@ -12,6 +12,19 @@ try {
     hasTouch: true,
   });
   p.setDefaultTimeout(6500);
+  // Verify that both wire formats decode to the exact built assets.
+  for (const ext of ["js", "css"]) {
+    const bytes = readFileSync("build/main." + ext);
+    for (const encoding of ["br", "gzip", "identity"]) {
+      const res = await p.request.get(origin + "/app." + ext, {
+        headers: { "Accept-Encoding": encoding },
+      });
+      expect(res.headers()["content-encoding"] ?? "identity").toBe(encoding);
+      expect((await res.body()).equals(bytes)).toBe(true);
+      if (encoding !== "identity")
+        expect(Number(res.headers()["content-length"])).toBeLessThan(bytes.length / 2);
+    }
+  }
   const errors = [];
   const observeErrors = page => page.on("pageerror", e => errors.push(e.message));
   observeErrors(p);
@@ -1073,38 +1086,48 @@ try {
   await click("#lock");
   const parent = process.argv[4] + "/app";
   await p.setViewportSize({ width: 390, height: 844 });
-  // Hold the landing before the frame can finish loading, even on slow runners.
-  const pauseHop = await p.addInitScript(() => {
-    addEventListener("animationstart", ({target}) => {
-      if (target.id !== "terminalHop") return;
-      for (const animation of target.getAnimations({subtree: true})) {
-        animation.pause();
-        animation.currentTime = 390;
-      }
+  // A slow connection must never spend the greeting behind the unlock screen.
+  const watchGreeting = await p.addInitScript(() => {
+    window.greetings = [];
+    addEventListener("animationstart", e => {
+      if (e.target.matches("main .back-chat img")) window.greetings.push(e.animationName);
     });
   });
+  let continueEntry;
+  const held = new Promise(resolve => { continueEntry = resolve; });
+  await p.route(origin + "/entry", async route => {
+    await held;
+    await route.continue();
+  }, { times: 1 });
   await p.goto(parent);
   const inside = p.frameLocator("iframe");
-  const hop = inside.locator("#terminalHop");
-  const landing = () => expect.poll(() => hop.evaluate(el =>
-    el.getAnimations({subtree: true}).filter(a => a.playState === "paused").length
-  )).toBeGreaterThan(1);
-  await expect(hop).toHaveAttribute("aria-hidden", "true");
-  await expect(hop).toHaveCSS("pointer-events", "none");
-  await landing();
-  await hop.locator("img").evaluate(img => img.decode());
-  await expect(hop.locator("img")).toBeInViewport({ratio: 0.95});
-  await shot("embedstart");
-  if (process.env.TEST_SHOTS) {
-    for (const [width, height] of [[320,568], [1350,850], [390,844]]) {
-      await p.setViewportSize({width, height});
-      await expect(hop.locator("img")).toBeInViewport({ratio: 0.95});
-      await shot("terminal-hop-" + width);
+  const backIcon = inside.locator("main .back-chat img:visible");
+  const noCover = () => expect(inside.locator("#terminalHop")).toHaveCount(0);
+  await expect(inside.locator("#gate .back-chat")).toBeVisible();
+  await noCover();
+  await expect(backIcon).toHaveCount(0);
+  continueEntry();
+  await inside.locator("#auth").click();
+  await expect(inside.locator("#list .item")).toHaveCount(2);
+  await expect(backIcon).toHaveCount(1);
+  await expect(backIcon).toHaveCSS("pointer-events", "none");
+  await expect(backIcon).toHaveAttribute("alt", "");
+  await backIcon.evaluate(img => img.decode());
+  await expect.poll(() => backIcon.evaluate(() => window.greetings)).toEqual(["hello"]);
+  for (const [width, height] of [[320,568], [1350,850], [390,844]]) {
+    await p.setViewportSize({width, height});
+    await expect(backIcon).toBeInViewport({ratio: 0.95});
+    expect(await backIcon.evaluate(img => img.offsetWidth)).toBeLessThanOrEqual(26);
+    const inSession = await inside.locator("#desk").isVisible();
+    await expect(inside.locator(inSession ? "#detach" : "#lock")).toBeInViewport({ratio: 0.95});
+    await shot("terminal-entry-" + width);
+    if (width === 320) {
+      if (inSession) await inside.locator("#menu").click();
+      await expect(inside.locator("#lock")).toBeInViewport({ratio: 0.95});
+      await expect(backIcon).toBeInViewport({ratio: 0.95});
+      await shot("terminal-sessions-320");
     }
   }
-  await inside.locator("#auth").click();
-  await expect(hop).toHaveCount(0);
-  await expect(inside.locator("#list .item")).toHaveCount(2);
   // Simulate an iPhone relaunch with the partitioned cookie intact but
   // third-party localStorage gone. The grant alone cannot unlock Terminal.
   const embeddedSession = () => Object.values(JSON.parse(readFileSync(cache, "utf8")).sessions)[0];
@@ -1115,15 +1138,19 @@ try {
   await p.goto(parent + "?other");
   await expect(inside.locator("#auth")).toBeVisible();
   await expect(inside.locator("#gate .back-chat")).toBeVisible();
-  await expect(hop).toHaveCount(0);
+  await noCover();
+  await expect(inside.locator("main")).not.toHaveClass(/greeting/);
   expect(embeddedSession()).toEqual(original);
   await p.emulateMedia({ reducedMotion: "no-preference" });
   await p.goto(parent);
   await expect(inside.locator("#list .item")).toHaveCount(2);
-  await pauseHop.dispose();
-  await landing();
-  await hop.evaluate(el => el.getAnimations({subtree: true}).forEach(a => a.play()));
-  await expect(hop).toHaveCount(0);
+  await noCover();
+  // Allow the subtle motion to finish. The character stays in the button.
+  await expect(backIcon).toBeVisible();
+  await expect.poll(() => backIcon.evaluate(() => window.greetings)).toEqual(["hello"]);
+  await expect(inside.locator("main")).not.toHaveClass(/greeting/);
+  await watchGreeting.dispose();
+  await expect(backIcon).toBeVisible();
   expect(embeddedSession().expires).toBe(original.expires);
   expect(embeddedSession().at).toBe(original.at);
   expect(embeddedSession().proof).not.toBe(original.proof);
@@ -1227,7 +1254,8 @@ try {
   });
   await expect(inside.getByRole("heading", {name:"Terminal heat map"})).toBeVisible();
   await expect(inside.locator(".hm-keys")).toBeVisible();
-  await expect(hop).toHaveCount(0);
+  await noCover();
+  await expect(inside.locator("main")).not.toHaveClass(/greeting/);
   expect(privateRequests).not.toContain("/ticket");
   expect(privateRequests).not.toContain("/roster");
   await shot("heat-screen");
@@ -1238,7 +1266,8 @@ try {
     frame.src = frame.src.replace("?usage=1", "?artifacts=1");
   });
   await expect(inside.locator(".artifact-library")).toBeVisible();
-  await expect(hop).toHaveCount(0);
+  await noCover();
+  await expect(inside.locator("main")).not.toHaveClass(/greeting/);
   await expect(inside.getByText("public.txt", { exact: true })).toBeVisible();
   await inside.getByText("Quarterly report.txt", { exact: true }).click();
   expect(await p.evaluate(() => window.chosen)).toBeUndefined();

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild ui/main.js --bundle --loader:.svg=text --outdir=build --minify --target=safari16 && node ../../scripts/pdf-assets.mjs build"
+    "build": "node build.mjs"
   },
   "dependencies": {
     "@simplewebauthn/browser": "14.2.0",
