@@ -157,11 +157,20 @@ dialog textarea.sample{display:block;width:100%;padding:10px;min-height:100px;bo
 .private-console iframe{visibility:hidden;width:100%;height:0;min-height:0;border:0;display:block}
 .private-console iframe.ready{visibility:visible;flex:1}
 .console-message a{color:#b6adff}
+/* Give Terminal its final viewport before it measures the pane. The loader and
+   frame share the same safe-area bounds throughout the handoff. */
+.terminal-entry{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr)}
+.terminal-entry .console-nav{grid-area:1/1}
+.terminal-entry .console-message{grid-area:2/1}
+.terminal-entry iframe{grid-area:1/1/-1/-1;min-width:0;height:100%;visibility:visible}
+.terminal-entry iframe:not(.ready){opacity:0;pointer-events:none}
 @media(prefers-reduced-motion:no-preference){
+  @keyframes terminal-dim{from{background-color:#10122500}}
   @keyframes terminal-fade{from{opacity:0}to{opacity:1}}
-  .terminal-entry{animation:terminal-fade 230ms ease}
+  .terminal-entry{animation:terminal-dim 560ms ease-in-out}
+  .terminal-entry iframe.ready{animation:terminal-fade 300ms ease-in-out}
   .terminal-entry .console-nav,.terminal-entry .console-message{
-    animation:terminal-fade 150ms ease-out 230ms backwards
+    animation:terminal-fade 160ms ease-out 360ms backwards
   }
   .terminal-entry .console-nav:focus-within{opacity:1!important}
 }

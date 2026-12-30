@@ -9,9 +9,10 @@ privileges. Its service must stay off the public origin.
 
 ## Operation
 
-When you open Terminal, Chat fades into the dark workspace. Back cancels
-the launch even while the connection is starting. The session list and
-pane are usable as soon as they appear. Reduced motion skips both fades.
+When you open Terminal, Chat dims while it connects. The workspace or
+unlock prompt fades in over the previous screen. Back cancels the launch
+even while the connection is starting. The session list and pane are
+usable as soon as they appear. Reduced motion skips the fades.
 
 Open the shortcut within the owner account on a connected Tailscale device.
 By default, choose Unlock with passkey and register the owner passkey within
@@ -276,9 +277,11 @@ An expired WebSocket ticket triggers a new handshake.
 A browser without embedded authentication can open the standalone terminal
 from the unlock screen. Allow access to the local network when prompted.
 
-Opening Terminal from Chat brings the workspace into view with a short
-fade and an eight-pixel rise. The motion starts when the workspace is
-visible and respects reduced motion. Input never waits for the effect.
+Chat sizes the frame before Terminal measures the pane. The embedded
+Terminal sends its ready signal when the session list, login prompt or
+error is available. Chat crossfades the frame over its loading controls
+for 300ms. A restored pane fades in on the first burst of terminal
+output, even when it arrives later. Input never waits for the effect.
 
 The disposable fixture exercises a separate parent site, passkey unlock,
 session restoration and revocation, the dedicated heat map, a shared

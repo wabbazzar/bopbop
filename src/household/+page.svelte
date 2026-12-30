@@ -2,6 +2,7 @@
   import { trackUsage } from '../lib/usage';
   import { setTabBusy } from '../lib/favicon';
   import { onMount, tick } from 'svelte';
+  import { fade } from 'svelte/transition';
   import Character from '../lib/components/Character.svelte';
   import { EmoteStripper, type EmoteName } from '../lib/emote';
   import { renderMarkdown } from '../lib/markdown';
@@ -96,6 +97,11 @@
   let terminalWait=$state(false),terminalBusy=$state(false);
   let openingTerminal=$state<AbortController>();
   let showConsole=$derived(!!openingTerminal || !!terminalUrl);
+  // Svelte keeps outgoing controls mounted and inert while the iframe fades in.
+  function dismissLoader(node:HTMLElement){
+    const animate=privateView==='terminal' && matchMedia('(prefers-reduced-motion: no-preference)').matches;
+    return fade(node,{duration:animate?300:0});
+  }
   $effect(()=>setTabBusy(thinking || terminalBusy));
   $effect(()=>{
     if(!terminalUrl)return;
@@ -936,14 +942,14 @@
 {#if showConsole}
   <section class={['private-console',{'terminal-entry':privateView==='terminal'}]} aria-label="Private terminal" style:height={frame.height?frame.height+'px':'100dvh'} style:top={frame.top+'px'}>
     {#if privateView!=='terminal' || !terminalReady}
-    <div class="console-nav">
+    <div class="console-nav" out:dismissLoader>
       <button data-use="nav.back" onclick={()=>closeTerminal()}>{@render icon('M15 5l-7 7 7 7')} {privateView==='usage'?'Settings':'BopBop'}</button>
       <span>{privateView==='usage'?'Terminal heat map':privateView==='artifacts'?'Private artifacts':'Private terminal'}</span>
       {#if privateView==='artifacts'}<button data-use="nav.files" onclick={()=>{closeTerminal();artifacts()}}>Chat files</button>{/if}
     </div>
     {/if}
     {#if !terminalReady}
-      <div class="console-message" role="status">
+      <div class="console-message" role="status" out:dismissLoader>
         {#if terminalWait}
           <p>Check Tailscale and allow local network access if your browser asks.</p>
           <button data-use="nav.retry" disabled={working} onclick={()=>terminal(privateView)}>Retry</button>
@@ -952,7 +958,7 @@
       </div>
     {/if}
     {#if terminalUrl}
-    <iframe bind:this={terminalFrame} class={{ready:terminalReady}} title="BopBop Terminal" src={terminalUrl}
+    <iframe bind:this={terminalFrame} class={{ready:terminalReady}} inert={!terminalReady} title="BopBop Terminal" src={terminalUrl}
       allow="publickey-credentials-get; publickey-credentials-create; clipboard-read; clipboard-write; local-network; local-network-access"
       referrerpolicy="no-referrer"></iframe>
     {/if}

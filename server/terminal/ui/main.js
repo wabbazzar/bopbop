@@ -26,6 +26,7 @@ const embedded = window.top !== window;
 let activityOrigin, chatFiles, library;
 const heatOnly = new URLSearchParams(location.search).has("usage");
 const libraryOnly = !heatOnly && new URLSearchParams(location.search).has("artifacts");
+const fromChat = embedded && !!launch && !heatOnly && !libraryOnly;
 const files = localStore(
   "/artifacts",
   () => ({ "X-Device": localStorage.proof || "" }),
@@ -91,20 +92,8 @@ if (embedded) {
       showActivity();
     }
   });
-  // Start the entrance on the first visible workspace, even after a slow unlock.
-  if (launch && !heatOnly && !libraryOnly && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    document.documentElement.classList.add("entering");
-    function settled(event) {
-      if (event.target !== main || event.animationName !== "workspace-in") return;
-      document.documentElement.classList.remove("entering");
-      main.removeEventListener("animationend", settled);
-      main.removeEventListener("animationcancel", settled);
-    }
-    main.addEventListener("animationend", settled);
-    main.addEventListener("animationcancel", settled);
-  }
   document.documentElement.classList.add("embedded");
-  parent.postMessage("terminal-ready", "*");
+  if (!fromChat) parent.postMessage("terminal-ready", "*");
 }
 history.replaceState(null, "", location.pathname + location.search);
 const view = (sessionStorage.view ||= crypto.randomUUID());
@@ -157,6 +146,7 @@ let retrySession = false;
 let household = "";
 function gate() {
   retrySession = false;
+  if (fromChat) $("#gate").classList.add("unlock");
   $("#auth").textContent = "Unlock with passkey";
   tracking?.stop();
   tracking = undefined;
@@ -377,7 +367,7 @@ async function open() {
       return;
     }
     splash("idle");
-    if (rows.some((r) => r.id === localStorage.last)) select(localStorage.last);
+    if (rows.some((r) => r.id === localStorage.last)) select(localStorage.last, false, fromChat);
     else {
       main.classList.remove("closed");
       delete localStorage.last;
@@ -748,7 +738,7 @@ function updateSwap() {
   button.setAttribute("aria-label", button.title);
   button.onclick = target?.open ?? null;
 }
-async function select(id, swiping = false) {
+async function select(id, swiping = false, restoring = false) {
   const r = rows.find((r) => r.id === id);
   if (!r) return;
   if (id !== current) {
@@ -775,7 +765,7 @@ async function select(id, swiping = false) {
   splash(null);
   screen.hidden = $("#actions").hidden = false;
   render();
-  if (!live) connect();
+  if (!live) connect(false, restoring);
   else resize();
 }
 function retryLater() {
@@ -985,7 +975,7 @@ function bindTerminalInput(terminal) {
   });
 }
 let inserting = false;
-async function connect(takeover = false) {
+async function connect(takeover = false, restoring = false) {
   shutdown();
   if (!current || main.hidden || document.hidden) return;
   const round = generation;
@@ -1036,6 +1026,11 @@ async function connect(takeover = false) {
       if (round !== generation) return;
       lastSeen = Date.now();
       if (typeof e.data !== "string") {
+        // A restored PTY may paint well after the host finished its fade.
+        if (restoring) {
+          restoring = false;
+          term.element.classList.add("restored");
+        }
         term.write(new Uint8Array(e.data));
         return;
       }
@@ -1590,4 +1585,8 @@ header.ontouchend = (e) => {
     neighbor(dx < 0 ? 1 : -1)?.open();
   }
 };
-open();
+// Chat keeps its loading state until the frame can show the workspace,
+// an actionable login prompt or an error. Never wait on the pane stream.
+open().then(() => {
+  if (fromChat) parent.postMessage("terminal-ready", "*");
+});

@@ -1132,11 +1132,25 @@ try {
   await click("#lock");
   const parent = process.argv[4] + "/app";
   await p.setViewportSize({ width: 390, height: 844 });
-  // A slow connection must never spend the workspace entrance behind the unlock screen.
+  // The host crossfades only a usable workspace or an actual unlock prompt.
   const watchEntrance = await p.addInitScript(() => {
     window.entrances = [];
+    window.signals = 0;
+    addEventListener("message", e => {
+      if (e.data === "terminal-ready") window.signals++;
+    });
     addEventListener("animationstart", e => {
-      if (e.target.matches("main")) window.entrances.push(e.animationName);
+      if (e.target.matches("main, #terminal .xterm")) {
+        window.entrances.push(e.animationName);
+        if (e.target.matches(".xterm")) {
+          const sample = () => {
+            const alpha = +getComputedStyle(e.target).opacity;
+            if (alpha > 0 && alpha < 1) window.blended = true;
+            else if (alpha === 0) requestAnimationFrame(sample);
+          };
+          requestAnimationFrame(sample);
+        }
+      }
     });
   });
   let continueEntry;
@@ -1149,19 +1163,22 @@ try {
   const inside = p.frameLocator("iframe");
   const backIcon = inside.locator("main .back-chat img:visible");
   const noCover = () => expect(inside.locator("#terminalHop")).toHaveCount(0);
-  await expect(inside.locator("#gate .back-chat")).toBeVisible();
+  await expect(inside.locator("#guide")).toContainText("Checking");
+  expect(await p.evaluate(() => window.signals)).toBe(0);
   await noCover();
   await expect(backIcon).toHaveCount(0);
   await expect(inside.locator("#gate")).toHaveCSS("opacity", "1");
   expect(await inside.locator("main").evaluate(() => window.entrances)).toEqual([]);
   continueEntry();
+  await expect(inside.locator("#gate .back-chat")).toBeVisible();
+  expect(await p.evaluate(() => window.signals)).toBe(1);
   await inside.locator("#auth").click();
   await expect(inside.locator("#list .item")).toHaveCount(2);
   await expect(backIcon).toHaveCount(1);
   await expect(backIcon).toHaveCSS("pointer-events", "none");
   await expect(backIcon).toHaveAttribute("alt", "");
   await backIcon.evaluate(img => img.decode());
-  await expect.poll(() => backIcon.evaluate(() => window.entrances)).toEqual(["workspace-in"]);
+  await expect.poll(() => backIcon.evaluate(() => window.entrances)).toContain("workspace-in");
   for (const [width, height] of [[320,568], [1350,850], [390,844]]) {
     await p.setViewportSize({width, height});
     await expect(backIcon).toBeInViewport({ratio: 0.95});
@@ -1187,17 +1204,30 @@ try {
   await expect(inside.locator("#auth")).toBeVisible();
   await expect(inside.locator("#gate .back-chat")).toBeVisible();
   await noCover();
-  await expect(inside.locator("html")).not.toHaveClass(/entering/);
+  expect(await inside.locator("#gate").evaluate(el => el.getAnimations().length)).toBe(0);
   expect(embeddedSession()).toEqual(original);
   await p.emulateMedia({ reducedMotion: "no-preference" });
+  let releaseTicket;
+  const blocked = new Promise(resolve => { releaseTicket = resolve; });
+  await p.route(origin + "/ticket", async route => {
+    await blocked;
+    await route.continue();
+  }, { times: 1 });
   await p.goto(parent);
   await expect(inside.locator("#list .item")).toHaveCount(2);
   await noCover();
-  // Allow the subtle motion to finish. The character stays in the button.
+  // Hold the stream past the host fade. Late text gets its own first paint,
+  // without replaying the workspace entrance or blocking the controls.
   await expect(backIcon).toBeVisible();
-  await expect.poll(() => backIcon.evaluate(() => window.entrances)).toEqual(["workspace-in"]);
-  await expect(inside.locator("html")).not.toHaveClass(/entering/);
-  await watchEntrance.dispose();
+  await expect(inside.locator("#state")).toContainText("Attaching");
+  await p.waitForTimeout(400);
+  expect(await p.evaluate(() => window.signals)).toBe(1);
+  expect(await backIcon.evaluate(() => window.entrances)).toEqual([]);
+  releaseTicket();
+  await expect(inside.locator("#state")).toContainText("Live");
+  await expect.poll(() => backIcon.evaluate(() => window.blended)).toBe(true);
+  await expect(inside.locator("#terminal .xterm")).toHaveCSS("opacity", "1");
+  expect(await backIcon.evaluate(() => window.entrances)).toEqual(["pane-in"]);
   await expect(backIcon).toBeVisible();
   expect(embeddedSession().expires).toBe(original.expires);
   expect(embeddedSession().at).toBe(original.at);
@@ -1303,7 +1333,7 @@ try {
   await expect(inside.getByRole("heading", {name:"Terminal heat map"})).toBeVisible();
   await expect(inside.locator(".hm-keys")).toBeVisible();
   await noCover();
-  await expect(inside.locator("html")).not.toHaveClass(/entering/);
+  expect(await inside.locator("main").evaluate(() => window.entrances)).toEqual([]);
   expect(privateRequests).not.toContain("/ticket");
   expect(privateRequests).not.toContain("/roster");
   await shot("heat-screen");
@@ -1315,7 +1345,8 @@ try {
   });
   await expect(inside.locator(".artifact-library")).toBeVisible();
   await noCover();
-  await expect(inside.locator("html")).not.toHaveClass(/entering/);
+  expect(await inside.locator("main").evaluate(() => window.entrances)).toEqual([]);
+  await watchEntrance.dispose();
   await expect(inside.getByText("public.txt", { exact: true })).toBeVisible();
   await inside.getByText("Quarterly report.txt", { exact: true }).click();
   expect(await p.evaluate(() => window.chosen)).toBeUndefined();

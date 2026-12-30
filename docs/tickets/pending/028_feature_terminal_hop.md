@@ -1,7 +1,7 @@
 # 028 — A smooth transition into Terminal
 
-Status: Verified
-Deployment: Deployed
+Status: In progress
+Deployment: Pending
 Acceptance: Pending
 Approval: 2026-12-29 owner requested a fun transition from the web app to Terminal
 
@@ -81,3 +81,31 @@ initial heat map visibility before browser automation scrolls the dialog.
 loaded the built web client and installed Terminal bundle together with
 a simulated session list in Chromium and phone-sized WebKit. Both fades,
 the visible workspace and Back passed. Device acceptance is pending.
+
+2026-12-30 · Reopened after the owner saw a fade followed by a hard cut.
+At c7b93e7, delaying the frame 550ms and entry 400ms made both Chromium
+and WebKit switch the visible loading message and frame from (1, 0)
+to (0, 1) in one frame. The clients shared a boot signal since 5168a61.
+The two animations added in 68f8a7b and c791c82 left that swap intact.
+A delayed stream painted text after the workspace animation had ended.
+Checking animation names alone missed both cases.
+
+Builder: one subagent for the host and its test, inline for the Terminal
+handshake and real tmux verification. Crossfade the full-size frame when
+the workspace or unlock prompt is available. Check intermediate opacity,
+initial pane output, delayed entry, Back, reduced motion and private views.
+Run both gates against c7b93e7. Keep the prior builds available for rollback.
+
+Both new regressions failed on the old build. The host provided a
+zero-height frame in an 850px viewport and Terminal signalled ready
+while entry was still blocked. The revised frame has its final size
+during startup. With an artificial connection delay the first blended
+frame had 0.6% opacity in Chromium and 1.1% in WebKit. With a separate
+600ms stream delay, both browsers showed progressively brighter pane
+text. Fast launches, cancellation, failure, Back and reduced motion
+passed in the packaged browser fixture.
+
+An extra local fixture encountered a 409 creating a disposable tmux
+session. The clean Terminal gate passed session creation and the new
+delayed stream test along with 412 core tests, 29 subtests and 11 JS
+tests. The opt-in live Ollama test was skipped.

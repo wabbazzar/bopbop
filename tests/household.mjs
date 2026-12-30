@@ -222,32 +222,61 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
       await expect(p.getByRole('region',{name:'Chat'}).getByRole('alert')).toHaveText('Terminal grant denied.');
       await expect(host).toHaveCount(0);
       await expect(p.locator('.home')).toHaveJSProperty('inert',false);
+      let delayed=true;
       await p.route("https://terminal.example.com/inside",route=>route.fulfill({
         contentType:"text/html",body:`<script>
           onmessage=e=>{if(e.data==='watch-activity'){
             parent.postMessage('terminal-working',e.origin);
             document.querySelector('button').onclick=()=>parent.postMessage('close-terminal',e.origin);
           }};
-          parent.postMessage('terminal-ready','*');
+          if(!${delayed})parent.postMessage('terminal-ready','*');
         </script><button>Back to BopBop</button>`
       }));
-      const pending=await holdGrant();
-      await expect(host).toHaveCSS('animation-duration','0.23s');
-      await expect(loader).toHaveCSS('animation-delay','0.23s');
-      await expect(loader).toHaveCSS('opacity','1');
-      await pending.continue();
+      // Sample rendered frames across the handoff, including a fast ready signal.
+      const observe=()=>p.evaluate(()=>{
+        window.reveal=[];
+        requestAnimationFrame(function sample(){
+          const frame=document.querySelector('.private-console iframe');
+          if(frame?.classList.contains('ready')){
+            const opacity=+getComputedStyle(frame).opacity;
+            const outgoing=[...document.querySelectorAll('.console-nav,.console-message')];
+            const overlap=outgoing.length===2 && outgoing.every(el=>el.inert && +getComputedStyle(el).opacity>0);
+            window.reveal.push({opacity,overlap,interactive:document.elementFromPoint(10,10)===frame});
+            if(opacity===1)return;
+          }
+          requestAnimationFrame(sample);
+        });
+      });
       const embed=p.locator('iframe.ready');
-      await expect(embed).toBeVisible();
-      await expect(loader).toHaveCount(0);
-      await p.emulateMedia({reducedMotion:'reduce'});
-      await expect(icon).toHaveJSProperty('href', origin + '/bopbop-busy.svg');
-      expect(p.url()).toBe(origin+'/');
-      await p.setViewportSize({width:390,height:844});
-      await expect(p.locator('.console-nav')).toHaveCount(0);
-      await expect.poll(()=>embed.evaluate(f=>f.clientHeight)).toBe(844);
-      await p.frameLocator('iframe').getByText('Back to BopBop').click();
-      await expect(p.locator('iframe')).toHaveCount(0);
-      await expect(icon).toHaveJSProperty('href', origin + '/bopbop.svg');
+      const back=p.frameLocator('iframe').getByText('Back to BopBop');
+      for(const mode of ['slow','fast','reduced']){
+        delayed=mode==='slow';
+        if(mode==='reduced')await p.emulateMedia({reducedMotion:'reduce'});
+        await observe();
+        await click('Terminal');
+        if(delayed){
+          await expect(loader).toHaveCSS('opacity','1');
+          const frame=host.locator('iframe');
+          await expect(frame).toHaveJSProperty('clientHeight',height);
+          await expect(frame).toHaveJSProperty('inert',true);
+          await expect(frame).toHaveCSS('opacity','0');
+          await back.evaluate(()=>parent.postMessage('terminal-ready','*'));
+        }
+        await p.waitForFunction(()=>window.reveal.at(-1)?.opacity===1);
+        const intermediate=await p.evaluate(()=>window.reveal.filter(f=>f.opacity>0 && f.opacity<1));
+        if(mode==='reduced')expect(intermediate).toHaveLength(0);
+        else expect(intermediate.some(f=>f.interactive && (!delayed || f.overlap))).toBe(true);
+        await expect(embed).toBeVisible();
+        await expect(loader).toHaveCount(0);
+        await expect(icon).toHaveJSProperty('href', origin + '/bopbop-busy.svg');
+        expect(p.url()).toBe(origin+'/');
+        await p.setViewportSize({width:390,height:844});
+        await expect(p.locator('.console-nav')).toHaveCount(0);
+        await expect.poll(()=>embed.evaluate(f=>f.clientHeight)).toBe(844);
+        await back.click();
+        await expect(p.locator('iframe')).toHaveCount(0);
+        await expect(icon).toHaveJSProperty('href', origin + '/bopbop.svg');
+      }
       await p.setViewportSize({width,height});
     }
     await p.locator('.brief-button').click();
