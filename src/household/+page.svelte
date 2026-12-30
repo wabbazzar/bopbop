@@ -94,6 +94,8 @@
   let panelOpen=$state(false);
   let terminalUrl=$state(''),terminalReady=$state(false),terminalFrame=$state<HTMLIFrameElement>();
   let terminalWait=$state(false),terminalBusy=$state(false);
+  let openingTerminal=$state<AbortController>();
+  let showConsole=$derived(!!openingTerminal || !!terminalUrl);
   $effect(()=>setTabBusy(thinking || terminalBusy));
   $effect(()=>{
     if(!terminalUrl)return;
@@ -126,6 +128,7 @@
   });
   function closeTerminal(restoreSettings=true){
     const backToSettings=privateView==='usage' && !!terminalUrl;
+    openingTerminal?.abort();openingTerminal=undefined;
     terminalUrl='';terminalBusy=terminalReady=terminalWait=false;
     if(restoreSettings && backToSettings && session && profile)panel('settings');
   }
@@ -146,12 +149,13 @@
     readonly status:number;
     constructor(status:number,message:string){super(message);this.status=status}
   }
-  async function api(path:string,body?:object,turn?:string){
+  async function api(path:string,body?:object,turn?:string,cancel?:AbortSignal){
     const token=session?.csrf;
+    const timeout=AbortSignal.timeout(turn?5000:150000);
     const r=await fetch('/api/'+path,{method:body?'POST':'GET',cache:'no-store',
       keepalive:!!body && path==='history',
       headers:{'Content-Type':'application/json','X-BopBop':'1','X-Session':token??'',...(turn?{'X-Turn':turn}:{})},
-      body:body?JSON.stringify(body):undefined, signal:AbortSignal.timeout(turn?5000:150000)});
+      body:body?JSON.stringify(body):undefined, signal:cancel?AbortSignal.any([timeout,cancel]):timeout});
     const data=await r.json();
     if(token!==session?.csrf) throw new Error('Session changed.');
     if(!r.ok||data.error){
@@ -323,13 +327,24 @@
   }
   function terminal(view:'terminal'|'artifacts'|'usage'='terminal'){
     void run(async()=>{
-      const url=new URL((await api('terminal',{})).url);
-      if(url.protocol!=='https:'||url.username||url.password)throw new Error('Check the private terminal address.');
-      url.pathname='/inside';privateView=view;
-      if(view!=='terminal')url.searchParams.set(view,'1');
-      if(view==='usage')sheet?.close();
-      terminalBusy=terminalReady=terminalWait=false;
-      terminalUrl=url.href;
+      // Start the entrance on click. Back can cancel while the grant is still in flight.
+      const grant=view==='terminal'?new AbortController():undefined;
+      if(grant){privateView=view;openingTerminal=grant}
+      try{
+        const result=await api('terminal',{},undefined,grant?.signal);
+        if(grant?.signal.aborted)return;
+        const url=new URL(result.url);
+        if(url.protocol!=='https:'||url.username||url.password)throw new Error('Check the private terminal address.');
+        url.pathname='/inside';privateView=view;
+        if(view!=='terminal')url.searchParams.set(view,'1');
+        if(view==='usage')sheet?.close();
+        terminalBusy=terminalReady=terminalWait=false;
+        terminalUrl=url.href;
+      }catch(e){
+        if(!grant?.signal.aborted || e instanceof ResponseError)throw e;
+      }finally{
+        if(openingTerminal===grant)openingTerminal=undefined;
+      }
     });
   }
   async function logout(){
@@ -534,7 +549,7 @@
   {#if error}<p role="alert">{error}</p>{:else if notice}<p role="status">{notice}</p>{/if}
 {/snippet}
 {#snippet brand()}<strong class="mark">BopBop<span>.</span></strong>{/snippet}
-<div inert={!!terminalUrl} class={['home',{typing:frame.keyboard,chatting:visibleTurns.length}]} style:height={frame.height?frame.height+'px':'100dvh'} style:top={frame.top+'px'}>
+<div inert={showConsole} class={['home',{typing:frame.keyboard,chatting:visibleTurns.length}]} style:height={frame.height?frame.height+'px':'100dvh'} style:top={frame.top+'px'}>
   {#if signingOut}<div class="center" role="status">Signing out…</div>
   {:else if checking}<div class="center" role="status">Opening BopBop…</div>
   {:else if !session}
@@ -918,8 +933,8 @@
   {/if}
 </dialog>
 
-{#if terminalUrl}
-  <section class="private-console" aria-label="Private terminal" style:height={frame.height?frame.height+'px':'100dvh'} style:top={frame.top+'px'}>
+{#if showConsole}
+  <section class={['private-console',{'terminal-entry':privateView==='terminal'}]} aria-label="Private terminal" style:height={frame.height?frame.height+'px':'100dvh'} style:top={frame.top+'px'}>
     {#if privateView!=='terminal' || !terminalReady}
     <div class="console-nav">
       <button data-use="nav.back" onclick={()=>closeTerminal()}>{@render icon('M15 5l-7 7 7 7')} {privateView==='usage'?'Settings':'BopBop'}</button>
@@ -936,8 +951,10 @@
         {:else}<p>Opening Terminal…</p>{/if}
       </div>
     {/if}
+    {#if terminalUrl}
     <iframe bind:this={terminalFrame} class={{ready:terminalReady}} title="BopBop Terminal" src={terminalUrl}
       allow="publickey-credentials-get; publickey-credentials-create; clipboard-read; clipboard-write; local-network; local-network-access"
       referrerpolicy="no-referrer"></iframe>
+    {/if}
   </section>
 {/if}

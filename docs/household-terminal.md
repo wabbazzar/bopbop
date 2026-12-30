@@ -9,9 +9,9 @@ privileges. Its service must stay off the public origin.
 
 ## Operation
 
-When you open Terminal from Chat, BopBop gives a small nod in the back
-button and stays there. The session list and pane are usable immediately.
-Reduced motion keeps the icon still.
+When you open Terminal, Chat fades into the dark workspace. Back cancels
+the launch even while the connection is starting. The session list and
+pane are usable as soon as they appear. Reduced motion skips both fades.
 
 Open the shortcut within the owner account on a connected Tailscale device.
 By default, choose Unlock with passkey and register the owner passkey within
@@ -301,7 +301,7 @@ Draft, Swap panes and Sessions. With the keyboard open all three rows use 30px k
 with 3px gaps. Enter, Prefix and Shift+Left span two columns. Left and Right align above Up
 and Down, followed by Shift+Left and History. At 1024px of available pane width the controls
 fit on one line.
-No animated transitions are needed.
+Pane switching and keyboard controls respond without transition delays.
 
 The desktop sidebar becomes a separate session view below 741px. Browser
 checks covered 1350 × 850, 390 × 844 and 320 × 568. The fixture

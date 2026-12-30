@@ -49,3 +49,8 @@ drag passes 155 history lines within a second, pauses and reverses.
 Policy, core (412 tests, 29 subtests) and Terminal (11 JS tests and
 Chromium and WebKit fixtures) passed against 6804bab. The optional live
 Ollama trial was skipped. Rollback target 6b9c0d6.
+
+2026-12-30 · Activated 68f8a7b and verified the service and six asset
+variants. To check physically, hold the middle button over pane history,
+move 40 then 200 pixels above the anchor, return to center, reverse
+and release. Expect faster travel, pause, reversal and a clean stop.

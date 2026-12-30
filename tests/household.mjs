@@ -197,6 +197,31 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await expect(p.getByRole('button',{name:'Terminal',exact:true})).toHaveCount(name==='alpha'?1:0);
     await shot('home');
     if(name==='alpha'){
+      const host=p.locator('.private-console');
+      const loader=host.getByRole('status');
+      const holdGrant=async()=>{
+        const grant=Promise.withResolvers();
+        await p.route('**/api/terminal',grant.resolve,{times:1});
+        await click('Terminal');
+        await expect(host).toBeVisible();
+        await expect(p.locator('.home')).toHaveJSProperty('inert',true);
+        await expect(host.locator('iframe')).toHaveCount(0);
+        return grant.promise;
+      };
+      // Back works even before the grant arrives. A late response cannot reopen Terminal.
+      const cancelled=await holdGrant();
+      await expect(host).toHaveCSS('animation-name','none');
+      await expect(loader).toHaveCSS('animation-name','none');
+      await host.getByRole('button',{name:'BopBop'}).click();
+      await cancelled.fulfill({json:{url:'https://terminal.example.com/'}});
+      await expect(p.getByRole('button',{name:'Terminal',exact:true})).toBeEnabled();
+      await expect(host).toHaveCount(0);
+      await p.emulateMedia({reducedMotion:'no-preference'});
+      const denied=await holdGrant();
+      await denied.fulfill({status:403,json:{error:'Terminal grant denied.'}});
+      await expect(p.getByRole('region',{name:'Chat'}).getByRole('alert')).toHaveText('Terminal grant denied.');
+      await expect(host).toHaveCount(0);
+      await expect(p.locator('.home')).toHaveJSProperty('inert',false);
       await p.route("https://terminal.example.com/inside",route=>route.fulfill({
         contentType:"text/html",body:`<script>
           onmessage=e=>{if(e.data==='watch-activity'){
@@ -206,9 +231,15 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
           parent.postMessage('terminal-ready','*');
         </script><button>Back to BopBop</button>`
       }));
-      await click('Terminal');
+      const pending=await holdGrant();
+      await expect(host).toHaveCSS('animation-duration','0.23s');
+      await expect(loader).toHaveCSS('animation-delay','0.23s');
+      await expect(loader).toHaveCSS('opacity','1');
+      await pending.continue();
       const embed=p.locator('iframe.ready');
       await expect(embed).toBeVisible();
+      await expect(loader).toHaveCount(0);
+      await p.emulateMedia({reducedMotion:'reduce'});
       await expect(icon).toHaveJSProperty('href', origin + '/bopbop-busy.svg');
       expect(p.url()).toBe(origin+'/');
       await p.setViewportSize({width:390,height:844});
@@ -237,6 +268,8 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await expect(p.getByRole('dialog').getByText(/Shared plan · .*Shared walk/)).toBeVisible();
     await click('Close');
     await click('Settings');
+    // Check the initial viewport before Playwright scrolls down to the switches.
+    if(name==='alpha')await expect(p.getByRole('button',{name:'Chat heat map'})).toBeInViewport();
     const naughtybot=p.getByRole('switch',{name:'NaughtyBot'});
     await expect(naughtybot).toHaveAttribute('aria-checked','true');
     await naughtybot.click();
@@ -262,7 +295,6 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
     await settingsSize();
     await shot('settings');
     if(name==='alpha'){
-      await expect(p.getByRole('button',{name:'Chat heat map'})).toBeInViewport();
       await click('Chat heat map');
       const report=p.locator('.usage-report');
       const map=report.locator('.hm-canvas');
@@ -300,8 +332,11 @@ for (const [engine, width, height, name] of [[chromium, 1320, 850, 'alpha'], [we
           parent.postMessage('terminal-ready','*');
         </script><button>Return from heat map</button>`
       }));
+      await p.emulateMedia({reducedMotion:'no-preference'});
       await click('Terminal heat map');
       await expect(p.locator('iframe.ready')).toBeVisible();
+      await expect(p.locator('.private-console')).toHaveCSS('animation-name','none');
+      await p.emulateMedia({reducedMotion:'reduce'});
       await p.frameLocator('iframe').getByText('Return from heat map').click();
       await expect(p.locator('iframe')).toHaveCount(0);
       await expect(p.getByRole('button',{name:'Terminal heat map'})).toBeVisible();

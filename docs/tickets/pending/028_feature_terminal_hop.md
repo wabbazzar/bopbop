@@ -68,3 +68,11 @@ The embedded workspace now fades and settles over 260ms once visible.
 The gate appears only on slower launches. Checked visibility, reduced
 motion, restoration, input and the separate private views in the built
 fixture against 6804bab. The web side ships with 031.
+
+2026-12-30 · Activated Terminal 68f8a7b. The packaged fixture, service
+check and six served asset variants matched. Rollback target 6b9c0d6.
+The web launch now starts fading immediately, hides the loading message
+on fast connections and handles cancellation, late grants and failed
+requests. The old build failed the delayed-grant test. Chromium passed
+the revised tests with a simulated frame. The Settings check now verifies
+initial heat map visibility before browser automation scrolls the dialog.

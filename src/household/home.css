@@ -157,6 +157,14 @@ dialog textarea.sample{display:block;width:100%;padding:10px;min-height:100px;bo
 .private-console iframe{visibility:hidden;width:100%;height:0;min-height:0;border:0;display:block}
 .private-console iframe.ready{visibility:visible;flex:1}
 .console-message a{color:#b6adff}
+@media(prefers-reduced-motion:no-preference){
+  @keyframes terminal-fade{from{opacity:0}to{opacity:1}}
+  .terminal-entry{animation:terminal-fade 230ms ease}
+  .terminal-entry .console-nav,.terminal-entry .console-message{
+    animation:terminal-fade 150ms ease-out 230ms backwards
+  }
+  .terminal-entry .console-nav:focus-within{opacity:1!important}
+}
 
 .conversation .destination{align-self:center;min-height:32px;font-size:0.875rem;padding:2px 10px}
 
