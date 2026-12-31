@@ -6,6 +6,7 @@ SocketUser=root
 SocketGroup=bop-web
 SocketMode=0660
 RemoveOnStop=yes
-Backlog=2
+# Several short runs per turn. Members wait briefly in line.
+Backlog=16
 [Install]
 WantedBy=sockets.target

@@ -46,7 +46,7 @@ app summaries and remote responses. Check real devices separately.
 
 - Install the contents of `server/household/build/` at `/opt/bop-home/build`, the pinned Python
   environment at `/opt/bop-home/venv`, and web, bridge, snapshot and enroll
-  modules plus apps, artifacts, transcript, daily, review, usage, indicators, models, search, connected, toolbox, connector, mail_filters and google_link
+  modules plus agent, apps, artifacts, transcript, daily, review, usage, indicators, models, search, connected, toolbox, connector, mail_filters and google_link
   from `server/household/` under `/opt/bop-home/server`. Install
   `src/lib/controls.json` beside `usage.py` and
   `bin/bopbop_inference.py` beside `bridge.py`. Include `server/household/templates/info.html`
@@ -528,6 +528,29 @@ Never replay an uncertain write through a second path.
   continues through the separate search routes above. The pilot does not
   confer messaging authority on the Signal indicator.
 
+#### Model-led actions
+
+Set `BOPBOP_HOME_ACTIONS=1` in the web worker's environment to give each
+member's selected model their own app tools. Typed messages need no fixed
+wording, exact title or release year. “Get the newest one” or “look it up”
+uses the earlier messages in the current chat. Remove the variable and
+restart the web worker to return to the exact-wording rules below.
+
+| Part | Behavior |
+| --- | --- |
+| Tools | Built from the member's grants in `BOPBOP_HOME_TOOLS`, connections and switches. The prompt also names apps that are not linked, off or unavailable so the model can explain why |
+| Films and shows | The library worker looks up real titles. The web worker submits only an exact title and year from that list, skips owned titles and returns the candidates otherwise |
+| Changes | Create, append, schedule and control only. Each keeps its receipt, retry and ownership checks. A server-written line starting with ✓ follows the answer. Deleting and sending still have no executor |
+| Honesty | A claimed change without a matching result is challenged once. Local and OpenRouter models are also reminded when they answer an app question without reading it |
+| Context | Up to four recent exchanges with the same model. Answers from personal apps become a placeholder. Personal results turn web search off for the rest of the turn |
+| Exact paths | Literal memos, quoted events, Gmail filters, recall, past briefs, job IDs, `/search` and `/naughtybot` keep their rules |
+
+`agent.py` runs the loop. A turn has at most six model steps and starts none
+after 58 seconds. Models with native function calling use it. Others return
+constrained JSON and can only look things up, since they pick changes
+unreliably. They direct the member to another model in Settings. Install the updated `bop-chat@.socket` for its longer
+backlog. The [ticket](tickets/pending/032_feature_household_actions.md) records the checks.
+
 #### Private library requests
 
 When enabled for your account, Settings → Connected apps shows library
@@ -553,6 +576,8 @@ The same status question works for a search. Append the 12-character
 job ID in the receipt to check a specific request. A queued job may
 outlive the browser tab. Only a verified result confirms delivery.
 Check status after an interruption before trying another add.
+The worker may also answer `lookup`, `library` and `jobs`, which read
+public titles, the household catalogue and the member's own requests.
 
 The web worker validates direct requests and sends a bounded packet
 to a separately installed worker over a local socket. It never loads

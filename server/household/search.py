@@ -139,6 +139,9 @@ def native_answer(target, output, required=False):
                 }
     if not answer.strip():
         raise ValueError
+    if "BOPBOP_TOOL" in answer:
+        # An action request goes back to the web worker. Sources belong to answers.
+        return answer.strip()
     if not searched and not required:
         return answer.strip()
     if not pages:

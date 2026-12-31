@@ -51,6 +51,8 @@ class Tool:
     # Only trusted app configuration can supply a specialist model label.
     advice_model: str = ""
     direct_only: bool = False
+    # Distinguishes several intended writes with one tool in the same request.
+    slot: str = ""
 
     @property
     def model_readable(self):
@@ -139,6 +141,7 @@ class Task:
         self.authorized_write = None
         self.pending = None
         self.partial = False
+        self.max_calls = 8
 
     def add(self, tool):
         if (
@@ -205,7 +208,7 @@ class Task:
         digest = hashlib.sha256(
             json.dumps([binding, tool.version, args], sort_keys=True).encode()
         ).hexdigest()
-        target = (self.owner, self.request_id, tool.key)
+        target = (self.owner, self.request_id, tool.key + tool.slot)
         cursor = self.db.execute(
             "INSERT OR IGNORE INTO chat.operations VALUES(?,?,?,?,?,?,NULL,?)",
             (*target, int(time.time()), digest, secrets.token_hex(16), self.id),
@@ -236,7 +239,7 @@ class Task:
         token = None
         usage = {}
         try:
-            if start > self.deadline or len(self.seen) >= 8:
+            if start > self.deadline or len(self.seen) >= self.max_calls:
                 raise Stop("limit", "The app request reached its time or step limit.")
             binding = self.authorize(tool)
             if not binding or (route == "model" and not tool.model_readable):
@@ -314,7 +317,7 @@ class Task:
                 tool.name,
                 tool.version,
                 "advice" if tool.advice_model else route,
-                tool.advice_model or (self.model if route == "model" else "rules"),
+                tool.advice_model or (self.model if route in ("model", "agent") else "rules"),
                 start,
                 outcome,
                 size,

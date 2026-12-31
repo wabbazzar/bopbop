@@ -23,12 +23,14 @@ from PIL import Image
 
 if __package__:
     from . import (
+        agent,
         apps,
         artifacts,
         brief_changes,
         connected,
         library,
         mail_filters,
+        recall,
         search,
         toolbox,
         transcript,
@@ -39,12 +41,14 @@ if __package__:
     from .models import MODELS, VISION, choices, provider
     from .review import record, save_example
 else:
+    import agent
     import apps
     import artifacts
     import brief_changes
     import connected
     import library
     import mail_filters
+    import recall
     import search
     import toolbox
     import transcript
@@ -565,7 +569,7 @@ def profile(include_brief=False):
             app_id,
             (
                 None
-                if app_id in ("immich", "folio", "signal", "memos", "jellyfin")
+                if app_id in ("immich", "folio", "signal", "memos", "jellyfin", "stirberry")
                 else False
             ),
         )
@@ -916,6 +920,29 @@ def vision():
     return chat(base64.b64encode(out.getvalue()).decode("ascii"))
 
 
+def act(p, state, question, scope, app_result, infer, started, native, bot):
+    """Give the selected model this member's tools, then save one answer."""
+    task = connected.build_task(state, p, bridge, question, google_request)
+    if p["recipeNotes"] and toolbox.enabled("stirberry"):
+        try:
+            connected.cookbook_tools(task, bridge)
+        except (toolbox.Stop, ValueError, TypeError, KeyError):
+            pass  # The rest of the household still works without the cookbook.
+    result = agent.respond(task, state, p, g.google, question, infer, web=bool(native and p["webSearch"]))
+    if "BOPBOP_SEARCH" in result["reply"]:
+        if bot and not native and "appRefs" not in result:
+            result["reply"], result["pending"] = search.suggestion(result["reply"])
+        else:
+            result["reply"] = result["reply"].partition("BOPBOP_SEARCH")[0].strip() or "I couldn’t answer that."
+    if "appRefs" in result:
+        return app_result(result)
+    outcome = result.pop("tool_outcome")
+    record("chat", p["model"], started, outcome == "completed", {})
+    if outcome == "unavailable":
+        return {"error": result["reply"]}, 503
+    return transcript.save(state, question, result, scope=scope)
+
+
 @app.post("/api/chat")
 def chat(image=None):
     limit(("chat", g.user["name"]), 10)
@@ -965,7 +992,10 @@ def chat(image=None):
         cloud = target in p["cloud"]
     ref = value("artifact", 32)
     attachment = ""
-    private_job = library.matches(question)
+    # With actions on, the member's model reads library requests in any wording.
+    # A job ID is the one form that needs no interpretation.
+    acting = agent.enabled() and not ref and not image
+    private_job = library.matches(question) and not (acting and not re.search(r"\b[0-9a-f]{12}\b", question))
     if private_job and (ref or image):
         return {"error": "Ask about a library job separately from an attachment."}, 400
     if (ref or image) and search.BOT.match(question):
@@ -1039,6 +1069,9 @@ def chat(image=None):
     mail = typed and mail_filters.is_mail(question, previous, apps.named_apps(question.lower()))
     if mail:
         result = mail_filters.respond(question, g.google)
+        if acting and not (result and mail_filters.FILTER.search(question)):
+            # Only filters need the review card. The model explains the rest.
+            mail, result = False, None
         if result:
             return app_result(dict(result, plain=True, google_lookup=True,
                                    tool_outcome="approval" if "draft" in result else "unsupported"))
@@ -1074,6 +1107,12 @@ def chat(image=None):
         else:
             query, authorized = search.requested(question, previous, scope)
             if query and not authorized and apps.named_apps(question.lower()):
+                query = None
+            if acting and query is not None and not (
+                search.SLASH.match(question)
+                or bot and (previous.get("pending") or re.search(r"(?i)\b(?:web|internet|online)\b", question))
+            ):
+                # "Look up the new film and add it" is a request for the apps.
                 query = None
 
         if (
@@ -1112,6 +1151,10 @@ def chat(image=None):
                     brief=True,
                     scope="brief",
                 )
+            if acting and not photo_followup and not agent.literal(question, state) and not recall.matches(
+                question.lower().strip(), state
+            ):
+                return act(p, state, question, scope, app_result, infer_private, started, native, bot)
             result = connected.route(question,state,p,bridge,infer_private,google_request=google_request) or apps.resolve(
                 question, p, g.recipes, g.google, recent=list(apps.recent_turns(state)))
             if result:

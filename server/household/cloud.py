@@ -13,11 +13,17 @@ import httpx
 
 if __package__:
     from . import search
-    from .apps import LABELS, SYSTEM, plan_system, private_context, private_system
+    from .apps import (
+        LABELS, SYSTEM, agent_calls, agent_context, agent_functions, agent_messages, agent_system,
+        plan_system, private_context, private_system,
+    )
     from .models import CLOUD, ROUTER, provider
 else:
     import search
-    from apps import LABELS, SYSTEM, plan_system, private_context, private_system
+    from apps import (
+        LABELS, SYSTEM, agent_calls, agent_context, agent_functions, agent_messages, agent_system,
+        plan_system, private_context, private_system,
+    )
     from models import CLOUD, ROUTER, provider
 
 
@@ -63,7 +69,11 @@ def validate(target, data):
         private_context(body)
         if "image" in data:
             raise ValueError
-    if set(body) - {"apps","tool_context"} != {"message", "prior_chat"}:
+    if "agent" in body:
+        agent_context(body)
+        if "image" in data:
+            raise ValueError
+    if set(body) - {"apps","tool_context","agent"} != {"message", "prior_chat"}:
         raise ValueError
     text, prior = body["message"], body["prior_chat"]
     if not isinstance(text, str) or not text.strip() or len(text) > 3000:
@@ -100,23 +110,40 @@ def openrouter(model, body, credential, usage=None):
         elif "apps" in body:
             message = json.dumps({"apps":body["apps"],"message":message},ensure_ascii=False)
         messages.append({"role": "user", "content": message})
-        result = client.post(
-            API + "/chat/completions",
-            headers={"Authorization": "Bearer " + credential.read_text().strip()},
-            json={
-                "model": ROUTER[model], "messages": messages, "max_tokens": 1800,
-                "store": False,
-                "provider": {"only": ["groq"], "allow_fallbacks": False,
-                             "zdr": True, "data_collection": "deny"},
-            },
-        ).raise_for_status().json()
+        functions = {}
+        if "agent" in body:
+            messages = agent_messages(body["agent"], body["prior_chat"], message, encoded=True)
+            if body["agent"]["tools"]:
+                functions = {"tools": agent_functions(body["agent"])}
+        def send():
+            return client.post(
+                API + "/chat/completions",
+                headers={"Authorization": "Bearer " + credential.read_text().strip()},
+                json={
+                    "model": ROUTER[model], "messages": messages, "max_tokens": 1800, **functions,
+                    "store": False,
+                    "provider": {"only": ["groq"], "allow_fallbacks": False,
+                                 "zdr": True, "data_collection": "deny"},
+                },
+            )
+
+        response = send()
+        if functions and response.status_code == 400:
+            # The model invented a tool. Let it answer in words. The web worker
+            # still checks any claim against real results.
+            functions = {}
+            response = send()
+        result = response.raise_for_status().json()
         # Keep only reported counters. Provider metadata can contain identifiers.
         if usage is not None and type(result.get("usage")) is dict:
             for field,key in (("prompt_tokens","in"),("completion_tokens","out"),("cost","cost")):
                 n=result["usage"].get(field)
                 if (type(n) is int or (key=="cost" and type(n) is float)) and 0<=n<10**9:
                     usage[key]=n
-        return result["choices"][0]["message"]["content"]
+        answer = result["choices"][0]["message"]
+        if functions and answer.get("tool_calls"):
+            return agent_calls(answer["tool_calls"])
+        return answer["content"]
 
 
 def plan(target, body, credential, home, image=None):
@@ -126,7 +153,13 @@ def plan(target, body, credential, home, image=None):
     binary = "/run/bop-cli"
     enabled = body.get("apps", {}).get("enabled", [])
     native = "web" in enabled
-    instructions = private_system(body["tool_context"]) if "tool_context" in body else plan_system(enabled)
+    if "agent" in body:
+        native = body["agent"]["web"]
+        instructions = agent_system(body["agent"])
+    elif "tool_context" in body:
+        instructions = private_system(body["tool_context"])
+    else:
+        instructions = plan_system(enabled)
     if target == "claude":
         config = home / ".claude"
         config.mkdir()

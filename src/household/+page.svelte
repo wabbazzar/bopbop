@@ -523,7 +523,8 @@
       const {data}=result;
       revision=data.revision;turns[turns.length-1].stamp=data.stamp;turns[turns.length-1].artifact=data.artifact;turns[turns.length-1].via=data.via;
       pose='smiling';
-      if(data.plain){turns[turns.length-1].appRefs=data.appRefs;turns[turns.length-1].draft=data.draft;turns[turns.length-1].plain=true;turns[turns.length-1].reply=data.reply;return}
+      turns[turns.length-1].appRefs=data.appRefs;
+      if(data.plain){turns[turns.length-1].draft=data.draft;turns[turns.length-1].plain=true;turns[turns.length-1].reply=data.reply;return}
       const strip=new EmoteStripper(name=>{
         if(['winking','laughing','lovesick','puzzled','sleepy'].includes(name))pose=name;
       });
@@ -677,6 +678,7 @@
                   {/if}
                 </section>
               {/if}
+            {:else}{@html renderMarkdown(turn.reply)}{/if}
               {#each Object.entries(turn.appRefs??{}) as [key,ref]}
                 {const url=$derived(appLink(key,ref))}
                 {#if url}
@@ -685,7 +687,7 @@
                   <button data-use="apps.tv" class="link" onclick={()=>panel('tv')}>Open TV controls</button>
                 {/if}
               {/each}
-            {:else}{@html renderMarkdown(turn.reply)}{/if}</article>{:else}<p>Thinking…</p>{/if}
+            </article>{:else}<p>Thinking…</p>{/if}
           {/each}
         </div>
         {#if !panelOpen}{@render feedback()}{/if}

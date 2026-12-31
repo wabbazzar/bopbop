@@ -28,6 +28,12 @@ LIMITS = {
     "format": ["epub", "pdf", "mobi", "azw3"],
     "quality": ["4k", "1080p", "720p", "best"],
 }
+SUBJECTS = (
+    "fiction", "history_politics", "economics_finance", "business_management",
+    "biography_memoir", "philosophy_spirituality", "consciousness_parapsychology",
+    "psychology_behavior", "personal_development", "science_mathematics", "engineering",
+    "computing_software", "data_science", "cooking_food", "practical_living",
+)
 JOB = re.compile(r"[0-9a-f]{12}")
 RESULT = re.compile(
     r"(?:Movie|Show|Book)(?: · (?:19|20)[0-9]{2})?(?: · S[0-9]{1,3})?"
@@ -202,12 +208,13 @@ def exchange(owner, kind, action, args, token):
         },
     }
     with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(5)
+        # Catalogue reads may wait on the library server. Submissions return at once.
+        client.settimeout(14 if action in ("lookup", "library") else 5)
         client.connect(os.getenv("BOP_LIBRARY_SOCKET", "/run/bop-library.sock"))
         client.sendall(json.dumps(packet).encode() + b"\n")
         client.shutdown(socket.SHUT_WR)
         with client.makefile("rb") as stream:
-            return json.loads(stream.readline(8192))
+            return json.loads(stream.readline(65536))
 
 
 MESSAGES = {
@@ -254,6 +261,53 @@ def verify(kind, action, args, result):
     )
 
 
+def catalogue(kind, args, result):
+    """Accept only the public fields the assistant needs."""
+    fields = {
+        "title": str, "year": int, "released": str, "about": str, "in_library": bool,
+        "seasons_in_library": list, "genres": list, "author": str, "category": str,
+    }
+    return set(result) <= {"items", "total", "partial"} and len(result["items"]) <= 150 and all(
+        type(item) is dict
+        and type(item.get("title")) is str
+        and all(k in fields and (v is None or type(v) is fields[k]) for k, v in item.items())
+        for item in result["items"]
+    )
+
+
+def downloads(owner, app, args, token):
+    """Describe this member's own requests without exposing job internals."""
+    kinds = [k for k, v in APPS.items() if v == app]
+    data = exchange(owner, kinds[0], "jobs", {}, None)
+    rows = []
+    for job in data["jobs"]:
+        if job["kind"] not in kinds:
+            continue
+        if job["state"] not in MESSAGES or type(job["title"]) is not str:
+            raise ValueError
+        row = {"title": job["title"][:200], "kind": job["kind"], "status": MESSAGES[job["state"]]}
+        if job["state"] == "queued":
+            row["status"] = f"Waiting in line behind {int(job['ahead'])} other request(s)."
+        elif job.get("waiting"):
+            row["status"] = "Next in line. Waiting for the current download to finish."
+        elif job["state"] == "running" and "percent" in job:
+            row["status"] = f"Downloading, {int(job['percent'])}% done."
+        elif job["state"] == "verified":
+            row["status"] = "Ready to watch." if app == "jellyfin" else "Ready to read."
+        if job.get("english") in ENGLISH:
+            row["language"] = ENGLISH[job["english"]]
+        rows.append(row)
+    return {"requests": rows}
+
+
+ENGLISH = {
+    "audio": "English audio confirmed",
+    "subtitles": "English subtitles, no English audio",
+    "unlabelled": "Audio language is not labelled",
+    "none": "No English audio or subtitles",
+}
+
+
 def operation(kind, action):
     return kind + "_status" if action == "status" else action + "_" + kind
 
@@ -276,6 +330,20 @@ def register(owner, add, selected):
     if not allowed(owner):
         return
     for kind, app in APPS.items():
+        if kind != "book":
+            add(app, "lookup_" + kind, f"Look up any {kind} by title", {"title": 160},
+                partial(exchange, owner, kind, "lookup"),
+                verify=partial(catalogue, kind), direct_only=True)
+
+        def owned(args, token, kind=kind):
+            query = {} if args["title"] == "*" else args
+            return exchange(owner, kind, "library", query, token)
+
+        add(app, "library_" + kind, f"See which {kind}s are in the library", {"title": 160},
+            owned, verify=partial(catalogue, kind), direct_only=True)
+        if kind != "show":
+            add(app, "downloads", "Check the requests you made", {},
+                partial(downloads, owner, app), direct_only=True)
         for action, example in (
             ("add", f"Add the {kind} {EXAMPLES[kind]}"),
             ("search", f"Search for the {kind} {EXAMPLES[kind]}"),

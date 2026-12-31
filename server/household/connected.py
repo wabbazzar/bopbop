@@ -447,7 +447,8 @@ def library_turn(state, profile, bridge, question):
         reply, outcome = exc.message, exc.outcome
     if task:
         task.finish(outcome)
-    return {"reply": reply, "plain": True, "tool_outcome": outcome}
+    refs = {library.APPS[request[0]]: ""} if task else {}
+    return {"reply": reply, "plain": True, "tool_outcome": outcome, "appRefs": refs}
 
 
 def build_task(state, profile, bridge, question, google_request=None, *, library_request=None):
