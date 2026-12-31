@@ -19,6 +19,12 @@ def bridge(route, body):
             assert body["text"] == "Check the crust" and len(body["token"]) == 32
             return {"created":True},200
         return {"notes":["Check the crust"]},200
+    if route == "chat" and "agent" in json.loads(body["prompt"]):
+        context = json.loads(body["prompt"])["agent"]
+        if not context["results"]:
+            return {"reply": 'BOPBOP_TOOL {"tool":"quizly.decks","arguments":{}}'}, 200
+        deck = context["results"][0]["data"]["items"][0]
+        return {"reply": f"**{deck['title']}** has {deck['due']} cards due."}, 200
     if route == "chat":
         mood = "winking" if json.loads(body["prompt"])["message"] == "Wink" else "alert"
         return {"reply": f"<emote>{mood}</emote>Local answer"}, 200
@@ -46,6 +52,8 @@ def main():
         import web
 
         web.bridge = bridge
+        # One member uses the assistant. Everyone else keeps the exact-wording rules.
+        web.agent.enabled = lambda: web.g.user["name"] == "guest"
 
         def cloud(model, prompt, image=None):
             assert set(json.loads(prompt)) - {"apps"} == {"message", "prior_chat"}
@@ -127,9 +135,11 @@ def main():
             }
         enroll(dest / "accounts.db", "cook", dest / "cook")
         profiles["cook"] = profiles["alpha"]
+        enroll(dest / "accounts.db", "guest", dest / "guest")
+        profiles["guest"] = profiles["alpha"]
         (dest / "feed").write_text(
             json.dumps({"asof": int(time.time()), "profiles": profiles,
-                        "details":{"cook":{"quizly":[{"id":"demo","title":"Italian","due":3}]}}})
+                        "details":{name:{"quizly":[{"id":"demo","title":"Italian","due":3}]} for name in ("cook","guest")}})
         )
         with make_server(
             "127.0.0.1", 0, web.app, threaded=True, ssl_context="adhoc"

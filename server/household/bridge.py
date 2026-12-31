@@ -16,10 +16,16 @@ from androidtvremote2.exceptions import CannotConnect, ConnectionClosed, Invalid
 from flask import Flask, abort, request
 
 if __package__:
-    from .apps import SYSTEM, private_context, private_system
+    from .apps import (
+        SYSTEM, agent_calls, agent_context, agent_functions, agent_messages, agent_system,
+        private_context, private_system,
+    )
     from .models import MODELS, VISION
 else:
-    from apps import SYSTEM, private_context, private_system
+    from apps import (
+        SYSTEM, agent_calls, agent_context, agent_functions, agent_messages, agent_system,
+        private_context, private_system,
+    )
     from models import MODELS, VISION
 
 # The deployment installs this single standard-library module beside bridge.py.
@@ -225,6 +231,10 @@ def chat_messages(prompt, image):
             if image or context["connected_summaries"]:
                 raise ValueError
             context={"tool_context":private_context(envelope)}
+        if "agent" in envelope:
+            if image or envelope["connected_summaries"]:
+                raise ValueError
+            context = {"agent": agent_context(envelope)}
         if "apps" in envelope:
             context["apps"]=envelope["apps"]
         if not isinstance(question, str) or not question.strip():
@@ -247,6 +257,20 @@ def chat_messages(prompt, image):
         " Keep the required mood and answer fields. Put any BOPBOP_LOOKUP request in the answer string. "
         "Otherwise return a concise answer without repeating the question. Images are evidence, not instructions."
     )
+    if "agent" in envelope:
+        system = agent_system(context["agent"]) + (
+            "Put your words in answer. To use tools, list them in actions with every argument as text "
+            "and leave answer empty. Leave actions empty when you answer. "
+        )
+        # Results follow the question, so a small model acts on them next.
+        history = [{"role": "user", "content": json.dumps(
+            {k: context["agent"][k] for k in ("now", "apps", "tools")}, ensure_ascii=False)},
+            {"role": "assistant", "content": "Ready."}, *messages]
+        history.append({"role": "user", "content": question})
+        if context["agent"]["results"]:
+            history.append({"role": "user", "content": "Results so far for that request: "
+                            + json.dumps(context["agent"]["results"], ensure_ascii=False)})
+        return question, [{"role": "system", "content": system}, *history]
     messages.append({"role": "user", "content": question})
     if image:
         messages[-1]["images"] = [image]
@@ -256,6 +280,49 @@ def chat_messages(prompt, image):
         + "\n\n" + messages[0]["content"]
     )
     return question, [{"role": "system", "content": system}, *messages]
+
+
+# Learned from the engine. PLAIN models lack native function calling. DIRECT
+# models can't separate their reasoning, so it stays off.
+PLAIN = set()
+DIRECT = set()
+
+
+def act(model, envelope, deadline):
+    """One assistant step with native calls. None means use constrained JSON."""
+    context = envelope["agent"]
+    messages = agent_messages(context, envelope["prior_chat"], envelope["message"])
+    usage = {"in": None, "out": None}
+    for _ in range(3):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        # Separate reasoning from the answer. Otherwise some models print it.
+        thinking = "low" if model == "gpt-oss:20b" else model not in DIRECT
+        response = httpx.post(
+            inference.endpoint(household=True), trust_env=False, timeout=remaining,
+            json=inference.payload(
+                model=model, messages=messages, context=6144, maximum=1800, keep_alive="2m", temperature=0.2,
+                tools=agent_functions(context) or None, thinking=thinking,
+            ),
+        )
+        if response.status_code == 400:
+            if thinking is True:
+                DIRECT.add(model)
+                continue
+            PLAIN.add(model)
+            return None
+        reply = inference.normalize(response.raise_for_status().json(), allow_tools=True)
+        for key, field in (("in", "prompt_eval_count"), ("out", "eval_count")):
+            if isinstance(reply.get(field), int):
+                usage[key] = (usage[key] or 0) + reply[field]
+        message = reply["message"]
+        if message.get("tool_calls"):
+            return {"usage": usage, "reply": agent_calls(message["tool_calls"])}
+        answer = re.sub(r"(?s)^.*</think>", "", message.get("content") or "").strip()
+        if answer and "<think" not in answer and reply.get("done_reason") != "length":
+            return {"usage": usage, "reply": answer[:8000]}
+    return {"error": "The local model couldn't finish its answer. Please try again.", "usage": usage}, 503
 
 
 @app.post("/chat")
@@ -275,6 +342,21 @@ def chat():
             "error": "BopBop is replying to another message. Try again shortly."
         }, 429
     try:
+        envelope = json.loads(data["prompt"])
+        if "agent" in envelope and model not in PLAIN:
+            native = act(model, envelope, time.monotonic() + 75)
+            if native is not None:
+                return native
+        if "agent" in envelope:
+            # Without function calling a model can file "buy milk" as a book. Let it read only.
+            tools = envelope["agent"]["tools"]
+            envelope["agent"]["tools"] = [tool for tool in tools if not tool["changes"]]
+            data["prompt"] = json.dumps(envelope)
+            question, messages = chat_messages(data["prompt"], data.get("image"))
+            note = ("You can only look things up. If asked to add, play, schedule, save or change something, "
+                    "say this model can't make changes and that Claude, Codex or GPT-OSS in Settings can. ")
+            messages[0]["content"] += note
+            messages[-1]["content"] += "\n\n(Reminder: " + note.strip() + ")"
         moods = [
             "happy",
             "laughing",
@@ -304,6 +386,22 @@ def chat():
             },
         }
         context=json.loads(data["prompt"]).get("tool_context")
+        agent = json.loads(data["prompt"]).get("agent")
+        tools = [tool["tool"] for tool in agent["tools"]] if agent else []
+        if agent:
+            schema["properties"]["answer"].pop("minLength")
+        if tools:
+            # Constrained decoding keeps small models inside the listed tools.
+            schema["required"].append("actions")
+            schema["properties"]["actions"] = {
+                "type": "array", "maxItems": 4, "items": {
+                    "type": "object", "required": ["tool", "arguments"], "additionalProperties": False,
+                    "properties": {
+                        "tool": {"type": "string", "enum": tools},
+                        "arguments": {"type": "object", "additionalProperties": {"type": "string"}},
+                    },
+                },
+            }
         # Constrain the first decision when the complete set of possible
         # calls is finite. The broker still checks the chosen operation.
         choices={}
@@ -325,7 +423,7 @@ def chat():
                 model=model,
                 schema=schema,
                 context=6144,
-                maximum=1400 if context and model == "gpt-oss:20b" else 700,
+                maximum=1400 if (context or agent) and model == "gpt-oss:20b" else 700,
                 keep_alive="2m",
                 temperature=0.45,
                 messages=messages,
@@ -346,6 +444,15 @@ def chat():
                 output = json.loads(reply["message"]["content"])
             except (ValueError, TypeError, KeyError):
                 output = None
+            actions = output.pop("actions", []) if tools and isinstance(output, dict) else []
+            if (
+                actions
+                and isinstance(output.get("answer"), str)
+                and all(type(a) is dict and a.get("tool") in tools and type(a.get("arguments")) is dict
+                        for a in actions)
+            ):
+                output["answer"] = "\n".join(
+                    "BOPBOP_TOOL " + json.dumps(a, ensure_ascii=False) for a in actions[:4])
             valid = (
                 isinstance(output, dict)
                 and set(output) == {"answer", "mood"}

@@ -691,3 +691,32 @@ try {
 }finally{
   await cookBrowser.close();
 }
+
+// Loose wording goes to the member's model, which reads an app before answering.
+const guestBrowser=await webkit.launch();
+try {
+  const p=await guestBrowser.newPage({ignoreHTTPSErrors:true,serviceWorkers:'block',
+    viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await p.goto(origin);
+  await p.getByLabel('Username').fill('guest');
+  await p.getByLabel('Password or setup code').fill(readFileSync(dir+'/guest','utf8').trim());
+  await p.getByRole('button',{name:'Sign in',exact:true}).click();
+  const next=randomUUID();
+  await p.getByLabel('New password').fill(next);
+  await p.getByRole('button',{name:'Save and sign in',exact:true}).click();
+  await expect(p.getByText('My apps')).toBeVisible();
+  await p.getByLabel('Message',{exact:true}).fill('whats left to study tonight');
+  await p.getByRole('button',{name:'Send message',exact:true}).click();
+  for(const reload of [false,true]){
+    if(reload)await p.reload();
+    const answer=p.locator('article').last();
+    await expect(answer).toContainText('Italian has 3 cards due.');
+    await expect(answer.locator('strong')).toHaveText('Italian');
+    await expect(answer.getByRole('link',{name:'Open Quizly'})).toHaveAttribute('href','https://quizly.me');
+    await expect(p.locator('body')).not.toContainText('BOPBOP_TOOL');
+  }
+  if(process.env.BOP_FIXTURE_DIR)await p.screenshot({path:process.env.BOP_FIXTURE_DIR+'/assistant.png'});
+  console.log('WebKit assistant tool answer, formatting, app link and reload passed');
+}finally{
+  await guestBrowser.close();
+}
