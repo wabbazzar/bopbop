@@ -66,6 +66,10 @@ async def run(root):
     import sqlite3
     from unittest.mock import patch
 
+    # A session tmux has only just created can have no path or command yet.
+    young = "\t".join(["1", "$0", "1", "@0", "%0", "1"] + [""] * (len(mux.FIELDS) - 6))
+    assert len(mux.rows(await mux.execute(["printf", "%s\n", young]))) == 1
+
     # Local stand-ins exercise cursor initialization, owner scope and both
     # explicit delivery paths. No service credentials, sends or real files.
     src = root / "notes.db"

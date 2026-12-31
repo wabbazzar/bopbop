@@ -63,7 +63,9 @@ async def execute(command, timeout=3):
     )
     try:
         data, _ = await asyncio.wait_for(p.communicate(), timeout)
-        return data.decode("utf8", "replace").strip() if not p.returncode else ""
+        # Keep trailing tabs. tmux has no path to report until a new program starts,
+        # and stripping that empty last field would drop the session's row.
+        return data.decode("utf8", "replace").strip("\n") if not p.returncode else ""
     finally:
         if p.returncode is None:
             p.kill()
