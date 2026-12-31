@@ -124,3 +124,10 @@ empty last field, the row was dropped and Start session answered "Choose a
 different name" although the session existed. It happened in 3 of 200 shell
 sessions on a busy machine and none of 200 on an idle one. The row is kept
 now, and `fixture.py` checks it.
+
+2026-12-30 · The combined gate against 8a8ca06 passed policy, 412 Python
+tests, 29 subtests, 11 JavaScript tests and the Terminal fixture. The live
+Ollama trial was skipped. Activated 4c24dbb. The isolated release fixture,
+the release check and the live HTTPS assets matched. The tmux server and all
+panes kept their process IDs across the restart. The previous release is
+219498d. An iPhone test ride remains pending.
