@@ -1,7 +1,7 @@
 # 032 — Let the selected model act in a member's apps
 
 Status: Verified
-Deployment: Pending
+Deployment: Deployed
 Acceptance: Pending
 Approval: 2026-12-30 owner asked for model-led title handling and working app actions for every web member
 
@@ -39,3 +39,10 @@ book, so models without it can only look things up. A claim also passed the
 check after a look at older requests or on the last step. Both gaps are
 closed and tested. Household tests, Svelte checks and the packaged Chromium
 and WebKit fixtures passed. No physical phone acceptance is implied.
+
+2026-12-30 · Switched on after policy, core, household and terminal gates
+passed on the merge with the Terminal picker fix. Through the public address
+at phone size in WebKit, a member's account found a loosely named film and
+read the TV with no page errors. The test session and turns were removed.
+Rollback: remove the `BOPBOP_HOME_ACTIONS` drop-in and restart the web worker.
+Acceptance waits for the owner's phone.
