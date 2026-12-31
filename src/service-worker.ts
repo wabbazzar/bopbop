@@ -19,17 +19,17 @@ const ASSETS = new Set([...immutable, ...assets]
 async function handleInstall(event: ExtendableEvent) {
   const cache = await caches.open(CACHE_NAME);
   await cache.addAll([...ASSETS, '/index.html']);
+  await sw.skipWaiting();
 }
 
 sw.addEventListener('install', event => {
   event.waitUntil(handleInstall(event));
-  // Activate after old tabs close, so their lazy imports keep working.
 });
 
 async function handleActivate(event: ExtendableEvent) {
-  for (const key of await caches.keys()) {
-    if (key.startsWith(PREFIX) && key !== CACHE_NAME) await caches.delete(key);
-  }
+  // Keep the previous shell for lazy imports in tabs that deferred a refresh.
+  const old = (await caches.keys()).filter(key => key.startsWith(PREFIX) && key !== CACHE_NAME);
+  for (const key of old.slice(0, -1)) await caches.delete(key);
   await sw.clients.claim();
 }
 
@@ -58,7 +58,13 @@ async function handleAsset(request: Request, url: URL): Promise<Response> {
     if (fresh.ok) await cache.put(path, fresh.clone());
     return fresh;
   }
-  // Fallback to network
+  if (path.startsWith('/_app/immutable/')) {
+    for (const key of await caches.keys()) {
+      if (!key.startsWith(PREFIX) || key === CACHE_NAME) continue;
+      const old = await caches.match(path, { cacheName: key });
+      if (old) return old;
+    }
+  }
   return fetch(request);
 }
 
@@ -66,7 +72,7 @@ sw.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== sw.location.origin ||
-      url.pathname.startsWith('/api/')) return;
+      url.pathname.startsWith('/api/') || url.pathname === '/_app/version.json') return;
   if (request.mode === 'navigate') {
     event.respondWith(handleNavigation(request));
   } else {

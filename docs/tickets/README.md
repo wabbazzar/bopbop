@@ -91,3 +91,4 @@ and production test rides remain separate from fixture results.
 | [21. Calendar changes](pending/021_feature_brief_changes.md) | Highlight changes since the prior complete brief | Deployed, owner test pending |
 | [22. Public repository guards](pending/022_feature_publish_guard.md) | Inspect staged bytes, approved artwork and outgoing commits before transfer | Active in this checkout |
 | [23. Private library skills](pending/023_feature_private_library.md) | Search, add and check movie, show or book jobs from Chat | Household access, owner test pending |
+| [33. Web updates and login](pending/033_feature_pwa_return.md) | Refresh in place and keep a web login for 30 days | Deployed, owner test pending |

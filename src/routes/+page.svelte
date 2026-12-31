@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AppUpdate from '../lib/components/AppUpdate.svelte';
   import { setTabBusy } from '../lib/favicon';
   import { onMount, tick } from 'svelte';
   import { streamChat } from '../lib/stream';
@@ -94,6 +95,13 @@
     void tick().then(() => { if (transcript && stickBottom) transcript.scrollTop = transcript.scrollHeight; });
   });
 
+  function saved() {
+    try {
+      return localStorage.getItem(STORAGE_KEY) === encodeHistory({ conversationId, turns, draft }) &&
+        (sessionStorage.getItem('bopbop_access_token') ?? '') === bearer;
+    } catch { return false; }
+  }
+
   function fillDraft(message: string) { draft = message; textarea?.focus(); }
   function latest() { stickBottom = true; transcript.scrollTo({ top: transcript.scrollHeight, behavior: 'instant' }); }
   function fitComposer() {
@@ -178,6 +186,7 @@
       <div class="stage-caption">{busy ? activity : turns.length ? 'Ready for the next thought.' : 'Here when you need me.'}{#if busy}<span aria-live="off">{(elapsedMs / 1000).toFixed(1)}s</span>{/if}</div>
     </section>
     <section class="chat" aria-label="Conversation">
+      <AppUpdate blocked={!!(!restored || checking || busy || draft || storageWarning || !online)} {saved} />
       {#if !online}<div class="notice" role="status">You’re offline. Saved messages are available; reconnect to send.</div>{/if}
       {#if online && !connected && !checking}<div class="notice" role="status">Can’t reach the server. <button class="quiet" onclick={checkConnection}>Reconnect</button></div>{/if}
       {#if storageWarning}<div class="notice" role="status">{storageWarning}</div>{/if}

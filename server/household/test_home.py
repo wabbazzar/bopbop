@@ -115,6 +115,44 @@ class Home(unittest.TestCase):
         self.assertEqual(self.call("logout", {}).status_code, 200)
         self.assertEqual(self.call("profile").status_code, 401)
 
+    def test_fixed_login_lifetime(self):
+        self.login()
+        now = int(web.time.time())
+        with patch.object(web.time, "time", return_value=now) as clock:
+            signed = self.call("login", {"name": "alpha", "password": "test password long enough"})
+            self.assertEqual(signed.status_code, 200)
+            self.headers["X-Session"] = signed.json["csrf"]
+            lifetime = 30 * 86400
+            for age in (86400, lifetime - 1):
+                clock.return_value = now + age
+                session = self.call("session")
+                self.assertTrue(session.json["signedIn"])
+                self.assertNotIn("Set-Cookie", session.headers)
+                self.assertEqual(self.call("history").status_code, 200)
+            clock.return_value = now + lifetime
+            self.assertFalse(self.call("session").json["signedIn"])
+            self.assertEqual(self.call("history").status_code, 401)
+        cookie = self.client.get_cookie(web.COOKIE, domain=origin[8:])
+        self.assertEqual(cookie.max_age, lifetime)
+
+    def test_existing_session_deadline_and_logout(self):
+        now = int(web.time.time())
+        with patch.object(web.time, "time", return_value=now) as clock:
+            with patch.object(web, "TTL", 12 * 3600):
+                self.login()
+            clock.return_value = now + 3600
+            self.assertTrue(self.call("session").json["signedIn"])
+            clock.return_value = now + 12 * 3600
+            self.assertFalse(self.call("session").json["signedIn"])
+            self.login("beta")
+            domain = origin[8:]
+            cookie = self.client.get_cookie(web.COOKIE, domain=domain)
+            self.assertEqual(self.call("logout", {}).status_code, 200)
+            self.assertIsNone(self.client.get_cookie(web.COOKIE, domain=domain))
+            self.client.set_cookie(web.COOKIE, cookie.value, domain=domain)
+            self.assertFalse(self.call("session").json["signedIn"])
+            self.assertEqual(self.call("history").status_code, 401)
+
     def test_profiles(self):
         self.login()
         old = self.headers["X-Session"]

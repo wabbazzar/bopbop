@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AppUpdate from '../lib/components/AppUpdate.svelte';
   import { trackUsage } from '../lib/usage';
   import { setTabBusy } from '../lib/favicon';
   import { onMount, tick } from 'svelte';
@@ -29,7 +30,7 @@
   type CalendarDraft={kind?:'event',id:string,title:string,start:string,minutes:number,created?:boolean};
   type NoteDraft={kind:'note',id:string,title:string,recipe:string,text:string,created?:boolean};
   type FilterDraft={kind:'filter',id:string,sender:string,subject:string,label:string,archive:boolean,submitted?:boolean,created?:boolean};
-  type Turn={via?:string,draft?:CalendarDraft|NoteDraft|FilterDraft,appRefs?:Record<string,string>,user:string,reply:string,artifact?:string,plain?:boolean,thread:number,stamp:number};
+  type Turn={edited?:boolean,via?:string,draft?:CalendarDraft|NoteDraft|FilterDraft,appRefs?:Record<string,string>,user:string,reply:string,artifact?:string,plain?:boolean,thread:number,stamp:number};
   type HistoryState={revision:number,thread:number,turns:Turn[]};
   let revision=$state(-1),thread=$state(0),expanded=$state(false);
   const clock=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
@@ -316,12 +317,10 @@
   onMount(()=>{
     const stop=watchViewport(v=>frame=v);
     void run(initial);
-    const visible=()=>{if(!document.hidden && session && !thinking) void run(restore)};
     const timer=setInterval(()=>{if(!document.hidden&&session&&!thinking&&!working&&!sheet?.open) void run(restore)},120000);
-    document.addEventListener('visibilitychange',visible);
     channel=new BroadcastChannel('bop-session');
     channel.onmessage=()=>clear();
-    return ()=>{usage?.stop();stop();clearInterval(timer);channel.close();document.removeEventListener('visibilitychange',visible)};
+    return ()=>{usage?.stop();stop();clearInterval(timer);channel.close()};
   });
   function broadcast(){channel.postMessage('changed')}
   async function login(){
@@ -585,6 +584,10 @@
       {#if tvOn}<button data-use="nav.tv" aria-label="Living room TV" onclick={()=>panel('tv')}>{@render icon(tvIcon)}<span>TV</span></button>{/if}
       <button data-use="nav.settings" class={{'review-ready':profile?.usageReady}} aria-label="Settings"  onclick={()=>panel('settings')}>{@render icon('M3 7h5m5 0h8M3 17h9m5 0h4M8 4h5v6H8zM12 14h5v6h-5z')}<span>Settings</span></button>
     </nav></header>
+    <AppUpdate resume={async()=>{if(session&&!thinking)await run(restore)}}
+      blocked={!!(working || thinking || showConsole || panelOpen || decoding || draft || photo ||
+        textFile || attachment || unconfirmed || title || exampleText || nightDay || nightTitle ||
+        turns.some(turn => turn.edited && !turn.draft?.created))} />
     <main class="workspace">
       <section class="conversation" aria-label="Chat">
         <div class="portrait"><Character emote={pose}/></div>
@@ -619,7 +622,7 @@
                   {#if note.created}<div class="literal">{note.text}</div>
                   {:else if Date.now()/1000-turn.stamp>=86400}<small>Draft expired. Ask for a fresh note.</small>
                   {:else}
-                    <textarea rows="3" aria-label="Recipe note" maxlength="1000" placeholder="What should you remember next time?" bind:value={note.text} disabled={working}></textarea>
+                    <textarea rows="3" aria-label="Recipe note" oninput={()=>turn.edited=true} maxlength="1000" placeholder="What should you remember next time?" bind:value={note.text} disabled={working}></textarea>
                     <button class="primary" data-use="chat.note" disabled={thinking||working||!note.text.trim()} onclick={()=>saveRecipeNote(note)}>Save note to Stirberry</button>
                   {/if}
                 </section>
@@ -643,7 +646,7 @@
                     <button data-use="chat.filterAccess" disabled={working||thinking} onclick={()=>google('enable_filters')}>Enable Gmail filters</button>
                   {:else}
                     <small>{profile.brief.google.account} · New mail only. Existing mail stays unchanged.</small>
-                    <form autocomplete="off" onsubmit={e=>{e.preventDefault();createFilter(filter,turn.stamp)}}>
+                    <form autocomplete="off" oninput={()=>turn.edited=true} onsubmit={e=>{e.preventDefault();createFilter(filter,turn.stamp)}}>
                       <small>Enter a sender or a subject phrase. If you enter both, both must match.</small>
                       <div class="criteria">
                         <label>Sender email<input type="email" maxlength="254" inputmode="email" autocapitalize="none" spellcheck="false" bind:value={filter.sender} disabled={working}/></label>

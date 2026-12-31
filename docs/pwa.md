@@ -61,7 +61,10 @@ app summaries and remote responses. Check real devices separately.
 - Start the web service to initialize the database. Run `enroll.py DB USER FILE`
   as the web identity with a new private file. Deliver each code separately.
   A code expires in seven days and is consumed when a password is set.
-  Sessions expire after 12 hours. Signing in restores the current chat.
+  New web sign-ins last 30 days from login. Opening the app does not extend
+  that deadline. Existing sessions keep their original expiry. Sign out to
+  revoke a session early. Terminal retains its separate lock and 12-hour
+  deadline. Signing in restores the current chat.
   New chat starts a new thread. Settings changes leave the thread visible.
   Local models share recent context. Connection changes and switching to,
   from or between cloud models clear the model context.
@@ -993,12 +996,17 @@ non-GET requests always use the network; chat/health responses are never cached.
 Offline shows saved history and permits drafting, disables sending, and never
 queues messages for automatic execution later.
 
-Each build has its own `bopbop-shell-` cache. Activation removes only older caches
-with that prefix and leaves unrelated application caches alone. A new worker
-waits for existing tabs/windows to close before activating, preserving those
-tabs' old lazy-loaded assets. After deploying, close all BopBop tabs/installed
-windows and reopen to pick up the worker. Shell, manifest, and worker responses
-are not browser-cached; hashed assets are immutable.
+Both apps check `/_app/version.json` on mount, reconnect, return and every two
+minutes while visible and online. A newer build offers **Refresh** in the
+current tab. After more than 30 seconds away, a safe tab can reload once
+per new version. Drafts, pending replies, dialogs and active Terminal views
+defer the update. Other tabs choose when to reload independently. A tab
+running code from before this change needs to load the new page once.
+
+The new service worker activates as soon as it has cached the shell. It
+keeps the current and previous `bopbop-shell-` caches so a tab that deferred
+the last update can still import its hashed assets. Unrelated caches are
+untouched. The version check bypasses both the worker and browser cache.
 
 ## Tests and release gates
 

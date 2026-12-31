@@ -24,6 +24,27 @@ for(const engine of [chromium,webkit]){
     }
     await expect(p.getByText('My apps')).toBeVisible();
     const input=p.getByLabel('Message',{exact:true});
+    // Simulate returning from the background without disturbing the fixture clock.
+    const resume=()=>p.evaluate(()=>{
+      const now=Date.now;
+      Date.now=()=>now()-40_000;
+      Object.defineProperty(document,'hidden',{value:true,configurable:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+      Date.now=now;
+      Reflect.deleteProperty(document,'hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const update=p.getByRole('button',{name:'Refresh',exact:true});
+    await p.route('**/_app/version.json',route=>route.fulfill({json:{version:'next'}}),{times:2});
+    await input.fill('stay here');
+    await Promise.all([p.waitForResponse('**/_app/version.json'),resume()]);
+    await expect(input).toHaveValue('stay here');
+    await expect(update).toHaveCount(0);
+    await input.fill('');
+    await expect(update).toBeVisible();
+    await Promise.all([p.waitForEvent('load'),resume()]);
+    await expect(p.getByText('My apps')).toBeVisible();
+    await expect(update).toHaveCount(0);
     let sends=0;
     p.on('request',r=>{if(r.url().endsWith('/api/chat'))sends++});
     // A proxy can replace a committed response with a JSON error. Match

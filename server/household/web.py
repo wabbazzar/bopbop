@@ -76,7 +76,7 @@ STATE = Path(os.environ["STATE_DIRECTORY"])
 PUBLIC = Path(os.environ["WEB_ROOT"])
 ORIGIN = os.environ["ORIGIN"]
 COOKIE = "__Host-bop"
-TTL = 12 * 3600
+TTL = 30 * 24 * 3600
 HASH = PasswordHasher(memory_cost=65536, time_cost=3, parallelism=2)
 DUMMY = HASH.hash(secrets.token_hex(32))
 
