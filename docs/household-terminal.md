@@ -48,7 +48,10 @@ invalidates saved Terminal sessions and leaves enrolled credentials intact.
   The launcher uses the installed CLI's normal permissions.
 - In **New session**, leave **Project** at **Home** or type part of a
   directory name. Names starting with your text appear first. Tap a match
-  or use ↑ and ↓ followed by Enter. Then enter a session name and choose
+  or use ↑ and ↓ followed by Enter. Spaces, capitals and punctuation from
+  dictation or swipe typing are ignored. If you leave the field with text
+  that fits one project, the field changes to its name. Otherwise the list
+  stays open and says what to do. Then enter a session name and choose
   **Start session**. Suggestions come from the direct subdirectories of
   the code directory. The browser filters the list locally.
 - After a session ends, BopBop pops up in the workspace or above Sessions

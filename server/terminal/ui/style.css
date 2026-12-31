@@ -651,11 +651,16 @@ dialog header {
   padding: 0 0 10px;
 }
 #create {
+  --edge: max(8px, env(safe-area-inset-top));
   top: var(--top, 0px);
   bottom: calc(100% - var(--height, 100dvh) - var(--top, 0px));
   /* Keep the input still as the list grows, leaving room for three rows. */
   margin-block: max(8px, (var(--height, 100dvh) - 556px) / 2) auto;
-  max-height: calc(var(--height, 100dvh) - 16px);
+  max-height: calc(var(--height, 100dvh) - 8px - var(--edge));
+}
+/* The page around the frame already clears the notch. */
+.embedded #create {
+  --edge: 8px;
 }
 #projectField label {
   margin-bottom: 6px;
@@ -676,11 +681,14 @@ dialog header {
 #projectOptions [role="option"] {
   display: flex;
   align-items: center;
+  width: 100%;
   padding: 8px 12px;
-  min-height: 44px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
   overflow-wrap: anywhere;
-  cursor: pointer;
-  touch-action: manipulation;
 }
 #projectOptions [aria-selected="true"] {
   background: var(--line);
@@ -689,7 +697,7 @@ dialog header {
 #projectOptions [role="option"]:hover {
   box-shadow: inset 3px 0 var(--accent);
 }
-#projectEmpty {
+#projectNote {
   padding: 12px;
   font-size: 14px;
   color: var(--warn);
@@ -718,6 +726,10 @@ main.closed aside {
 @media (max-width: 740px) {
   aside {
     width: 100%;
+  }
+  /* Stay put when the keyboard opens or closes, so a tap keeps its target. */
+  #create {
+    margin-top: var(--edge);
   }
   main:not(.closed) #desk {
     display: none;

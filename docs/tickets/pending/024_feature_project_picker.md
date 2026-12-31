@@ -37,6 +37,9 @@ Use real results, keep all existing checks and report any failed checks.
 - [x] Keep the query on roster refresh. Confirm the chosen project launches
   in the expected real tmux directory in `server/terminal/test.mjs`.
 - [x] Inspect desktop, 320px and 390px phone layouts, keyboard and rotation.
+- [x] Leave the field in every way a phone allows, with a late click, a
+  closing keyboard and unfinished, dictated or unknown text. Reach a real
+  session at the top level and inside the frame, or see what to do next.
 - [ ] On an iPhone, try a partial name, tap a result and launch a named session.
 
 Run `python3 scripts/verify.py --plan --base b5080ea` and repeat without
@@ -78,3 +81,46 @@ and a physical iPhone test ride remain pending.
 
 2026-12-29 · Activated 2ace5dc. The isolated release fixture and live HTTPS
 asset comparison passed. The owner is testing independently.
+
+2026-12-30 · The owner could not start any session from an iPhone. The
+installed press counts agree. The last two days on the native select show
+one Project press and one Start session press each. The first day on this
+picker shows four Project presses, no Start session press and a Cancel.
+
+Cause: the picker accepted a project only through Enter or a click on a row
+while the field still had focus. Every other exit hid the list, kept the
+unfinished text and set a validity error with no visible explanation. On a
+phone those exits are ordinary: Done or the arrows above the keyboard, a blur
+before the click, and a full name in other capitals. Spaces or a full stop
+from dictation or swipe typing matched nothing. The earlier check used one
+Playwright tap with focus intact, the one path that worked, so its "tap
+selection" result did not cover a phone.
+
+Leaving the field now resolves an exact or single match in the field itself.
+Several matches or none keep the list open with a message. The list holds
+still from press to click, viewport scrolling no longer moves it, and the
+phone dialog stays at the top so the keyboard cannot shift a row. Rows are
+real buttons. Enter also works while the keyboard is composing.
+
+WebKit source for iOS (safari-7622 and 7624 branches) does not support one
+theory: preventDefault on pointerdown also suppresses the mousedown that
+would blur the field, and the click still follows. A plain tap on a row with
+the keyboard open may therefore have worked. Which exit the owner hit is
+unknown. No physical iPhone or iOS simulator was available.
+
+`pickProject` in `server/terminal/test.mjs` drives eleven flows in WebKit on
+phone screens, at the top level and in the frame. It plays pointer and touch
+events, blur, keyboard close and viewport scroll before a click at the same
+point.
+On 8a8ca06 ten of eleven failed in each context and only the plain tap passed.
+All 22 pass now, ending in tmux sessions whose directory is checked.
+Desktop checks add a mouse click, Tab from an unfinished name and Enter
+during composition. The last two fail on 8a8ca06. Inspected 390px and 320px
+screens at 844, 427 and 303px heights.
+
+The first gate run failed on a separate fault. Under load tmux can report a
+just-created session before it knows its path. `mux.execute` stripped that
+empty last field, the row was dropped and Start session answered "Choose a
+different name" although the session existed. It happened in 3 of 200 shell
+sessions on a busy machine and none of 200 on an idle one. The row is kept
+now, and `fixture.py` checks it.

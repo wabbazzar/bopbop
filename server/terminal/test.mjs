@@ -244,6 +244,166 @@ try {
     await page.setViewportSize({ width, height });
     await expect(frame.locator("#keys")).toBeHidden();
   };
+  // Every way to pick a project on a phone, up to a real session in its directory.
+  // iOS delivers a tap as pointer and touch events and only later as a click at
+  // the same point, if the touched element is still there. Focus can move and the
+  // keyboard can close in between. Linux WebKit sends it all at once, so tap()
+  // never tests that gap. lateTap() plays the slow order by hand.
+  const pickProject = async (page, frame, label) => {
+    const field = frame.getByRole("combobox", { name: "Project" });
+    const row = name => frame.getByRole("option", { name, exact: true });
+    const menu = frame.locator("#projectMenu"), dialog = frame.locator("#create");
+    const note = dialog.getByRole("status"), start = dialog.locator(".primary");
+    const full = { width: 390, height: 844 }, typing = { width: 390, height: 427 };
+    let creates = 0;
+    const count = r => { if (new URL(r.url()).pathname === "/create") creates++; };
+    page.on("request", count);
+    const type = async (text) => {
+      await field.tap();
+      await page.setViewportSize(typing);
+      await expect.poll(() => field.evaluate(() => innerHeight)).toBe(typing.height);
+      await page.keyboard.type(text);
+    };
+    const done = async () => {
+      await field.evaluate(input => input.blur());
+      await page.setViewportSize(full);
+    };
+    const lateTap = async (target, after = full) => {
+      await expect(target).toBeInViewport({ ratio: 0.95 });
+      await target.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        const x = box.x + Math.min(40, box.width / 2), y = box.y + box.height / 2;
+        const touched = document.elementFromPoint(x, y);
+        if (!node.contains(touched)) throw Error("covered before the touch");
+        const at = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y };
+        const finger = { ...at, pointerId: 7, pointerType: "touch", isPrimary: true };
+        for (const step of ["down", "up"]) {
+          touched.dispatchEvent(new PointerEvent("pointer" + step, finger));
+          touched.dispatchEvent(new Event(step === "down" ? "touchstart" : "touchend", at));
+        }
+        document.activeElement.blur();
+        window.lateClick = () => {
+          if (document.elementFromPoint(x, y) === touched) touched.click();
+        };
+      });
+      await page.setViewportSize(after);
+      await field.evaluate(async () => {
+        visualViewport.dispatchEvent(new Event("scroll"));
+        await new Promise(resolve => setTimeout(resolve, 120));
+        window.lateClick();
+      });
+    };
+    const flows = {
+      "tap a result": async () => {
+        await type("there");
+        await row("bop-there").tap();
+        await expect(field).toHaveValue("bop-there");
+        await expect(frame.locator("#name")).toBeFocused();
+      },
+      "blur and keyboard close before the click, one result": async () => {
+        await type("there");
+        await lateTap(row("bop-there"));
+        await expect(field).toHaveValue("bop-there");
+        await expect(menu).toBeHidden();
+      },
+      "blur and keyboard close before the click, another project named in full": async () => {
+        await type("bop");
+        await lateTap(row("bop-there"));
+        await expect(field).toHaveValue("bop-there");
+        await expect(menu).toBeHidden();
+      },
+      "Done on the keyboard, then a result": async () => {
+        await type("bo");
+        await done();
+        await expect(field).toHaveValue("bo");
+        await expect(note).toContainText("3 projects match");
+        await expect(note).toBeInViewport({ ratio: 0.95 });
+        await row("bop-there").tap();
+        await expect(field).toHaveValue("bop-there");
+        await expect(note).toBeHidden();
+      },
+      "start with several matches on the smallest phone": async () => {
+        await frame.locator("#name").fill("never-started");
+        await field.tap();
+        await page.setViewportSize({ width: 320, height: 303 });
+        await page.keyboard.type("bo");
+        await field.evaluate(input => input.blur());
+        await expect(note).toBeInViewport({ ratio: 0.95 });
+        await start.tap();
+        await expect(note).toContainText("3 projects match");
+        await expect(note).toBeInViewport({ ratio: 0.95 });
+        expect(creates).toBe(0);
+      },
+      "leave a name with one match": async () => {
+        await type("there");
+        await done();
+        await expect(field).toHaveValue("bop-there");
+        await expect(menu).toBeHidden();
+      },
+      "leave a full name in other capitals": async () => {
+        await type("BOP");
+        await done();
+        await expect(field).toHaveValue("bop");
+        await expect(menu).toBeHidden();
+      },
+      "dictated or swiped words": async () => {
+        await type("Bop there. ");
+        await expect(row("bop-there")).toBeVisible();
+        await page.keyboard.press("Enter");
+        await expect(field).toHaveValue("bop-there");
+      },
+      "a name that matches nothing": async () => {
+        await frame.locator("#name").fill("never-started");
+        await type("zzz");
+        await done();
+        await expect(note).toContainText("No matching projects");
+        await start.tap();
+        await expect(note).toBeInViewport({ ratio: 0.95 });
+        await expect(dialog).toBeVisible();
+        expect(creates).toBe(0);
+      },
+      "start in the chosen directory": async () => {
+        await dialog.locator("#agent").selectOption("shell");
+        await type("bop");
+        await lateTap(row("bop-there"));
+        await expect(field).toHaveValue("bop-there");
+        await frame.locator("#name").fill(label);
+        await start.tap();
+        await expect(frame.locator("#state")).toContainText("Live");
+        expect(cmd("display-message", "-p", "-t", label, "#{pane_current_path}")).toBe(tmp + "/bop-there");
+      },
+      "start straight from a partial name": async () => {
+        await dialog.locator("#agent").selectOption("shell");
+        await frame.locator("#name").fill(label + "-direct");
+        await type("there");
+        await start.scrollIntoViewIfNeeded();
+        await lateTap(start, typing);
+        await expect(frame.locator("#title")).toContainText(label + "-direct");
+        await expect(frame.locator("#state")).toContainText("Live");
+        expect(cmd("display-message", "-p", "-t", label + "-direct", "#{pane_current_path}")).toBe(tmp + "/bop-there");
+      },
+    };
+    const failed = [];
+    for (const [name, flow] of Object.entries(flows)) {
+      try {
+        await page.setViewportSize(full);
+        if (await dialog.isVisible()) await dialog.locator("#cancel").tap();
+        if (!(await frame.locator("aside").isVisible())) await frame.locator("#menu").tap();
+        await frame.locator("#new").tap();
+        await field.fill("Home");
+        await field.press("Enter");
+        await expect(field).toHaveValue("Home");
+        await flow();
+      } catch (e) {
+        failed.push(name + ": " + e.message.split("\n").slice(0, 6).join(" | "));
+      }
+    }
+    page.off("request", count);
+    for (const name of [label, label + "-direct"])
+      try { cmd("kill-session", "-t", name); } catch {}
+    expect(failed, "project picker on a phone, " + label).toEqual([]);
+    console.log("Project picker passed " + Object.keys(flows).length + " phone flows,", label);
+  };
   observeInput(p);
   await p.goto(origin + "/#ticket");
   await click("#auth");
@@ -277,6 +437,19 @@ try {
     });
     mobile.setDefaultTimeout(7000);
     expect(columns()).toBe(212);
+    for (const name of ["bop", "bop-bop", "bop-there"]) mkdirSync(tmp + "/" + name);
+    const picker = await wk.newPage({
+      ignoreHTTPSErrors: true,
+      storageState: await p.context().storageState(),
+      isMobile: true,
+      hasTouch: true,
+      viewport: { width: 390, height: 844 },
+    });
+    picker.setDefaultTimeout(4000);
+    observeErrors(picker);
+    await picker.goto(origin);
+    await pickProject(picker, picker, "picker-page");
+    await picker.close();
     observeErrors(mobile);
     observeInput(mobile);
     await mobile.goto(origin);
@@ -498,6 +671,18 @@ try {
   await expect(project).toHaveValue("demo-sample");
   await expect(desktop.locator("#name")).toBeFocused();
   await expect(desktop.locator("#name")).toHaveValue("picker-check");
+  await project.fill("sam");
+  await options.first().click();
+  await expect(project).toHaveValue("sample");
+  await expect(desktop.locator("#name")).toBeFocused();
+  // Tab away from an unfinished name, then finish it.
+  await project.fill("sam");
+  await project.press("Tab");
+  await expect(desktop.locator("#create").getByRole("status")).toContainText("2 projects match");
+  await project.fill("Demo Sample");
+  await desktop.locator("#name").click();
+  await expect(project).toHaveValue("demo-sample");
+  await expect(options.first()).toBeHidden();
   await desktop.locator("#cancel").click();
   await desktop.locator(".row").filter({ hasText: "workshop" }).click();
   await expect(desktop.locator("#state")).toContainText("Live");
@@ -869,6 +1054,13 @@ try {
   await click("#new");
   await p.selectOption("#agent", "bopbop");
   await expect(p.locator("#modelField")).toBeHidden();
+  // Press Enter while the keyboard is still composing the word.
+  await p.locator("#project").tap();
+  await cdp.send("Input.imeSetComposition", { text: "bop-t", selectionStart: 5, selectionEnd: 5 });
+  await p.keyboard.press("Enter");
+  await expect(p.locator("#project")).toHaveValue("bop-there");
+  await expect(p.locator("#name")).toBeFocused();
+  await expect(p.locator("#name")).toHaveValue("");
   await p.fill("#project", "sam");
   await p.locator("#project").press("Enter");
   await expect(p.locator("#project")).toHaveValue("sample");
@@ -1372,6 +1564,31 @@ try {
   await expect(p.locator("#auth")).toHaveText("Open BopBop");
   await p.goto(parent);
   await expect(inside.locator("#list .item")).toHaveCount(2);
+  const phoneFrame = await webkit.launch();
+  try {
+    const host = await phoneFrame.newPage({
+      ignoreHTTPSErrors: true,
+      isMobile: true,
+      hasTouch: true,
+      viewport: { width: 390, height: 844 },
+    });
+    host.setDefaultTimeout(4000);
+    observeErrors(host);
+    // Linux WebKit drops the partitioned cookie of a cross-site frame. Host this
+    // one on the same site and let that page embed it.
+    const shell = process.argv[4].replace("127.0.0.1", "localhost");
+    await host.route(origin + "/inside", async route => {
+      const response = await route.fetch(), headers = response.headers();
+      headers["content-security-policy"] = headers["content-security-policy"].replace(process.argv[4], shell);
+      await route.fulfill({ response, headers });
+    });
+    await host.goto(shell + "/app");
+    const framed = host.frameLocator("iframe");
+    await expect(framed.locator("#list .item")).toHaveCount(2);
+    await pickProject(host, framed, "picker-frame");
+  } finally {
+    await phoneFrame.close();
+  }
   const previous=await p.locator("iframe").evaluate(el=>el.src);
   await p.context().clearCookies();
   await inside.locator("#gate").evaluate(()=>localStorage.clear());

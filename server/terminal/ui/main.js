@@ -415,12 +415,13 @@ async function update() {
 }
 $("#refresh").onclick = update;
 function projectPicker() {
-  const input = $("#project"), menu = $("#projectMenu"), list = $("#projectOptions");
-  let names = [], chosen = "Home", browsing = false, active;
+  const dialog = $("#create"), input = $("#project"), menu = $("#projectMenu"),
+    list = $("#projectOptions"), note = $("#projectNote");
+  let names = [], chosen = "Home", active;
+  let browsing = false, pressed = false, unsettled = false;
 
-  function validate() {
-    input.setCustomValidity(names.includes(input.value) ? "" : "Choose a project from the list.");
-  }
+  // Swipe typing and dictation add spaces, capitals and full stops.
+  const plain = (text) => text.toLowerCase().replace(/[\s._-]+/g, "");
   function hide() {
     menu.hidden = true;
     input.setAttribute("aria-expanded", "false");
@@ -434,36 +435,86 @@ function projectPicker() {
     input.setAttribute("aria-activedescendant", active.id);
     active.scrollIntoView({ block: "nearest" });
   }
-  function choose(name) {
+  function commit(name) {
     input.value = chosen = name;
-    validate();
+    unsettled = false;
+    input.setCustomValidity("");
+    hide();
+  }
+  function choose(name) {
+    commit(name);
     $("#name").focus();
+  }
+  function reveal() {
+    // Never move a row between the touch and its click. The tap would be lost.
+    // Leave the scroll position alone while another field is in use.
+    const focused = document.activeElement;
+    if (!menu.hidden && !pressed && (focused === input || !dialog.contains(focused)))
+      menu.scrollIntoView({ block: "nearest" });
   }
   function suggest(keep) {
     // Browse the full roster on focus, then narrow it as the user types.
-    const query = input.value.toLowerCase();
-    const prefix = [], other = [];
+    const query = plain(input.value);
+    const exact = [], prefix = [], other = [];
     for (const name of names) {
-      const lower = name.toLowerCase();
-      if (name === (browsing ? chosen : input.value)) prefix.unshift(name);
-      else if (lower.startsWith(query)) prefix.push(name);
-      else if (lower.includes(query)) other.push(name);
+      const key = plain(name);
+      if (browsing ? name === chosen : key === query) exact.push(name);
+      else if (key.startsWith(query)) prefix.push(name);
+      else if (key.includes(query)) other.push(name);
     }
-    const matches = prefix.concat(other);
+    const matches = [...exact, ...prefix, ...other];
     list.replaceChildren(...matches.map((name, index) => {
-      const option = el("div", name);
+      const option = el("button", name);
+      option.type = "button";
+      option.tabIndex = -1;
       option.id = "project-" + index;
       option.setAttribute("role", "option");
       option.onclick = () => choose(name);
       return option;
     }));
-    $("#projectEmpty").hidden = !!matches.length;
+    note.textContent = !matches.length ? "No matching projects. Try a shorter name."
+      : unsettled ? matches.length + " projects match. Choose one from the list." : "";
+    note.hidden = !note.textContent;
     menu.hidden = false;
     input.setAttribute("aria-expanded", "true");
-    menu.scrollIntoView({ block: "nearest" });
+    reveal();
     highlight(list.children[matches.indexOf(keep)] || list.firstElementChild);
   }
-  // Keep the field focused until the tap completes, including on touch screens.
+  function match() {
+    // The most literal reading that fits just one project wins.
+    const text = input.value.trim(), lower = text.toLowerCase(), key = plain(text);
+    for (const same of [
+      (name) => name === text,
+      (name) => name.toLowerCase() === lower,
+      (name) => plain(name) === key,
+      (name) => plain(name).includes(key),
+    ]) {
+      const found = names.filter(same);
+      if (found.length === 1) return found[0];
+    }
+  }
+  function settle() {
+    // Once someone leaves, the field must show the project it will use. If the
+    // text fits several or none, keep the results open and say what to do.
+    if (!input.value.trim()) input.value = chosen;
+    const name = match();
+    if (name) return commit(name);
+    if (unsettled && !menu.hidden) return;
+    unsettled = true;
+    suggest(active?.textContent);
+  }
+  // A press can blur the field before its click arrives. Keep the list in place
+  // until that click, so it lands on the row or button that was touched.
+  dialog.addEventListener("pointerdown", (e) => {
+    pressed = e.target !== input && !!e.target.closest("button, input, select, label");
+  });
+  dialog.addEventListener("pointercancel", () => { pressed = false; });
+  // Listen on the document. iOS flashes a whole dialog that handles clicks.
+  document.addEventListener("click", (e) => {
+    pressed = false;
+    if (dialog.open && !$("#projectField").contains(e.target)) settle();
+  });
+  // Keep the keyboard up while choosing.
   menu.onpointerdown = (e) => e.preventDefault();
   input.onfocus = () => {
     // Mobile Safari positions the caret after focus, undoing select().
@@ -477,19 +528,15 @@ function projectPicker() {
   };
   input.onclick = () => { if (menu.hidden) suggest(); };
   input.oninput = () => {
-    browsing = false;
+    browsing = pressed = unsettled = false;
     input.placeholder = "Find a project";
-    validate();
+    input.setCustomValidity("Choose a project from the list.");
     suggest();
   };
-  input.onblur = () => {
-    if (browsing) input.value = chosen;
-    if (names.includes(input.value)) chosen = input.value;
-    validate();
-    hide();
-  };
+  input.onblur = () => { if (!pressed) settle(); };
   input.onkeydown = (e) => {
-    if (e.isComposing) return;
+    // Predictive text can still be composing when Enter or Next is pressed.
+    if (e.isComposing && e.key !== "Enter") return;
     if (e.key === "Escape" && !menu.hidden) {
       e.preventDefault();
       hide();
@@ -506,16 +553,15 @@ function projectPicker() {
     }
   };
   return {
+    reveal,
     update(items) {
-      if (names.join("|") === items.join("|")) return;
+      if (pressed || names.join("|") === items.join("|")) return;
       names = items;
-      validate();
       if (!menu.hidden) suggest(active?.textContent);
     },
     reset() {
-      input.value = chosen;
-      validate();
-      hide();
+      pressed = false;
+      commit(names.includes(chosen) ? chosen : "Home");
     },
   };
 }
@@ -867,14 +913,12 @@ function keyboard(height) {
 function resize() {
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(() => {
-    const vv = visualViewport;
-    keyboard(vv?.height || innerHeight);
-    document.body.style.setProperty(
-      "--height",
-      (vv?.height || innerHeight) + "px",
-    );
+    const vv = visualViewport, height = vv?.height || innerHeight;
+    const resized = document.body.style.getPropertyValue("--height") !== height + "px";
+    keyboard(height);
+    document.body.style.setProperty("--height", height + "px");
     document.body.style.setProperty("--top", (vv?.offsetTop || 0) + "px");
-    if (!$("#projectMenu").hidden) $("#projectMenu").scrollIntoView({ block: "nearest" });
+    if (resized) projects.reveal();
     size();
   });
 }
