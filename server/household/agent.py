@@ -33,7 +33,7 @@ MARKER = "BOPBOP_TOOL"
 # Characters of tool context. Local models have a much smaller window.
 PROMPT_LIMIT = {"cloud": 26000, "local": 9000}
 HISTORY_LIMIT = {"cloud": 5800, "local": 2500}
-# These answers hold public titles or the TV's state, so a later turn may see them.
+# These answers hold titles, the household's shared ratings or the TV's state, so a later turn may see them.
 SHAREABLE = {"jellyfin", "folio", "tv"}
 CLAIM = re.compile(
     r"\bI(?:['’]ve| have)? (?:just |now |already )?(?:added|queued|saved|scheduled|created|downloaded|"
@@ -51,7 +51,7 @@ STATUS = re.compile(
 # Questions whose answers live in an app. Weaker models invent these.
 RECORDS = re.compile(
     r"\b(?:my|our|we|calendar|trips?|workouts?|training|e-?mails?|inbox|photos?|memos?|notes?|recipes?|cookbook|"
-    r"movies?|films?|shows?|books?|library|downloads?|jellyfin|folio|tv|flashcards?|decks?)\b",
+    r"movies?|films?|shows?|books?|library|rat(?:ed?|ings?)|downloads?|jellyfin|folio|tv|flashcards?|decks?)\b",
     re.IGNORECASE,
 )
 ASKED = re.compile(
@@ -243,10 +243,35 @@ class Conversation:
             request["format"] = args["format"].lower()
         return self.request("book", request, f"{title} by {args['author']}")
 
+    def owned(self, kind, args):
+        """List the library, or the household's favourites to recommend from."""
+        data = self.read("jellyfin.library_" + kind, {"title": args.get("search") or "*"})
+        if "search" in args and not data["items"]:
+            return dict(data, message="Nothing matched those words. Try one distinctive word, or the whole list, "
+                                      "before saying the library doesn't have it.")
+        if "min_stars" not in args:
+            # Descriptions only help with picking something similar.
+            return dict(data, items=[{k: v for k, v in r.items() if k != "about"} for r in data["items"]])
+        try:
+            least = float(args["min_stars"])
+        except ValueError:
+            least = 0
+        if not 0 < least <= 5:
+            raise Stop("invalid", "min_stars is a number from 0.5 to 5.")
+        if data.get("ratings") == "unavailable":
+            raise Stop("unavailable", "Jellyfin's ratings can't be read right now.")
+
+        def best(row):
+            return max((row.get("ratings") or {}).values(), default=0)
+
+        loved = sorted((r for r in data["items"] if best(r) >= least), key=best, reverse=True)
+        result = {"items": loved, "total": len(loved), "rated_in_all": sum(1 for r in data["items"] if best(r)),
+                  "partial": data["partial"]}
+        if "search" not in args:
+            result["also_in_library"] = [r["title"] for r in data["items"] if best(r) < least]
+        return result
+
     def library_actions(self):
-        def titles(kind):
-            app = library.APPS[kind]
-            return lambda a: self.read(f"{app}.library_{kind}", {"title": a.get("search") or "*"})
 
         for kind, noun in (("movie", "film"), ("show", "TV show")):
             if self.has("jellyfin.lookup_" + kind):
@@ -261,9 +286,13 @@ class Conversation:
             if self.has("jellyfin.library_" + kind):
                 self.offer(
                     f"jellyfin.list_{kind}s",
-                    f"List the household's {noun}s in Jellyfin, newest additions first.",
-                    {"search": "optional title words, one genre or a year. Leave out for everything"},
-                    titles(kind),
+                    f"List the household's {noun}s in Jellyfin, newest additions first, with the stars out of 5 that "
+                    "each Jellyfin profile here gave. People may share a profile. Use this for anything about my, our "
+                    "or the household's ratings. Never guess a rating.",
+                    {"search": "optional title words, one genre or a year. Leave out for everything",
+                     "min_stars": "optional lowest rating such as 4. Gives the best rated first, and every other title "
+                                  "already owned so you don't suggest it"},
+                    lambda a, k=kind: self.owned(k, a),
                     private=False,
                 )
         quality = "optional, only if the person asked: " + ", ".join(library.LIMITS["quality"])
@@ -287,7 +316,8 @@ class Conversation:
                        lambda a: self.read("jellyfin.downloads"), private=False)
         if self.has("folio.library_book"):
             self.offer("folio.list_books", "Search the household's book library.",
-                       {"search": "optional title, author or subject words"}, titles("book"), private=False)
+                       {"search": "optional title, author or subject words"},
+                       lambda a: self.read("folio.library_book", {"title": a.get("search") or "*"}), private=False)
         if self.has("folio.add_book"):
             self.offer(
                 "folio.add_book",

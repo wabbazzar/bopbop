@@ -46,11 +46,16 @@ class Worker(socketserver.StreamRequestHandler):
             result = {"items": [{"title": "Dune", "author": "Frank Herbert", "category": "fiction"}],
                       "total": 1, "partial": False}
         elif action == "library":
-            result = {"items": [{"title": "The Hunger Games", "year": 2012, "genres": ["Action"]}],
-                      "total": 1, "partial": False}
+            result = {"items": [
+                {"title": "The Hunger Games", "year": 2012, "genres": ["Action"]},
+                {"title": "Arrival", "year": 2016, "genres": ["Drama"], "ratings": {"den": 4}, "about": "Visitors."},
+                {"title": "Her", "year": 2013, "genres": [], "ratings": {"den": 2, "attic": 4.5}, "about": "A voice."},
+                {"title": "Cats", "year": 2019, "genres": [], "ratings": {"den": 0.5}, "about": "Cats."}],
+                "total": 4, "partial": False, **self.server.extra}
         elif action == "jobs":
             result = {"jobs": [
-                {"job": "0" * 12, "kind": "movie", "title": "Digger (2026)", "state": "running", "percent": 41},
+                {"job": "0" * 12, "kind": "movie", "title": "Digger (2026)", "state": "running",
+                 **self.server.job},
                 {"job": "1" * 12, "kind": "movie", "title": "Arrival (2016)", "state": "verified", "english": "audio"},
                 {"job": "2" * 12, "kind": "book", "title": "Emma", "state": "queued", "ahead": 2}]}
         elif action == "add" and not self.server.broken:
@@ -73,7 +78,7 @@ class Acting(unittest.TestCase):
             os.environ, BOPBOP_HOME_ACTIONS="1", BOP_LIBRARY_MEMBERS="alpha", BOP_LIBRARY_REQUEST_ONLY="alpha",
             BOP_LIBRARY_SOCKET=path, BOPBOP_HOME_SEARCH="1", BOPBOP_STIRBERRY_NOTES="0"))
         self.worker = self.enterContext(socketserver.UnixStreamServer(path, Worker))
-        self.worker.calls, self.worker.broken = [], False
+        self.worker.calls, self.worker.broken, self.worker.extra, self.worker.job = [], False, {}, {"percent": 41}
         thread = Thread(target=self.worker.serve_forever, args=(0.02,))
         thread.start()
         self.addCleanup(thread.join)
@@ -252,6 +257,43 @@ class Acting(unittest.TestCase):
         self.assertEqual([f["status"] for f in films], ["Downloading, 41% done.", "Ready to watch."])
         self.assertEqual(films[1]["language"], "English audio confirmed")
         self.assertEqual(books[0]["status"], "Waiting in line behind 2 other request(s).")
+
+    def test_download_stages_are_described(self):
+        for job, status in (
+            ({"stage": "searching"}, "Looking for a good copy. The download has not started."),
+            ({"stage": "downloading", "percent": 1}, "Downloading, 1% done."),
+            ({"stage": "downloading", "percent": 97, "minutes": 1},
+             "Downloading, 97% done. About 1 minute left, then a few more to prepare it."),
+            ({"stage": "finalizing"},
+             "Downloaded. Preparing the file and checking it for English. Usually ready within minutes."),
+            ({"stage": "new"}, "In progress."),
+        ):
+            self.worker.job = job
+            self.ask("is digger ready", use("jellyfin.my_requests"), "See above.")
+            self.assertEqual(self.results()[0]["data"]["requests"][0]["status"], status)
+
+    def test_favourites_come_from_the_households_ratings(self):
+        def films(**arguments):
+            self.ask("find films like the ones we rated highest", use("jellyfin.list_movies", **arguments), "Try Heat.")
+            return self.results()[0]["data"]
+
+        found = films(min_stars="4")
+        self.assertEqual([(r["title"], r["ratings"], r["about"]) for r in found["items"]], [
+            ("Her", {"den": 2, "attic": 4.5}, "A voice."), ("Arrival", {"den": 4}, "Visitors.")])
+        self.assertEqual(found["also_in_library"], ["The Hunger Games", "Cats"])
+        self.assertEqual((found["total"], found["rated_in_all"]), (2, 3))
+        self.assertNotIn("also_in_library", films(min_stars="4", search="drama"))
+        everything = films()["items"]
+        self.assertEqual([r.get("ratings") for r in everything], [None, {"den": 4}, {"den": 2, "attic": 4.5}, {"den": 0.5}])
+        self.assertFalse(any("about" in r for r in everything))
+        for wrong in ("lots", "0", "9", "nan"):
+            self.assertEqual(films(min_stars=wrong)["outcome"], "invalid")
+        self.worker.extra = {"items": [], "total": 0}
+        self.assertIn("Try one distinctive word", films(search="arival")["message"])
+        # A missing plugin leaves the list usable and is never read as "nothing rated".
+        self.worker.extra = {"ratings": "unavailable"}
+        self.assertEqual(films(min_stars="4")["outcome"], "unavailable")
+        self.assertEqual(films()["outcome"], "ok")
 
     def test_model_sees_every_app_and_only_authorized_tools(self):
         self.call("settings", {"service": "tv", "enabled": False})

@@ -265,11 +265,12 @@ def catalogue(kind, args, result):
     """Accept only the public fields the assistant needs."""
     fields = {
         "title": str, "year": int, "released": str, "about": str, "in_library": bool,
-        "seasons_in_library": list, "genres": list, "author": str, "category": str,
+        "seasons_in_library": list, "genres": list, "author": str, "category": str, "ratings": dict,
     }
-    return set(result) <= {"items", "total", "partial"} and len(result["items"]) <= 150 and all(
+    return set(result) <= {"items", "total", "partial", "ratings"} and len(result["items"]) <= 300 and all(
         type(item) is dict
         and type(item.get("title")) is str
+        and all(type(stars) in (int, float) and 0 <= stars <= 5 for stars in (item.get("ratings") or {}).values())
         and all(k in fields and (v is None or type(v) is fields[k]) for k, v in item.items())
         for item in result["items"]
     )
@@ -292,6 +293,11 @@ def downloads(owner, app, args, token):
             row["status"] = "Next in line. Waiting for the current download to finish."
         elif job["state"] == "running" and "percent" in job:
             row["status"] = f"Downloading, {int(job['percent'])}% done."
+            if "minutes" in job:
+                left = int(job["minutes"])
+                row["status"] += f" About {left} minute{'s' * (left != 1)} left, then a few more to prepare it."
+        elif job["state"] == "running" and job.get("stage") in STAGES:
+            row["status"] = STAGES[job["stage"]]
         elif job["state"] == "verified":
             row["status"] = "Ready to watch." if app == "jellyfin" else "Ready to read."
         if job.get("english") in ENGLISH:
@@ -300,6 +306,10 @@ def downloads(owner, app, args, token):
     return {"requests": rows}
 
 
+STAGES = {
+    "searching": "Looking for a good copy. The download has not started.",
+    "finalizing": "Downloaded. Preparing the file and checking it for English. Usually ready within minutes.",
+}
 ENGLISH = {
     "audio": "English audio confirmed",
     "subtitles": "English subtitles, no English audio",
