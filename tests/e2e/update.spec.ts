@@ -15,7 +15,9 @@ async function returnAfter(page: Page, seconds: number) {
   }, seconds);
 }
 
-test('a new worker can activate with two tabs open, refresh one and defer the other', async ({ page, context, baseURL }) => {
+test('a new worker can activate with two tabs open, refresh one and defer the other', async ({ page, context, request, baseURL }) => {
+  // Earlier tests change the shared server's model.
+  expect((await request.post('/api/fixture/reset')).ok()).toBe(true);
   // Serve the built fixture unchanged except for the next release stamp. Worker
   // update requests bypass page.route(), so exercise a real origin and caches.
   const { version } = await (await fetch(baseURL + '/_app/version.json')).json();
